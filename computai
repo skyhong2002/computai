@@ -1026,13 +1026,37 @@ def _int(v):
 
 # ---- Claude Code：~/.claude/projects/<專案>/<session>.jsonl
 
+def sibling_homes(name):
+    """~/.<name> 旁邊另外的帳號資料夾（~/.<name>-proxy、~/.<name>-nycu…），照名字排序。
+    T3 Code 這類工具會替每個帳號開一個；遠端 pull 時沒有環境變數可以列出它們。"""
+    home = os.path.expanduser("~")
+    try:
+        names = sorted(n for n in os.listdir(home) if n.startswith("." + name + "-"))
+    except OSError:
+        return []
+    return [os.path.join(home, n) for n in names if os.path.isdir(os.path.join(home, n))]
+
+
+def unique_dirs(paths):
+    """去掉指向同一個資料夾的重複項（例如捷徑），保留第一次出現的順序。"""
+    seen, out = set(), []
+    for p in paths:
+        key = os.path.realpath(p)
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
 def claude_homes():
-    """CLAUDE_CONFIG_DIR 可以用逗號列好幾個（好幾個帳號各一個資料夾）；沒設就看 ~/.claude 和 ~/.config/claude。"""
+    """CLAUDE_CONFIG_DIR 可以用逗號列好幾個（好幾個帳號各一個資料夾）；
+    沒設就看 ~/.claude、~/.config/claude 和旁邊的 ~/.claude-*。"""
     env = os.environ.get("CLAUDE_CONFIG_DIR")
     if env:
         return [p.strip() for p in env.split(",") if p.strip()]
     home = os.path.expanduser("~")
-    return [os.path.join(home, ".claude"), os.path.join(home, ".config", "claude")]
+    return unique_dirs([os.path.join(home, ".claude"), os.path.join(home, ".config", "claude")]
+                       + sibling_homes("claude"))
 
 
 def claude_roots():
@@ -1101,9 +1125,10 @@ SOURCES.append(("claude", sync_claude))
 # ---- Codex：~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl 和 ~/.codex/archived_sessions/
 
 def codex_homes():
-    """CODEX_HOME 可以用逗號列好幾個（好幾個帳號各一個資料夾）；沒設就看 ~/.codex。"""
+    """CODEX_HOME 可以用逗號列好幾個（好幾個帳號各一個資料夾）；沒設就看 ~/.codex 和旁邊的 ~/.codex-*。
+    第一個永遠是 ~/.codex：codex_home() 拿它當設定檔的位置。"""
     homes = [p.strip() for p in os.environ.get("CODEX_HOME", "").split(",") if p.strip()]
-    return homes or [os.path.join(os.path.expanduser("~"), ".codex")]
+    return homes or unique_dirs([os.path.join(os.path.expanduser("~"), ".codex")] + sibling_homes("codex"))
 
 
 def codex_home():
