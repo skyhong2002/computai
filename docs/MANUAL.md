@@ -96,9 +96,12 @@ Nothing to set up. `computai --sync` (and every report, which syncs first unless
 
 Read the same way, usage fields only:
 
-- **Gemini CLI**: `~/.gemini/tmp/<project>/chats/*.jsonl` (`GEMINI_CLI_HOME` moves it). One row per Gemini reply, deduplicated by
-  its id; `input` includes cached tokens and `output` excludes thinking, so ComputAI subtracts and adds them (checked on
-  real recordings: total = input + output + thoughts + tool). Subagents (`kind: subagent`) count under their session.
+- **Gemini CLI**: Reads `~/.gemini/tmp/<project>/chats/*.jsonl`, sibling `~/.gemini-*/tmp/` directories, and T3 Code's
+  `~/.local/share/t3-gemini-proxy*/.gemini/tmp/` (uses `XDG_DATA_HOME` if set). Override discovery with a comma-separated
+  `GEMINI_CLI_HOME` list pointing to `.gemini` or its parent. One row per Gemini reply, deduplicated by its ID.
+  `input` includes cached tokens and `output` excludes thinking, so ComputAI subtracts and adds them (checked on real
+  recordings: total = input + output + thoughts + tool). Subagents (`kind: subagent`) count under their parent session.
+  Gemini usage is included in shared-folder exports and SSH pulls.
 - **OpenCode**: `~/.local/share/opencode/opencode*.db` (and the older `storage/message/*.json`). Only assistant message
   metadata is read through a read-only connection, including committed WAL updates. The database containing conversations
   is never copied, and the `part` table is never queried. Input,

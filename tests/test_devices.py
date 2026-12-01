@@ -1,7 +1,9 @@
+import json
 import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 from tests import helpers
 
@@ -128,6 +130,29 @@ class SharedFolder(unittest.TestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) FROM usage WHERE device != ''").fetchone()[0], a_rows)
         self.assertIn("not JSON", db.execute("SELECT error FROM devices").fetchone()[0])
 
+    def test_upgrade_rereads_an_unchanged_export_for_gemini(self):
+        result = self.a.run("--sync", GEMINI_CLI_HOME=helpers.fixture("gemini"),
+                            CLAUDE_CONFIG_DIR=helpers.fixture("claude"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        m = helpers.load()
+        export = next(name for name in os.listdir(self.share) if name.endswith(".jsonl"))
+        path = os.path.join(self.share, export)
+        with open(path, encoding="utf-8") as f:
+            header, *legacy_rows = f.read().splitlines()
+        legacy_header = json.loads(header)
+        self.assertEqual(len(legacy_header.pop("gemini_rows")), 3)
+        head, rows = m.parse_export("\n".join([json.dumps(legacy_header)] + legacy_rows))
+        os.makedirs(self.b.data)
+        db = m.open_ledger(os.path.join(self.b.data, "ledger.sqlite"))
+        self.addCleanup(db.close)
+        with db, mock.patch.dict(os.environ, self.b.env()):
+            self.assertGreater(m.merge_export(db, head, rows, "folder"), 0)
+            m.mark_file(db, path)  # 舊接收端只記檔案簽章，沒有 Gemini 解析狀態
+            self.assertIsNone(m.file_changed(db, path))
+            self.assertEqual(m.read_device_folder(db, self.share), 3)
+            self.assertEqual(m.read_device_folder(db, self.share), 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], len(rows) + 3)
+
 
 class ExportCommand(unittest.TestCase):
     def test_export_usage_round_trip(self):
@@ -147,6 +172,66 @@ class ExportCommand(unittest.TestCase):
                     r.stdout.replace('"claude"', '"local"', 1).replace('"cols"', '"cols"')):
             with self.assertRaises(ValueError):
                 m.parse_export(bad)
+
+    def test_export_usage_includes_only_anonymized_gemini_usage(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        result = sb.run("--export-usage", GEMINI_CLI_HOME=helpers.fixture("gemini"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        m = helpers.load()
+        _head, rows = m.parse_export(result.stdout)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(r["source"] == "gemini" and m.GEMINI_UID.fullmatch(r["uid"]) for r in rows))
+        for private in ("FAKE", "/home/demo", "aaaa1111-0000-4000-8000-000000000001", '"g1"', '"g2"', '"s1"'):
+            self.assertNotIn(private, result.stdout)
+
+    def test_mixed_export_keeps_v1_rows_and_validates_gemini_extension(self):
+        m = helpers.load()
+        sender = m.open_ledger(":memory:")
+        self.addCleanup(sender.close)
+        m.add_usage(sender, [dict(source=source, uid="session:" + source, ts=i)
+                             for i, source in enumerate(("claude", "gemini", "codex"), 1)])
+        text, count = m.export_usage(sender)
+        header, *legacy_rows = map(json.loads, text.splitlines())
+        self.assertEqual((header["computai_export"], count), (1, 3))
+        self.assertEqual([r[0] for r in legacy_rows], ["claude", "codex"])
+        head, rows = m.parse_export(text)
+        self.assertTrue(head["gemini"])
+        self.assertEqual([r["source"] for r in rows], ["claude", "gemini", "codex"])
+
+        gemini = header.pop("gemini_rows")[0]
+        legacy_text = "\n".join(map(json.dumps, [header] + legacy_rows))
+        head, rows = m.parse_export(legacy_text)
+        self.assertFalse(head["gemini"])
+        self.assertEqual([r["source"] for r in rows], ["claude", "codex"])
+        # 早期把 Gemini 放在 JSONL 主體的匯出仍可讀，並使用相同 uid。
+        raw_gemini = list(gemini)
+        raw_gemini[1] = "session:gemini"
+        _, rows = m.parse_export(legacy_text + "\n" + json.dumps(raw_gemini))
+        self.assertEqual(rows[-1]["uid"], gemini[1])
+
+        for malformed in (None, [legacy_rows[0]], [raw_gemini], [gemini[:-1]]):
+            with self.subTest(extension=malformed), self.assertRaises(ValueError):
+                bad_header = dict(header, gemini_rows=malformed)
+                m.parse_export("\n".join(map(json.dumps, [bad_header] + legacy_rows)))
+
+    def test_gemini_dedupes_local_folder_and_ssh_usage(self):
+        m = helpers.load()
+        sender, receiver = m.open_ledger(":memory:"), m.open_ledger(":memory:")
+        self.addCleanup(sender.close)
+        self.addCleanup(receiver.close)
+        row = dict(source="gemini", uid="private-session:message", session="private-session", ts=1, output=5)
+        m.add_usage(receiver, [row])
+        m.add_usage(sender, [dict(row, output=10, project=r"C:\private-parent\demo")])
+        text, count = m.export_usage(sender)
+        self.assertEqual(count, 1)
+        self.assertNotIn("private-", text)
+        head, rows = m.parse_export(text)
+        self.assertEqual(rows[0]["project"], "demo")
+        self.assertEqual(m.merge_export(receiver, head, rows, "folder"), 1)
+        self.assertEqual(m.merge_export(receiver, head, rows, "ssh"), 0)
+        self.assertEqual([tuple(r) for r in receiver.execute("SELECT uid, output, session, device FROM usage")],
+                         [(m.gemini_usage_uid(row["uid"]), 10, "private-session", "")])
 
 
 @unittest.skipIf(os.name == "nt", "runs the remote side through sh")
@@ -182,6 +267,59 @@ class SshPull(unittest.TestCase):
         self.assertEqual(self.m.pull_device(self.db, box), (0, ""))       # 已經有了：不重送、不重複計算
         self.assertEqual(len(calls) - n, 2)                                 # 只有檢查和匯出
         self.assertNotIn("FAKE", "\n".join(self.db.iterdump()))
+
+    def test_upgrade_backfills_only_gemini_until_success_then_uses_both_cursors(self):
+        t = 1791000000
+        cutoff = t - 86400
+        old_claude = dict(source="claude", uid="old-claude", ts=t - 3 * 86400, output=10)
+        old_gemini = dict(source="gemini", uid="old-session:old-message", ts=t - 3 * 86400, output=15)
+        recent_gemini = dict(source="gemini", uid="recent-session:recent-message", ts=t - 3600, output=20)
+        remote_db = self.m.open_ledger(os.path.join(self.sb.root, ".cache", "computai", "data", "ledger.sqlite"))
+        self.addCleanup(remote_db.close)
+        remote_id, _ = self.m.local_device(remote_db)
+        with remote_db:
+            self.m.add_usage(remote_db, [old_claude, old_gemini, recent_gemini,
+                                         dict(source="claude", uid="new-claude", ts=cutoff + 1, output=30),
+                                         dict(source="codex", uid="new-codex", ts=cutoff + 2, output=40)])
+        self.m.add_usage(self.db, [dict(old_claude, device=remote_id)])
+        self.db.executemany("INSERT INTO meta VALUES (?, ?)",
+                            (("pull_since:box", str(cutoff)), ("pull_sessions:box", self.m.EXPORT_SESSION_VERSION)))
+        box = {"name": "box", "host": "local", "usage": "pull"}
+        real = self.m.run_script
+        attempts, sent = [], []
+
+        def run(host, script, timeout=25):
+            if "--export-usage" not in script:
+                return real(host, script, timeout)
+            attempts.append(script)
+            if len(attempts) == 1:
+                return "{broken"
+            text = real(host, script, timeout)
+            sent.append({r["uid"] for r in self.m.parse_export(text)[1]})
+            return text
+
+        def cursor(key):
+            return self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+
+        with mock.patch.object(self.m, "run_script", side_effect=run), mock.patch.dict(
+                os.environ, self.sb.env(COMPUTAI_FAKE_NOW=t)):
+            self.assertIn("bad export", self.m.pull_device(self.db, box)[1])
+            self.assertIsNone(cursor("pull_gemini_since:box"))
+            self.assertEqual(cursor("pull_since:box")[0], str(cutoff))
+            self.assertEqual(self.m.pull_device(self.db, box), (4, ""))
+            self.assertEqual(cursor("pull_gemini_since:box")[0], str(cutoff))
+            with remote_db:
+                self.m.add_usage(remote_db, [dict(recent_gemini, output=25)])
+            self.assertEqual(self.m.pull_device(self.db, box), (1, ""))
+            self.assertEqual(self.m.pull_device(self.db, box), (0, ""))
+        old_uid = self.m.gemini_usage_uid(old_gemini["uid"])
+        recent_uid = self.m.gemini_usage_uid(recent_gemini["uid"])
+        self.assertEqual(sent, [{"new-claude", "new-codex", old_uid, recent_uid},
+                                {"new-claude", "new-codex", recent_uid},
+                                {"new-claude", "new-codex", recent_uid}])
+        self.assertEqual(attempts[:2], [self.m.pull_export_script(cutoff, 0)] * 2)
+        self.assertEqual(attempts[2:], [self.m.pull_export_script(cutoff, cutoff)] * 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*), SUM(output) FROM usage").fetchone()[:], (5, 120))
 
     def test_no_python_on_the_other_side(self):
         self.m.run_script = lambda host, script, timeout=25: "NOPY\n"

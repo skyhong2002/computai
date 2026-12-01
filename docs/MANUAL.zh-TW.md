@@ -77,9 +77,12 @@ Token、花費和方案模擬仍依工具合併各帳號。
 
 一樣只取用量欄位：
 
-- **Gemini CLI**：`~/.gemini/tmp/<專案>/chats/*.jsonl`（可以用 `GEMINI_CLI_HOME` 改位置）。每則 Gemini 回應一列，用 id 去重；
-  `input` 含快取、`output` 不含 thinking，ComputAI 會扣掉、加回（用真實紀錄核對過：total = input + output + thoughts + tool）。
-  subagent（`kind: subagent`）算在主 session 底下。
+- **Gemini CLI**：讀取 `~/.gemini/tmp/<專案>/chats/*.jsonl`、其他帳號的 `~/.gemini-*/tmp/`，以及 T3 Code 的
+  `~/.local/share/t3-gemini-proxy*/.gemini/tmp/`（若有設定 `XDG_DATA_HOME`，就從該目錄找 proxy）。
+  可用 `GEMINI_CLI_HOME` 覆寫搜尋路徑，支援用逗號列出多個 `.gemini` 或其上層資料夾。
+  每則 Gemini 回應一列，用 ID 去重。`input` 含快取、`output` 不含 thinking，ComputAI 會扣掉、加回
+  （用真實紀錄核對過：total = input + output + thoughts + tool）。subagent（`kind: subagent`）算在主 session 底下。
+  共用資料夾匯出及 SSH 拉取都包含 Gemini 用量。
 - **OpenCode**：`~/.local/share/opencode/opencode*.db`（和舊版的 `storage/message/*.json`）。只讀 assistant 訊息的中繼資料，
   使用唯讀連線，也會讀到 WAL 中已提交的更新；不複製含對話內容的資料庫、不查詢 `part` 表。
   OpenCode 的 input、output、reasoning、快取互不重疊，
