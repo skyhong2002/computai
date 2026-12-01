@@ -758,6 +758,7 @@ USAGE_COLS = ("source", "uid", "ts", "model", "project", "session", "input", "ca
               "cache_write_5m", "cache_write_1h", "output", "reasoning", "requests",
               "subagent", "cost_usd", "device")
 TOKEN_COLS = ("input", "cache_read", "cache_write_5m", "cache_write_1h", "output", "reasoning")
+GEMINI_UID = re.compile(r"g1-[0-9a-f]{64}")
 
 
 def ledger_path():
@@ -778,6 +779,7 @@ def open_ledger(path=None, shared=False):
     add_columns(db, "samples", {"detail": "TEXT"})
     add_columns(db, "usage", {"device": "TEXT NOT NULL DEFAULT ''"})
     migrate_limits_account(db)
+    migrate_gemini_uids(db)
     return db
 
 
@@ -809,6 +811,36 @@ def add_columns(db, table, cols):
             db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, name, ddl))
 
 
+def gemini_usage_uid(uid):
+    """同一個 Gemini 紀錄從本機、共用資料夾或 SSH 匯入，代號都一樣。"""
+    import hashlib
+    if GEMINI_UID.fullmatch(uid):
+        return uid
+    return "g1-" + hashlib.sha256(("computai:gemini:uid:" + uid).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def migrate_gemini_uids(db):
+    """用雜湊代號接續舊帳本的 Gemini 紀錄，保留用量與檔案游標。"""
+    ready = "SELECT 1 FROM meta WHERE key = 'gemini_uid_v1'"
+    if db.execute(ready).fetchone():
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute(ready).fetchone():   # 另一個程序可能已經轉換完成
+            return
+        for row in db.execute("SELECT uid FROM usage WHERE source = 'gemini'").fetchall():
+            raw = row["uid"]
+            uid = gemini_usage_uid(raw)
+            if uid == raw:
+                continue
+            changed = db.execute("UPDATE OR IGNORE usage SET uid = ? WHERE source = 'gemini' AND uid = ?", (uid, raw))
+            if not changed.rowcount:
+                duplicate = db.execute("SELECT * FROM usage WHERE source = 'gemini' AND uid = ?", (raw,)).fetchone()
+                add_usage(db, [dict(duplicate)])
+                db.execute("DELETE FROM usage WHERE source = 'gemini' AND uid = ?", (raw,))
+        db.execute("INSERT INTO meta (key, value) VALUES ('gemini_uid_v1', '1')")
+
+
 def add_usage(db, rows):
     """匯入用量。(source, uid) 一樣的資料只會記一次，所以重複匯入不會重複計算。
     同一個 uid 再出現而且 token 比較多時（串流中途寫下的半截紀錄），用新的覆蓋。
@@ -828,6 +860,8 @@ def add_usage(db, rows):
                 "cost_usd": None, "device": ""}
     batch = []
     for r in rows:
+        if r["source"] == "gemini":
+            r = dict(r, uid=gemini_usage_uid(r["uid"]))
         batch.append(tuple(r.get(c, defaults.get(c, 0)) for c in USAGE_COLS))
         if len(batch) >= 2000:
             db.executemany(sql, batch)

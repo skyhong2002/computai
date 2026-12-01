@@ -29,6 +29,34 @@ class Migration(unittest.TestCase):
         m.add_usage(db, [{"source": "codex", "uid": "b", "ts": 2, "device": "dev-2"}])
         self.assertEqual(db.execute("SELECT device FROM usage WHERE uid = 'b'").fetchone()[0], "dev-2")
 
+    def test_gemini_uid_upgrade_keeps_old_usage_and_file_cursor(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        m = helpers.load()
+        path = os.path.join(sb.root, "old.sqlite")
+        raw = "private-session:private-message"
+        uid = m.gemini_usage_uid(raw)
+        cursor = {"offset": 123, "state": {"session": "private-session", "kind": "main"}}
+        old = m.open_ledger(path)
+        with old:
+            old.execute("DELETE FROM meta WHERE key = 'gemini_uid_v1'")
+            old.executemany("INSERT INTO usage (source, uid, ts, session, output) VALUES ('gemini', ?, 1, ?, ?)",
+                            ((raw, "private-session", 10), (uid, "private-session", 5),
+                             ("private-session:other-message", "private-session", 20)))
+            m.mark_file(old, "session.jsonl", (123, 456), cursor)
+        old.close()
+
+        for _ in range(2):
+            db = m.open_ledger(path)
+            try:
+                self.assertEqual(m.file_cursor(db, "session.jsonl"), cursor)
+                self.assertEqual({tuple(r) for r in db.execute("SELECT uid, output, session FROM usage")},
+                                 {(uid, 10, "private-session"),
+                                  (m.gemini_usage_uid("private-session:other-message"), 20, "private-session")})
+                self.assertEqual(m.add_usage(db, [dict(source="gemini", uid=raw, ts=1, output=10)]), 0)
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
