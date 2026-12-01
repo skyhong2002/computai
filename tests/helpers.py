@@ -40,6 +40,7 @@ class Sandbox:
                  PYTHONIOENCODING="utf-8", HOME=self.root, USERPROFILE=self.root,
                  CLAUDE_CONFIG_DIR=os.path.join(self.root, "no-claude"),
                  CODEX_HOME=os.path.join(self.root, "no-codex"),
+                 GEMINI_CLI_HOME=os.path.join(self.root, "no-gemini"),
                  COMPUTAI_TAILSCALE="none")   # 測試絕不碰這台真的 tailscale
         e.update({k: str(v) for k, v in extra.items()})
         return e

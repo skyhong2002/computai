@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import unittest
@@ -33,6 +34,60 @@ class Gemini(unittest.TestCase):
         dump = "\n".join(self.db.iterdump())
         for secret in ("FAKE PROMPT", "FAKE ASSISTANT", "FAKE THOUGHT", "FAKE SECRET", "FAKE ERROR", "FAKE SUBAGENT"):
             self.assertNotIn(secret, dump)
+
+    def write_session(self, home, project, marker=None):
+        directory = os.path.join(home, "tmp", project)
+        chats = os.path.join(directory, "chats")
+        os.makedirs(chats)
+        if marker is not None:
+            with open(os.path.join(directory, ".project_root"), "wb") as f:
+                f.write(marker)
+        with open(os.path.join(chats, "session.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"sessionId": project, "kind": "main"}) + "\n")
+            f.write(json.dumps({"id": "reply", "type": "gemini", "timestamp": "2026-09-10T01:00:00Z",
+                                "tokens": {"input": 100, "output": 20, "cached": 10, "thoughts": 5}}) + "\n")
+
+    def test_discover_default_sibling_and_t3_proxy_homes(self):
+        os.environ.pop("GEMINI_CLI_HOME", None)
+        os.environ.pop("XDG_DATA_HOME", None)
+        home = self.sb.root
+        share = os.path.join(home, ".local", "share")
+        self.write_session(os.path.join(home, ".gemini"), "default")
+        self.write_session(os.path.join(home, ".gemini-work"), "sibling")
+        self.write_session(os.path.join(share, "t3-gemini-proxy", ".gemini"), "proxy")
+        self.write_session(os.path.join(share, "t3-gemini-proxy-acct", ".gemini"), "proxy-account")
+        self.write_session(os.path.join(share, "other-gemini", ".gemini"), "ignored")
+        self.assertEqual(self.m.sync_gemini(self.db), 4)
+        self.assertEqual([tuple(r) for r in self.db.execute(
+            "SELECT project, input, cache_read, output, reasoning FROM usage ORDER BY project")],
+            [(p, 90, 10, 25, 5) for p in ("default", "proxy", "proxy-account", "sibling")])
+
+    def test_xdg_proxy_and_explicit_parent_or_direct_homes(self):
+        os.environ.pop("GEMINI_CLI_HOME", None)
+        share = os.path.join(self.sb.root, "xdg")
+        os.environ["XDG_DATA_HOME"] = share
+        proxy = os.path.join(share, "t3-gemini-proxy-work", ".gemini")
+        self.write_session(proxy, "xdg")
+        self.assertIn(os.path.join(proxy, "tmp"), self.m.gemini_roots())
+        parent = os.path.join(self.sb.root, "parent")
+        nested = os.path.join(parent, ".gemini")
+        self.write_session(nested, "parent")
+        direct = os.path.join(self.sb.root, "direct")
+        self.write_session(direct, "direct")
+        os.environ["GEMINI_CLI_HOME"] = ",".join((parent, nested, direct))
+        self.assertEqual(self.m.gemini_roots(), [os.path.join(nested, "tmp"), os.path.join(direct, "tmp")])
+        self.assertEqual(self.m.sync_gemini(self.db), 2)
+
+    def test_malformed_project_roots_do_not_stop_sync(self):
+        home = os.path.join(self.sb.root, "gemini")
+        os.environ["GEMINI_CLI_HOME"] = home
+        for name, marker in (("a-invalid", b"\xff"), ("b-empty", b" \n"),
+                             ("c-null", b"/tmp/\x00bad"), ("d-valid", b"/tmp/project")):
+            self.write_session(home, name, marker)
+        self.assertEqual(self.m.sync_gemini(self.db), 4)
+        self.assertEqual([r[0] for r in self.db.execute("SELECT project FROM usage ORDER BY project")],
+                         ["/tmp/project", "a-invalid", "b-empty", "c-null"])
+        self.assertEqual(self.m.sync_gemini(self.db), 0)
 
 
 class OpenCode(unittest.TestCase):
