@@ -7,7 +7,8 @@
     `cache_read_input_tokens`、`output_tokens`、`output_tokens_details.thinking_tokens`、`server_tool_use`。
     cache 寫入另外分成 `cache_creation.ephemeral_5m_input_tokens` 和 `ephemeral_1h_input_tokens`。
   - 同一行也有 `message.model`、`message.id`、`requestId`、`timestamp`、`isSidechain`（subagent）和 `cwd`。
-  - **同一則訊息可能出現在好幾行**，要用 `(message.id, requestId)` 去重。
+  - **同一則訊息可能出現在好幾行**，串流片段共用 `message.id`，部分 log 省略 `requestId`。
+    以 `message.id` 去重並保留 token 最完整的一筆。升級時重讀仍在的 log，只替換能以原始紀錄核對的舊用量列。
   - Anthropic 的 `input_tokens` **不含** cache 的部分。
   - 這台 Mac 上大約有 200 個 session 檔。
 - **Codex log**：`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`，另外還有 `~/.codex/archived_sessions/`
