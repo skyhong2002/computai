@@ -6312,18 +6312,22 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
 
 
 def daily_costs(db, days=14, t=None):
-    """最近 days 天每天的花費（每個來源分開），給 sparkline 用。"""
+    """最近 days 天每天的花費與 token 數，每個來源分開。"""
     t = now() if t is None else t
     lt = time.localtime(t)
-    end = local_ts(lt.tm_year, lt.tm_mon, lt.tm_mday) + 86400
-    start = end - days * 86400
-    labels = [day_label(start + i * 86400 + 3600) for i in range(days)]
-    out = {}
+    today = datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday)
+    first = today - datetime.timedelta(days=days - 1)
+    tomorrow = today + datetime.timedelta(days=1)
+    start = local_ts(first.year, first.month, first.day)
+    end = local_ts(tomorrow.year, tomorrow.month, tomorrow.day)
+    labels = [(first + datetime.timedelta(days=i)).isoformat() for i in range(days)]
+    costs, tokens = {}, {}
     for g in breakdown(db, start, end, "day"):
-        out.setdefault(g["source"], dict.fromkeys(labels, 0.0))
-        if g["day"] in out[g["source"]]:
-            out[g["source"]][g["day"]] += g["cost_usd"]
-    return {"days": labels, "sources": {k: [round(v[d], 2) for d in labels] for k, v in out.items()}}
+        source, day = g["source"], g["day"]
+        costs.setdefault(source, dict.fromkeys(labels, 0.0))[day] = round(g["cost_usd"], 2)
+        tokens.setdefault(source, dict.fromkeys(labels, 0))[day] = sum(g[k] for k in TOKEN_COLS if k != "reasoning")
+    return {"days": labels, "sources": {k: [v[d] for d in labels] for k, v in costs.items()},
+            "tokens": {k: [v[d] for d in labels] for k, v in tokens.items()}}
 
 
 def dashboard_state(db):

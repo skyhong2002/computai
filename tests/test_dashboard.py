@@ -52,6 +52,13 @@ class Dashboard(unittest.TestCase):
         d = self.m.daily_costs(self.db, 3)
         self.assertEqual(len(d["days"]), 3)
         self.assertEqual(d["sources"]["claude"][-1], 20.0)   # 今天（9/21）那筆 $20
+        today = self.m.parse_day(d["days"][-1])
+        self.m.add_usage(self.db, [dict(source="codex", uid="tokens", ts=today - 1, model="unpriced",
+                                        input=100, cache_read=200, cache_write_5m=300, cache_write_1h=400,
+                                        output=50, reasoning=20)])
+        d = self.m.daily_costs(self.db, 3)
+        self.assertEqual(d["tokens"], {"claude": [0, 0, 1000000], "codex": [0, 1050, 0]})
+        self.assertEqual(d["sources"]["codex"], [0.0, 0.0, 0.0])
 
     def test_stale_inference_is_unknown_and_recovers(self):
         t = 1790000000
