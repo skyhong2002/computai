@@ -678,6 +678,12 @@ CREATE TABLE IF NOT EXISTS usage (
     PRIMARY KEY (source, uid)
 );
 CREATE INDEX IF NOT EXISTS usage_ts ON usage (ts);
+CREATE TABLE IF NOT EXISTS claude_usage_aliases (
+    device TEXT NOT NULL,
+    legacy_uid TEXT NOT NULL,
+    message_uid TEXT NOT NULL,
+    PRIMARY KEY (device, legacy_uid)
+);
 CREATE TABLE IF NOT EXISTS proxy_requests (
     uid TEXT PRIMARY KEY,
     ts INTEGER NOT NULL,
@@ -858,7 +864,7 @@ def add_limits(db, rows, only_changes=False):
     return db.total_changes - before
 
 
-def file_changed(db, path):
+def file_changed(db, path, replay=False):
     """檔案從上次匯入之後有沒有變過。變過就回傳現在的 (大小, 修改時間)，沒變回傳 None。
     要在讀檔「之前」取這個值，讀的途中被追加的內容下次才會再讀到。"""
     try:
@@ -866,6 +872,8 @@ def file_changed(db, path):
     except OSError:
         return None
     sig = (st.st_size, st.st_mtime)
+    if replay:
+        return sig
     row = db.execute("SELECT size, mtime FROM files WHERE path = ?", (path,)).fetchone()
     return None if row is not None and (row["size"], row["mtime"]) == sig else sig
 
@@ -980,16 +988,19 @@ def read_jsonl(path, cursor=None):
                     start = 0
                     cursor["state"] = None
                 f.seek(start)
-            data = f.read()
+            offset = start
+            for raw in f:
+                if cursor is not None and not raw.endswith(b"\n"):
+                    break
+                offset += len(raw)
+                yield raw.decode("utf-8", "replace")
+            if cursor is not None:
+                cursor["offset"] = offset
     except OSError as e:
+        if cursor is not None:
+            cursor["read_error"] = True
         warn("cannot read %s: %s" % (path, e.strerror))
         return
-    end = data.rfind(b"\n") + 1
-    if cursor is not None:
-        data = data[:end]
-        cursor["offset"] = start + end
-    for line in data.decode("utf-8", "replace").splitlines(True):
-        yield line
 
 
 def line_hash(line):
@@ -1072,9 +1083,12 @@ def account_name(source, home):
     return base[len(source) + 1:] if base.startswith(source + "-") else base
 
 
-def parse_claude_file(path, cursor=None):
+CLAUDE_USAGE_VERSION = "message-id-v1"
+
+
+def parse_claude_file(path, cursor=None, aliases=None):
     """只取 assistant 行的用量欄位；訊息內容不看也不存。
-    同一則訊息會出現在好幾行（串流途中），用 (message.id, requestId) 去重，留 token 最多的那筆。"""
+    串流的每行共用 message.id，requestId 可能省略。只留 token 最多的一筆。"""
     best = {}
     sub_path = (os.sep + "subagents" + os.sep) in path
     for line in read_jsonl(path, cursor):
@@ -1095,7 +1109,10 @@ def parse_claude_file(path, cursor=None):
         if ts is None:
             continue
         mid, req = msg.get("id"), d.get("requestId")
-        uid = "%s:%s" % (mid, req) if mid and req else "line:%s" % (d.get("uuid") or line_hash(line))
+        uid = "msg:%s" % mid if mid else "line:%s" % (d.get("uuid") or line_hash(line))
+        if mid and aliases is not None:
+            legacy = "%s:%s" % (mid, req) if req else "line:%s" % (d.get("uuid") or line_hash(line))
+            aliases[legacy] = uid
         cc = u.get("cache_creation") or {}
         c5, c1 = _int(cc.get("ephemeral_5m_input_tokens")), _int(cc.get("ephemeral_1h_input_tokens"))
         if not cc:  # 舊格式只有總數，當成 5 分鐘快取
@@ -1109,14 +1126,45 @@ def parse_claude_file(path, cursor=None):
                "reasoning": _int((u.get("output_tokens_details") or {}).get("thinking_tokens")),
                "subagent": 1 if (d.get("isSidechain") or sub_path) else 0}
         old = best.get(uid)
-        if old is None or row["output"] > old["output"]:
+        if old is None or sum(row[k] for k in TOKEN_COLS[:-1]) > sum(old[k] for k in TOKEN_COLS[:-1]):
             best[uid] = row
     return list(best.values())
 
 
 def sync_claude(db):
-    paths = [p for root in claude_roots() for p in sorted(walk_files(root))]
-    return import_files(db, "claude", paths, parse_claude_file)
+    added = 0
+    for root in claude_roots():
+        for path in sorted(walk_files(root)):
+            cursor = file_cursor(db, path)
+            replay = cursor["state"] != CLAUDE_USAGE_VERSION
+            sig = file_changed(db, path, replay)
+            if sig is None:
+                continue
+            if replay:
+                cursor["offset"] = 0
+            aliases = {} if replay else None
+            rows = parse_claude_file(path, cursor, aliases)
+            if cursor.get("read_error") or (sig[0] and not cursor["offset"]):
+                continue  # 未讀到完整行，保留之前的游標，下次可以重試
+            added += add_usage(db, rows)
+            if aliases:
+                replace_claude_aliases(db, "", aliases.items())
+            cursor["state"] = CLAUDE_USAGE_VERSION
+            mark_file(db, path, sig, cursor)
+    return added
+
+
+def replace_claude_aliases(db, device, aliases):
+    """有對應的新版列才移除舊列。記下已搬的 UID，避免舊匯出檔再次加回。"""
+    aliases = list(aliases)
+    db.executemany(
+        "INSERT OR IGNORE INTO claude_usage_aliases (device, legacy_uid, message_uid) "
+        "SELECT device, uid, ? FROM usage WHERE source = 'claude' AND uid = ? AND device = ? "
+        "AND EXISTS (SELECT 1 FROM usage WHERE source = 'claude' AND uid = ?)",
+        ((message, legacy, device, message) for legacy, message in aliases))
+    db.executemany("DELETE FROM usage WHERE source = 'claude' AND uid = ? AND device = ? "
+                   "AND EXISTS (SELECT 1 FROM claude_usage_aliases WHERE device = ? AND legacy_uid = ?)",
+                   ((legacy, device, device, legacy) for legacy, _message in aliases))
 
 
 SOURCES.append(("claude", sync_claude))
@@ -1528,7 +1576,13 @@ def export_usage(db, since=0, t=None):
     dev, name = local_device(db)
     t = now() if t is None else t
     head = {"computai_export": 1, "device": dev, "name": name, "written": int(t), "version": __version__,
-            "cols": list(EXPORT_COLS)}
+            "cols": list(EXPORT_COLS), "claude_usage": CLAUDE_USAGE_VERSION}
+    aliases = dict(db.execute(
+        "SELECT a.legacy_uid, a.message_uid FROM claude_usage_aliases a JOIN usage u "
+        "ON u.source = 'claude' AND u.uid = a.message_uid "
+        "WHERE a.device = '' AND u.device = '' AND u.ts >= ?", (int(since),)))
+    if aliases:
+        head["claude_aliases"] = aliases
     lines = [json.dumps(head, ensure_ascii=False)]
     q = ("SELECT %s FROM usage WHERE device = '' AND source IN (%s) AND ts >= ? ORDER BY ts"
          % (", ".join(EXPORT_COLS), ",".join("?" * len(EXPORT_SOURCES))))
@@ -1558,6 +1612,12 @@ def parse_export(text):
         raise ValueError("bad device id")
     if not isinstance(cols, list) or any(c not in cols for c in EXPORT_COLS if c != "session"):
         raise ValueError("missing columns")
+    aliases = head.get("claude_aliases", {})
+    if (not isinstance(aliases, dict)
+            or any(not 0 < len(old) <= 200 or old.startswith("msg:")
+                   or not isinstance(new, str) or not 4 < len(new) <= 200 or not new.startswith("msg:")
+                   for old, new in aliases.items())):
+        raise ValueError("bad Claude usage aliases")
     known = [c for c in EXPORT_COLS if c in cols]
     idx = [cols.index(c) for c in known]
     rows = []
@@ -1583,10 +1643,15 @@ def parse_export(text):
                 raise ValueError("line %d: bad %s" % (n, c))
         r["device"] = dev
         rows.append(r)
+    if aliases:
+        message_uids = {r["uid"] for r in rows if r["source"] == "claude"}
+        if not message_uids.issuperset(aliases.values()):
+            raise ValueError("Claude usage aliases without replacement rows")
     name = head.get("name") if isinstance(head.get("name"), str) else ""
     written = head.get("written") if isinstance(head.get("written"), int) else None
     return {"device": dev, "name": untrusted(name)[:60], "written": written,
-            "sessions": "session" in cols}, rows
+            "sessions": "session" in cols, "claude_usage": head.get("claude_usage"),
+            "claude_aliases": aliases}, rows
 
 
 def note_device(db, dev, name=None, seen=None, via=None, error=None, rows=None):
@@ -1602,6 +1667,11 @@ def merge_export(db, head, rows, via):
     if head["device"] == local_device(db)[0]:
         return 0
     added = add_usage(db, rows)
+    dev = head["device"]
+    db.executemany("INSERT OR IGNORE INTO claude_usage_aliases VALUES (?,?,?)",
+                   ((dev, old, new) for old, new in head.get("claude_aliases", {}).items()))
+    db.execute("DELETE FROM usage WHERE source = 'claude' AND device = ? AND uid IN "
+               "(SELECT legacy_uid FROM claude_usage_aliases WHERE device = ?)", (dev, dev))
     note_device(db, head["device"], name=head["name"] or head["device"], seen=head["written"], via=via, error="",
                 rows=db.execute("SELECT COUNT(*) FROM usage WHERE device = ?", (head["device"],)).fetchone()[0])
     return added
@@ -1623,7 +1693,7 @@ def write_device_files(db, folder, t=None):
     sig = db.execute("SELECT COUNT(*), MAX(ts), SUM(input + output + cache_read + cache_write_5m + cache_write_1h) "
                      "FROM usage WHERE device = '' AND source IN (%s)" % ",".join("?" * len(EXPORT_SOURCES)),
                      EXPORT_SOURCES).fetchone()
-    sig = "%s:%s:%s:sessions-%s" % (tuple(sig) + (EXPORT_SESSION_VERSION,))
+    sig = "%s:%s:%s:sessions-%s:claude-%s" % (tuple(sig) + (EXPORT_SESSION_VERSION, CLAUDE_USAGE_VERSION))
     row = db.execute("SELECT value FROM meta WHERE key = 'device_export_sig'").fetchone()
     data = os.path.join(folder, dev + ".jsonl")
     n = None
@@ -1747,6 +1817,10 @@ def pull_device(db, m, body=None, t=None):
     session_row = db.execute("SELECT value FROM meta WHERE key = ?", (session_key,)).fetchone()
     if not session_row or session_row["value"] != EXPORT_SESSION_VERSION:
         since = 0   # 升級後成功拉完整歷史一次，補回舊列缺的匿名 session
+    claude_key = "pull_claude_usage:" + name
+    claude_row = db.execute("SELECT value FROM meta WHERE key = ?", (claude_key,)).fetchone()
+    if not claude_row or claude_row["value"] != CLAUDE_USAGE_VERSION:
+        since = 0
     text = run_script(m["host"], pull_export_script(since), timeout=180)
     try:
         head, rows = parse_export(text)
@@ -1757,6 +1831,9 @@ def pull_device(db, m, body=None, t=None):
     if head["sessions"]:
         db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                    (session_key, EXPORT_SESSION_VERSION))
+    if head["claude_usage"] == CLAUDE_USAGE_VERSION:
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                   (claude_key, CLAUDE_USAGE_VERSION))
     # 下次從這次寫出的時間往前一天開始拉：中途變長的串流紀錄也會更新到
     db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                ("pull_since:" + name, str(max(0, (head["written"] or int(t)) - 86400))))
