@@ -104,6 +104,31 @@ class Ledger(unittest.TestCase):
         self.assertIn('[ "$ino" != "77" ]', s)
         self.assertNotIn("@@gateway", self.m.remote_script([]))
 
+    def test_report(self):
+        H = 1796907600   # 2026-12-10 21:00 +0800
+        self.assertEqual(self.m.gateway_report(self.db, H + 600)["state"], "idle")
+        g = {"ino": "1", "size": 10, "hours": {
+            (H - 7200, "", ""): {"requests": 100, "ok": 70, "refused": 20},      # 兩小時前：不算在「最近」
+            (H - 7200, "codex", "gpt-test-luna"): {"limited": 9},
+            (H - 3600, "", ""): {"requests": 40, "ok": 36, "refused": 0},
+            (H - 3600, "codex", "gpt-test-sol"): {"overloaded": 4, "errors": 1},
+            (H, "", ""): {"requests": 10, "ok": 10},
+            (H, "codex", "gpt-test-sol"): {"overloaded": 2},
+            (H - 86400, "", ""): {"requests": 999}}}                            # 超過 24 小時
+        self.m.record_gateway(self.db, "gw", g, H + 600)
+        r = self.m.gateway_report(self.db, H + 600)
+        self.assertEqual((r["state"], r["level"]), ("overloaded", "warn"))
+        self.assertEqual((r["recent"]["requests"], r["recent"]["overloaded"], r["recent"]["success_pct"]), (50, 6, 92.0))
+        self.assertEqual((r["day"]["requests"], r["day"]["limited"], r["day"]["refused"]), (150, 9, 20))
+        self.assertEqual(len(r["hours"]), 24)
+        self.assertEqual([x["requests"] for x in r["hours"][-3:]], [100, 40, 10])
+        self.assertEqual([(x["model"], x["overloaded"], x["limited"]) for x in r["models"]],
+                         [("gpt-test-luna", 0, 9), ("gpt-test-sol", 6, 0)])
+        self.assertEqual(r["sources"], [{"machine": "gw", "age": 0}])
+        self.m.record_gateway(self.db, "gw", {"ino": "1", "size": 20, "hours": {(H, "codex", "gpt-test-sol"): {"limited": 1}}}, H + 700)
+        self.assertEqual(self.m.gateway_report(self.db, H + 700)["state"], "limited")   # 帳號被限速最優先
+        self.assertIn("gateway", self.m.dashboard_state(self.db))
+
     def test_old_hours_are_pruned(self):
         g = {"ino": "1", "size": 10, "hours": {(0, "", ""): {"requests": 1}, (100 * 86400, "", ""): {"requests": 2}}}
         self.m.record_gateway(self.db, "gw", g, 100 * 86400 + 60)

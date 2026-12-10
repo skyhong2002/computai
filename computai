@@ -3962,6 +3962,59 @@ def record_gateway(db, machine, g, ts):
                (machine, int(ts) - GATEWAY_KEEP_DAYS * 86400))
 
 
+GATEWAY_BUSY = 5   # 最近兩小時上游過載幾次以上算「滿載中」
+
+
+def gateway_report(db, t=None, hours=24):
+    """儀表板的上游狀態：最近 hours 小時每小時的計數、最近兩小時的判斷、受影響最多的模型。
+    沒有設定 gateway_log 的機器就回傳 None。"""
+    names = [m["name"] for m in machines() if m.get("gateway_log")]
+    if not names:
+        return None
+    t = int(t or now())
+    cur = t // 3600 * 3600
+    start = cur - (hours - 1) * 3600
+    series = [dict({k: 0 for k in _GW_COLS}, hour=start + i * 3600) for i in range(hours)]
+    models = {}
+    q = ",".join("?" * len(names))
+    for r in db.execute("SELECT * FROM gateway_hours WHERE machine IN (%s) AND hour > ? AND hour < ?" % q,
+                        names + [start - 3600, cur + 3600]):
+        i = (r["hour"] - start) // 3600   # 半小時時區的整點落在前一格
+        if not 0 <= i < hours:
+            continue
+        for k in _GW_COLS:
+            series[i][k] += r[k]
+        if r["provider"]:
+            mo = models.setdefault((r["provider"], r["model"]), {"provider": r["provider"], "model": r["model"],
+                                                                 "overloaded": 0, "limited": 0, "errors": 0})
+            for k in ("overloaded", "limited", "errors"):
+                mo[k] += r[k]
+
+    def total(rows):
+        s = {k: sum(x[k] for x in rows) for k in _GW_COLS}
+        s["success_pct"] = round(100.0 * s["ok"] / s["requests"], 1) if s["requests"] else None
+        return s
+    recent, day = total(series[-2:]), total(series)
+    if recent["limited"]:
+        state, level = "limited", "fail"      # 你的帳號被限速或額度用完
+    elif recent["overloaded"] >= GATEWAY_BUSY:
+        state, level = "overloaded", "warn"   # 上游滿載，大家都會遇到
+    elif recent["refused"]:
+        state, level = "refused", "warn"      # gateway 自己在冷卻
+    elif recent["requests"] or recent["overloaded"]:
+        state, level = "ok", "ok"
+    else:
+        state, level = "idle", ""
+    sources = []
+    for name in names:
+        seen = gateway_state(db, name)["ts"]
+        sources.append({"machine": name, "age": None if seen is None else max(0, t - seen)})
+    top = sorted((x for x in models.values() if x["overloaded"] or x["limited"] or x["errors"]),
+                 key=lambda x: (-(x["overloaded"] + x["limited"]), -x["errors"], x["model"]))
+    return {"state": state, "level": level, "recent": recent, "day": day, "hours": series,
+            "models": top[:6], "sources": sources, "busy": GATEWAY_BUSY}
+
+
 def machine_alerts():
     return [{"kind": "machine_unreachable", "machine": k, "message": v}
             for k, v in sorted(machine_errors.items())]
@@ -6533,6 +6586,7 @@ def dashboard_state(db):
     st["local_requests"] = local_requests(db, limit=8)
     st["local_history"] = local_history(db, limit=8)
     st["local_cost"] = local_cost_report(db, start, end, t=t)
+    st["gateway"] = gateway_report(db, t)
     ts_ = team_settings()
     st["team"] = team_board(ts_["repo"], ts_["handle"]) if ts_["repo"] else []
     return st
