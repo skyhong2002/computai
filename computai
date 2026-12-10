@@ -108,6 +108,7 @@ codex = Plus 20 x1, Pro 200 x20
 #                ha:sensor.x with HA_URL and HA_TOKEN); used instead of the estimate when it answers
 #   idle_watts = 8     whole machine at idle, used when GPU power can't be read (e.g. Macs)
 #   max_watts  = 45    whole machine at full load
+#   gateway_log = ~/.config/ai-gateway/proxy-engine.log   CLIProxyAPI log on that machine: upstream card
 this-computer = local
 
 [power]

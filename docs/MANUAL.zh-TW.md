@@ -254,6 +254,27 @@ OpenAI 的 `usage`、Responses API 的 `response.usage`）。OpenAI 的串流請
 `--no-usage-injection`。token 記在 `--machine` 這台（預設是第一台 `local` 機器）。
 聽 loopback 以外的位址會警告：連得到這個埠的人都能用你的模型。
 
+## AI gateway 的上游狀態
+
+如果某台機器用 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 代理你的 Claude、
+Codex 或其他帳號，把它的 log 告訴 ComputAI，儀表板就會多一張「上游狀態」卡片：
+
+```ini
+[machine.gateway-host]
+gateway_log = ~/.config/ai-gateway/proxy-engine.log
+```
+
+每次取樣機器時，只讀上次之後新增的部分，在那台機器上用 `awk` 按小時計數，只把數字傳回來，
+log 內容不會離開那台機器。第一次（或 log 換檔之後）最多往回讀 64 MB。卡片把三件事分開：
+
+- **上游過載**：供應商回 `server_is_overloaded` 或「at capacity」。用同一個模型的人都會遇到，
+  不是你的帳號的問題。
+- **帳號限速**：其他上游 429（速率限制、用量上限、點數不足），這是你自己帳號的狀況。
+- **gateway 擋下**：POST 不到一秒就回 503，是 gateway 自己在冷卻，請求沒送到供應商。
+
+標題看最近兩小時：有帳號限速最優先，其次是上游過載 5 次以上，再來是 gateway 擋下。
+下面是過去 24 小時每小時的長條、POST 成功率和受影響最多的模型。每小時的計數保留 30 天。
+
 ## 雲端 GPU
 
 設定 `RUNPOD_API_KEY`、`VAST_API_KEY`、`LAMBDA_API_KEY` 其中幾個，執行 `computai --cloud`

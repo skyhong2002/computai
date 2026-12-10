@@ -280,6 +280,32 @@ turn that off with `--no-usage-injection`. Tokens are booked to `--machine` (def
 `local` machine). Listening on anything other than loopback prints a warning: anyone who can
 reach the port can use your models.
 
+## Upstream health from an AI gateway
+
+If a machine runs [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) in front of your
+Claude, Codex or other accounts, point ComputAI at its log and the dashboard gets an
+**Upstream** card:
+
+```ini
+[machine.gateway-host]
+gateway_log = ~/.config/ai-gateway/proxy-engine.log
+```
+
+Each machine sample reads only the bytes added since the last read, counts them per hour with
+`awk` on that machine and sends back the counts; log lines never leave it. The first read (or the
+first after the log is replaced) goes back at most 64 MB. The card separates three things:
+
+- **overloaded**: the provider answered `server_is_overloaded` or "at capacity". Everyone on
+  that model sees it; it is not your account.
+- **rate-limited**: any other upstream 429 (rate limit, usage limit, credits). This one is
+  about your own accounts.
+- **held by gateway**: a POST answered 503 in under a second, which is the gateway's own
+  cooldown replying before the request reached the provider.
+
+The headline covers the last two hours: rate-limited beats overloaded (5 or more) beats held.
+Below are 24 hourly bars, the success rate of POSTs, and the most affected models. Hourly counts
+are kept for 30 days.
+
 ## Cloud GPUs
 
 Set one or more of `RUNPOD_API_KEY`, `VAST_API_KEY`, `LAMBDA_API_KEY` and run `computai --cloud`
