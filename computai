@@ -2964,7 +2964,8 @@ def service_list(spec):
     return out
 
 
-def remote_script(services):
+def remote_script(services, gateway=None):
+    """gateway：{"path", "ino", "offset"}，要讀 AI gateway 的 log 時才給。"""
     lines = []
     for kind, port in services:
         path, keep = SERVICE_KINDS[kind]
@@ -2982,7 +2983,119 @@ def remote_script(services):
         if kind == "llamacpp":  # llama.cpp 的 metrics 沒有模型名稱，另外問 /v1/models
             lines += ["echo '@@svcinfo %s %d'" % (kind, port),
                       "get http://127.0.0.1:%d/v1/models | head -c 20000" % port, "echo"]
+    if gateway and gateway.get("path"):
+        lines.append(gateway_script(gateway["path"], gateway.get("ino"), gateway.get("offset")))
     return REMOTE.replace("@GPU_Q@", GPU_Q).replace("@SERVICES@", "\n".join(lines))
+
+
+# ---- AI gateway（CLIProxyAPI）的 log：上游滿載、帳號被限速、gateway 自己擋下
+#
+# 機器設定 gateway_log 指到 CLIProxyAPI 的 log（例如 ~/.config/ai-gateway/proxy-engine.log）。
+# 遠端用 awk 只數上次讀到之後新增的部分，回傳每小時的計數；log 內容不會傳回來。
+# 認得的兩種行：
+#   [ts] [id] [error] [gin_logger.go:110] 503 |   2ms | 127.0.0.1 | POST "/v1/chat/completions"
+#   [ts] [id] [warn ] [conductor_execution.go:3101] 502 | 12.1s | upstream execution failed: provider=codex model=gpt-6.2-sol ...
+# 503 而且不到一秒就回 = gateway 冷卻中，請求沒送出去；上游錯誤分成過載（大家都會遇到）、
+# 429（這個帳號被限速或額度用完）和其他。
+GATEWAY_FIRST_BYTES = 64 * 1024 * 1024   # 第一次（或 log 換檔後）最多往回讀多少，大約一天
+
+GATEWAY_AWK = r"""
+/^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:/ {
+  h = substr($0, 2, 10) "T" substr($0, 13, 2)
+  n = split($0, p, "|")
+  if (n < 3) next
+  k = split(p[1], w, " "); st = w[k]
+  if (index($0, "[gin_logger.go:") > 0) {
+    if (n < 4) next
+    m = p[4]; sub(/^ +/, "", m)
+    if (substr(m, 1, 4) != "POST" || index(m, "/management") > 0) next
+    d = p[2]; gsub(/ /, "", d)
+    req[h]++
+    if (st ~ /^2/) ok[h]++
+    else if (st == "503" && d !~ /[0-9]s$/) ref[h]++
+    next
+  }
+  i = index($0, "upstream execution failed: provider=")
+  if (i == 0) next
+  r = substr($0, i + 36)
+  pv = r; sub(/ .*/, "", pv)
+  md = ""; j = index(r, " model=")
+  if (j > 0) { md = substr(r, j + 7); sub(/ .*/, "", md) }
+  key = h " " pv " " md
+  if (r ~ /currently overloaded|at capacity|server_is_overloaded/) ovr[key]++
+  else if (st == "429") lim[key]++
+  else err[key]++
+  seen[key] = 1
+}
+END {
+  for (x in req) print "r", x, req[x] + 0, ok[x] + 0, ref[x] + 0
+  for (x in seen) print "u", x, ovr[x] + 0, lim[x] + 0, err[x] + 0
+}
+"""
+
+
+def sh_path(path):
+    """設定檔裡的路徑變成 sh 的字（~/ 在遠端展開成那台的家目錄）。"""
+    import shlex
+    if path == "~":
+        return '"$HOME"'
+    if path.startswith("~/"):
+        return '"$HOME"/' + shlex.quote(path[2:])
+    return shlex.quote(path)
+
+
+def gateway_script(path, ino="", offset=0, first=GATEWAY_FIRST_BYTES):
+    """讀 gateway log 新增部分的 sh 段落。換檔（inode 變了）或檔案變短就從結尾往回 first 位元組開始。"""
+    ino = ino if re.match(r"^[0-9]+$", str(ino or "")) else "none"
+    return "\n".join([
+        "echo '@@gateway'",
+        "f=" + sh_path(path),
+        'if [ -r "$f" ]; then',
+        '  ino=$(ls -i "$f" | awk \'{print $1}\'); size=$(wc -c < "$f" | tr -d \' \')',
+        "  off=%d" % max(0, int(offset or 0)),
+        '  if [ "$ino" != "%s" ] || [ "$off" -gt "$size" ]; then off=$((size - %d)); fi' % (ino, int(first)),
+        '  [ "$off" -lt 0 ] && off=0',
+        '  echo "file $ino $size $off $(date +%z)"',
+        '  tail -c +$((off + 1)) "$f" | head -c $((size - off)) | LC_ALL=C awk \'' + GATEWAY_AWK.strip() + "'",
+        "else",
+        "  echo 'missing'",
+        "fi"])
+
+
+_GW_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}$")
+
+
+def parse_gateway(text):
+    """@@gateway 段落 -> {"ino", "size", "hours": {(小時 epoch, provider, model): 計數}}；讀不到回傳 None。"""
+    head, rows = None, {}
+    for ln in (text or "").splitlines():
+        f = ln.split()
+        if not f:
+            continue
+        if f[0] == "file" and len(f) == 5 and f[1].isdigit() and f[2].isdigit() and re.match(r"^[+-]\d{4}$", f[4]):
+            head = {"ino": f[1], "size": int(f[2]), "tz": f[4]}
+            continue
+        if head is None or f[0] not in ("r", "u"):
+            continue
+        try:
+            hour = int(datetime.datetime.strptime(f[1] + head["tz"], "%Y-%m-%dT%H%z").timestamp())
+            if f[0] == "r" and len(f) == 5:
+                key, vals = (hour, "", ""), {"requests": int(f[2]), "ok": int(f[3]), "refused": int(f[4])}
+            elif f[0] == "u" and len(f) == 7 and _GW_NAME.match(f[2]) and (not f[3] or _GW_NAME.match(f[3])):
+                key, vals = (hour, f[2], f[3]), {"overloaded": int(f[4]), "limited": int(f[5]), "errors": int(f[6])}
+            elif f[0] == "u" and len(f) == 6 and _GW_NAME.match(f[2]):   # 沒有 model= 的行
+                key, vals = (hour, f[2], ""), {"overloaded": int(f[3]), "limited": int(f[4]), "errors": int(f[5])}
+            else:
+                continue
+        except ValueError:
+            continue
+        cur = rows.setdefault(key, {})
+        for k, v in vals.items():
+            cur[k] = cur.get(k, 0) + max(0, v)
+    if head is None:
+        return None
+    head["hours"] = rows
+    return head
 
 
 # 控制字元（ESC、BEL、C1…）：從別的機器讀回來的文字可能被拿來偽造終端機畫面，先去掉。
@@ -3251,9 +3364,9 @@ def cpu_pct(cur, prev):
     return max(0.0, min(100.0, 100.0 * (tot_d - idle_d) / tot_d)) if tot_d > 0 else None
 
 
-def snapshot(host, services):
-    """一台機器的一次取樣：CPU、記憶體、GPU、推論服務。連不上回傳 None。"""
-    secs = sections(untrusted(run_script(host, remote_script(services))))
+def snapshot(host, services, gateway=None):
+    """一台機器的一次取樣：CPU、記憶體、GPU、推論服務（有設定的話加上 gateway log）。連不上回傳 None。"""
+    secs = sections(untrusted(run_script(host, remote_script(services, gateway))))
     if "mem" not in secs:
         return None
     d = {"cpu": parse_cpu((secs.get("cpu") or "").splitlines()[0] if secs.get("cpu") else "")}
@@ -3292,6 +3405,8 @@ def snapshot(host, services):
                     if short in ("prompt", "generation"):   # proxy 的累計數，跟 vLLM 一樣用差值記成用量
                         svc["counters"].setdefault(model or kind, {})[short] = v
                 d["services"].append(svc)
+    if gateway and gateway.get("path"):
+        d["gateway"] = parse_gateway(secs.get("gateway"))
     return d
 
 
@@ -3399,7 +3514,8 @@ def machines(cp=None):
                     "plug": (get("plug") or "").strip() or None,
                     "idle_watts": _float(get("idle_watts")),
                     "max_watts": _float(get("max_watts")),
-                    "usage": (get("usage") or "").strip().lower()})
+                    "usage": (get("usage") or "").strip().lower(),
+                    "gateway_log": (get("gateway_log") or "").strip() or None})
     return out
 
 

@@ -1,0 +1,15 @@
+tial line cut by the first read] 200 |  1s | 127.0.0.1 | POST    "/v1/responses"
+[2026-12-10 20:59:58] [aaaa0001] [info ] [gin_logger.go:114] 200 |       2.104s |       127.0.0.1 | POST    "/v1/responses"
+[2026-12-10 20:59:59] [aaaa0002] [info ] [gin_logger.go:114] 200 |            0s |       127.0.0.1 | GET     "/v1/models"
+[2026-12-10 21:00:01] [aaaa0003] [warn ] [conductor_execution.go:3101] 502 |      12.138s | upstream execution failed: provider=codex model=gpt-test-sol auth=provider=codex auth_file=account-a.json err={"error":{"message":"Our servers are currently overloaded. Please try again later.","type":"server_error"}}
+[2026-12-10 21:00:02] [aaaa0003] [info ] [gin_logger.go:114] 200 |      14.500s |       127.0.0.1 | POST    "/v1/responses"
+[2026-12-10 21:00:05] [aaaa0004] [error] [gin_logger.go:110] 503 |           2ms |       127.0.0.1 | POST    "/v1/chat/completions"
+[2026-12-10 21:00:06] [aaaa0005] [error] [gin_logger.go:110] 503 |         812µs |       127.0.0.1 | POST    "/v1/chat/completions"
+[2026-12-10 21:00:07] [aaaa0006] [error] [gin_logger.go:110] 503 |       1.002s |       127.0.0.1 | POST    "/v1/messages"
+[2026-12-10 21:00:08] [aaaa0007] [warn ] [conductor_execution.go:3101] 429 |        949ms | upstream execution failed: provider=codex model=gpt-test-luna auth=provider=codex auth_file=account-b.json err={"detail":"Rate limit exceeded","error":{"code":"route_rate_limit_exceeded","message":"Rate limit exceeded"}}
+[2026-12-10 21:00:09] [aaaa0008] [warn ] [conductor_execution.go:3101] 429 |        1.2s | upstream execution failed: provider=codex model=gpt-test-sol auth=provider=codex auth_file=account-a.json err={"error":{"message":"Selected model is at capacity. Please try a different model."}}
+[2026-12-10 21:00:10] [aaaa0009] [warn ] [conductor_execution.go:3101] 502 |      5m2.02s | upstream execution failed: provider=openai-compatible-test model=test-model auth=api_key=abcd...ef01 err={"error":{"message":"request failed: operation timed out","type":"upstream_error"}}
+[2026-12-10 21:00:11] [aaaa0010] [info ] [gin_logger.go:114] 200 |          3ms |       127.0.0.1 | POST    "/v0/management/api-call"
+[2026-12-10 21:00:12] [aaaa0011] [error] [gin_logger.go:110] 400 |          3ms |       127.0.0.1 | POST    "/v1/responses"
+[2026-12-10 21:00:13] [--------] [info ] [config_reload.go:148]   transient-error-cooldown-seconds: 0 -> 10
+[2026-12-10 22:10:00] [aaaa0012] [info ] [gin_logger.go:114] 201 |       1.5s |       127.0.0.1 | POST    "/v1/responses"
