@@ -39,6 +39,20 @@ class Verdict(unittest.TestCase):
         self.assertEqual(v["word"], "警告")
         self.assertEqual(v["items"][0][1], "Codex 每週額度用完了，5h08m 後重置")
 
+    def test_gateway_rate_limit(self):
+        gw = {"state": "limited", "recent": {"limited": 40}}
+        v = self.m.verdict({"limits": [], "alerts": [], "forecast": {}, "gateway": gw})
+        self.assertEqual((v["level"], v["items"]),
+                         ("fail", [("fail", "your AI gateway accounts got 40 rate-limit (429) replies in the last 2 h")]))
+        self.m.set_lang("zh")
+        v = self.m.verdict({"limits": [], "alerts": [], "forecast": {}, "gateway": gw})
+        self.assertEqual(v["items"][0][1], "AI gateway 的帳號過去 2 小時被限速 40 次（429）")
+
+    def test_gateway_overload_stays_in_card(self):
+        gw = {"state": "overloaded", "recent": {"limited": 0, "overloaded": 50}}
+        v = self.m.verdict({"limits": [], "alerts": [], "forecast": {}, "gateway": gw})
+        self.assertEqual(v["level"], "ok")
+
 
 if __name__ == "__main__":
     unittest.main()

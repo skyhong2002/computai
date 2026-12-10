@@ -6578,6 +6578,7 @@ def dashboard_state(db):
     for key, value in db.execute("SELECT key, value FROM meta WHERE key LIKE 'codex_reset_credits%'"):
         _reset_credits[("codex", key.partition(":")[2])] = _int(value)
     st["reset_credits"] = _reset_credits.get(("codex", ""), 0)
+    st["gateway"] = gateway_report(db, t)
     st["verdict"] = verdict(st)
     st["local"] = local_overview(db, st["machines"], energy, t)
     st["ledger_empty"] = not st["sources"] and ledger_empty(db)
@@ -6587,7 +6588,6 @@ def dashboard_state(db):
     st["local_requests"] = local_requests(db, limit=8)
     st["local_history"] = local_history(db, limit=8)
     st["local_cost"] = local_cost_report(db, start, end, t=t)
-    st["gateway"] = gateway_report(db, t)
     ts_ = team_settings()
     st["team"] = team_board(ts_["repo"], ts_["handle"]) if ts_["repo"] else []
     return st
@@ -7107,6 +7107,7 @@ UI = {
         "q_seen": "seen %s ago", "q_credits": "%d early reset(s) available in the Codex app", "v_used_up_nr": "%s %s is used up",
         "v_high": "%s %s is %d%% used", "v_high_r": "%s %s is %d%% used - resets in %s",
         "v_budget": "this month is heading for %s, over the %s budget",
+        "v_gw_limited": "your AI gateway accounts got %d rate-limit (429) replies in the last 2 h",
         "v_down": "%s cannot be reached", "v_idle": "%s: a model is holding memory but not being used",
         "v_cloud_idle": "%s is idle but still billing %s/h",
         "a_hold": ", holding %s MB",
@@ -7377,6 +7378,7 @@ UI = {
         "q_seen": "%s 前看到的", "q_credits": "Codex app 裡還有 %d 次提早重置可用", "v_used_up_nr": "%s %s用完了",
         "v_high": "%s %s已用 %d%%", "v_high_r": "%s %s已用 %d%%，%s 後重置",
         "v_budget": "這個月預估 %s，超過 %s 的預算",
+        "v_gw_limited": "AI gateway 的帳號過去 2 小時被限速 %d 次（429）",
         "v_down": "%s 連不上", "v_idle": "%s：有模型佔著記憶體卻沒在用",
         "v_cloud_idle": "%s 閒著還在計費（每小時 %s）",
         "a_hold": "，佔著 %s MB",
@@ -7978,6 +7980,9 @@ def verdict(st):
     f = st.get("forecast") or {}
     if f.get("over_budget"):
         items.append(("fail", T("v_budget") % (fmt_usd(f["projected_usd"]), fmt_usd(f["budget_usd"]))))
+    g = st.get("gateway") or {}
+    if g.get("state") == "limited":   # 只有自己的帳號收到 429 才上頂端；上游過載大家都有，留在上游卡片
+        items.append(("fail", T("v_gw_limited") % g["recent"]["limited"]))
     items.sort(key=lambda x: x[0] != "fail")  # 穩定排序：fail 在前，同等級保持原順序
     level = items[0][0] if items else "ok"
     return {"level": level, "word": T("v_" + level), "items": items}
