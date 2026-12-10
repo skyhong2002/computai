@@ -24,7 +24,8 @@ class Script(unittest.TestCase):
     def test_counts_requests_and_upstream_errors_per_hour(self):
         g = self.m.parse_gateway(run_sh(self.m.gateway_script(LOG)))
         self.assertEqual(g["size"], os.path.getsize(LOG))
-        hour = lambda h: self.m.parse_gateway("file 1 1 0 +0800\nr 2026-12-10T%s 0 0 0" % h)["hours"].popitem()[0][0]
+        # log 的時間是那台機器的當地時間，腳本會一起回報 date +%z
+        hour = lambda h: self.m.parse_gateway("file 1 1 0 %s\nr 2026-12-10T%s 0 0 0" % (g["tz"], h))["hours"].popitem()[0][0]
         h20, h21, h22 = hour("20"), hour("21"), hour("22")
         rows = g["hours"]
         # 21 點：5 個 POST（管理 API 和 GET 不算），成功 1，不到一秒就回 503 的 2 個是 gateway 冷卻擋下
