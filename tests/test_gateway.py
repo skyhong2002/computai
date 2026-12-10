@@ -1,5 +1,6 @@
 """AI gateway（CLIProxyAPI）log：遠端 awk 計數、解析、累加進帳本、儀表板彙總。"""
 
+import json
 import os
 import shutil
 import subprocess
@@ -134,6 +135,46 @@ class Ledger(unittest.TestCase):
         g = {"ino": "1", "size": 10, "hours": {(0, "", ""): {"requests": 1}, (100 * 86400, "", ""): {"requests": 2}}}
         self.m.record_gateway(self.db, "gw", g, 100 * 86400 + 60)
         self.assertEqual([r[0] for r in self.db.execute("SELECT requests FROM gateway_hours")], [2])
+
+
+class WebCard(unittest.TestCase):
+    def test_card_shows_state_counts_and_models(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is needed for the Web DOM check")
+        m = helpers.load()
+        fn = m.WEB_JS.split("function gatewayCard(st)", 1)[1].split("function localRequestsCard", 1)[0]
+        script = r"""
+const assert = require('assert');
+const t = Object.assign({}, %s, {ago: '%%s ago'});
+function el(tag, attrs, ...children) {return {tag, attrs, children: children.filter((c) => c !== null && c !== undefined),
+  append(...c) {this.children.push(...c);}};}
+const document = {createElementNS: (ns, tag) => ({tag, attrs: {}, style: {}, children: [], textContent: '',
+  setAttribute(k, v) {this.attrs[k] = v;}, append(...c) {this.children.push(...c);}})};
+const fmt = (s, ...a) => a.reduce((s, x) => s.replace('%%s', x), s);
+const dur = (s) => s + 's';
+function hd(a, b, lv) {return el('header', {lv}, a, b);}
+const ft = (...k) => el('footer', {}, ...k);
+function content(e) {return typeof e === 'object' ? [e.textContent || ''].concat((e.children || []).map(content)).join(' ') : String(e);}
+""" % json.dumps(m.UI["zh"]) + "function gatewayCard(st)" + fn + r"""
+const hours = Array.from({length: 24}, (_, i) => ({hour: 1796824800 + i * 3600, requests: 0, ok: 0, refused: 0, overloaded: 0, limited: 0, errors: 0}));
+hours[23] = {...hours[23], requests: 50, ok: 45, overloaded: 7, limited: 2};
+const g = {state: 'limited', level: 'fail', busy: 5, hours,
+  recent: {requests: 50, ok: 45, refused: 0, overloaded: 7, limited: 2, errors: 0, success_pct: 90},
+  models: [{provider: 'codex', model: 'gpt-test-sol', overloaded: 7, limited: 2, errors: 0}],
+  sources: [{machine: 'gw', age: 30}, {machine: 'gw2', age: null}]};
+const card = gatewayCard({gateway: g, lang: 'zh'});
+const text = content(card);
+assert.equal(card.children[0].attrs.lv, 'fail');
+for (const want of ['你的帳號被限速', '90%', 'gpt-test-sol', 'gw，30s前讀取', '等第一次讀取']) assert(text.includes(want), want);
+const svg = card.children.find((c) => c.tag === 'svg');
+assert.equal(svg.children.length, 2);   // 最後一小時：過載和限速兩段
+assert.equal(gatewayCard({gateway: null}), null);
+const quiet = gatewayCard({gateway: {...g, state: 'idle', level: '', models: [], recent: {...g.recent, success_pct: null}}, lang: 'en'});
+assert(content(quiet).includes('-'));
+"""
+        result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

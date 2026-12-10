@@ -7015,6 +7015,13 @@ UI = {
         "tl_sum_day": "Accumulated · Claude/Codex %.1fh · local inference %.1fh", "tl_top": "Peak API-equivalent hour: %s (%s)",
         "lh_title": "Recent local inference", "lh_range": "%s to %s · newest first",
         "lh_time": "TIME", "lh_via": "SOURCE", "lh_input": "INPUT", "lh_output": "OUTPUT", "lh_requests": "REQ",
+        "gw_title": "Upstream", "gw_state": {"limited": "your accounts are rate-limited", "overloaded": "provider overloaded",
+                                              "refused": "gateway cooling down", "ok": "normal", "idle": "no traffic"},
+        "gw_success": "success, 2 h", "gw_over": "overloaded", "gw_lim": "rate-limited", "gw_ref": "held by gateway",
+        "gw_chart": "last 24 h, per hour", "gw_errors": "other errors", "gw_models": "Most affected, 24 h",
+        "gw_model": "model",
+        "gw_note": "overloaded = the provider is full and everyone sees it · rate-limited = 429 on your own accounts · held = the gateway's cooldown answered before reaching the provider",
+        "gw_from": "%s, read %s ago", "gw_waiting": "waiting for the first read of the gateway log",
         "rq_title": "Recent proxy requests", "rq_none": "No requests recorded in this range. Run the updated proxy and send requests through it.",
         "rq_note": "New proxy requests only; output tok/s = output / total elapsed time (includes queue, input processing and transfer). Request metadata is not added to token totals. HTTP outcome does not inspect generated content.",
         "rq_io": "in/out", "rq_results": {"ok": "OK", "http_error": "HTTP error", "upstream_error": "upstream failed", "client_disconnect": "client disconnected", "usage_missing": "usage unavailable"},
@@ -7278,6 +7285,13 @@ UI = {
         "tl_sum_day": "當日累計 · Claude/Codex %.1f 小時 · 本地推論 %.1f 小時", "tl_top": "API 等值最高時段：%s（%s）",
         "lh_title": "最近本地推論紀錄", "lh_range": "%s 至 %s · 最新在上",
         "lh_time": "時間", "lh_via": "來源", "lh_input": "輸入", "lh_output": "輸出", "lh_requests": "請求數",
+        "gw_title": "上游狀態", "gw_state": {"limited": "你的帳號被限速", "overloaded": "上游滿載中",
+                                         "refused": "gateway 冷卻中", "ok": "正常", "idle": "沒有流量"},
+        "gw_success": "成功率（2 小時）", "gw_over": "上游過載", "gw_lim": "帳號限速", "gw_ref": "gateway 擋下",
+        "gw_chart": "過去 24 小時，每小時", "gw_errors": "其他錯誤", "gw_models": "受影響最多（24 小時）",
+        "gw_model": "模型",
+        "gw_note": "過載＝供應商那邊滿載，大家都會遇到 · 限速＝你自己的帳號收到 429 · 擋下＝gateway 冷卻中，請求沒送到供應商就回了",
+        "gw_from": "%s，%s前讀取", "gw_waiting": "等第一次讀取 gateway log",
         "rq_title": "最近 proxy 請求", "rq_none": "此區間沒有請求紀錄。啟動新版 proxy，讓新請求經過它才會記錄。",
         "rq_note": "只含新版 proxy 請求；輸出 tok/s = 輸出 / 全程耗時，含排隊、輸入處理與傳輸。請求資訊不再加進 token 總帳。結果只依 HTTP／傳輸判斷，不檢查生成內容。",
         "rq_io": "輸入/輸出", "rq_results": {"ok": "成功", "http_error": "HTTP 錯誤", "upstream_error": "上游失敗", "client_disconnect": "用戶端斷線", "usage_missing": "未回報用量"},
@@ -9157,6 +9171,14 @@ table.mt td.model { text-align:left; white-space:normal; overflow-wrap:anywhere;
 .donut svg { width:120px; height:120px; flex:none; }
 .donut ul { list-style:none; margin:0; padding:0; font-size:13px; min-width:0; }
 .donut li { display:flex; gap:8px; align-items:center; padding:2px 0; } .donut li b { margin-left:auto; padding-left:12px; }
+.gw .st { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+.gw .st div { min-width:0; } .gw .st span { display:block; color:var(--dim); font-size:12px; }
+.gw .st b { font-size:22px; font-variant-numeric:tabular-nums; }
+.gw .pv { font-size:11px; overflow-wrap:anywhere; }
+.gw svg { display:block; width:100%; margin-top:6px; }
+.gw .keys { display:flex; flex-wrap:wrap; gap:4px 14px; color:var(--dim); font-size:12px; margin:4px 0 8px; }
+.gw .keys i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+@media (max-width:520px) { .gw .st { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .att { padding:6px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } .att:first-of-type { border-top:0; }
 .att .w { font-size:11px; letter-spacing:.12em; text-transform:uppercase; margin-right:6px; }
 html[data-theme="cyber"] .tile .v { font-size:26px; line-height:1.2; font-variant-numeric:tabular-nums; }
@@ -9399,6 +9421,54 @@ function tokenInsightCard(st) {
   return card;
 }
 
+function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇到）和自己帳號被限速分開看
+  const g = st.gateway;
+  if (!g) return null;
+  const lv = g.level || null;
+  const card = el("div", {class: "card gw"}, hd(t.gw_title, (t.gw_state || {})[g.state] || g.state, lv));
+  const r = g.recent, sp = r.success_pct;
+  const stat = (k, v, level) => el("div", {}, el("span", {}, k), el("b", {class: level ? "lv-" + level : ""}, v));
+  card.append(el("div", {class: "st"},
+    stat(t.gw_success, sp === null ? "-" : sp.toFixed(0) + "%", sp === null ? null : sp >= 95 ? "ok" : sp >= 80 ? "warn" : "fail"),
+    stat(t.gw_over, String(r.overloaded), r.overloaded >= g.busy ? "warn" : null),
+    stat(t.gw_lim, String(r.limited), r.limited ? "fail" : null),
+    stat(t.gw_ref, String(r.refused), r.refused ? "warn" : null)));
+  // 每小時一根：過載（黃）、限速（紅）、擋下（灰）疊起來，hover 看數字
+  const NS = "http://www.w3.org/2000/svg", W = 288, H = 44;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none"); svg.style.height = H + "px";
+  const parts = [["overloaded", "var(--warn)"], ["limited", "var(--red)"], ["refused", "var(--dim)"]];
+  const top = Math.max(1, ...g.hours.map((x) => x.overloaded + x.limited + x.refused)), bw = W / g.hours.length;
+  const hourLabel = (ts) => new Date(ts * 1000).toLocaleTimeString(st.lang === "zh" ? "zh-TW" : "en-GB", {hour: "2-digit", minute: "2-digit", hour12: false});
+  g.hours.forEach((x, i) => {
+    let y = H;
+    const tip = `${hourLabel(x.hour)} · ${t.gw_over} ${x.overloaded} · ${t.gw_lim} ${x.limited} · ${t.gw_ref} ${x.refused} · ${x.ok}/${x.requests}`;
+    for (const [k, color] of parts) {
+      if (!x[k]) continue;
+      const h = Math.max(1.5, (H - 1) * x[k] / top);
+      y -= h;
+      const rect = document.createElementNS(NS, "rect");
+      rect.setAttribute("x", (i * bw + 1).toFixed(1)); rect.setAttribute("width", Math.max(bw - 2, 1).toFixed(1));
+      rect.setAttribute("y", y.toFixed(1)); rect.setAttribute("height", h.toFixed(1)); rect.setAttribute("fill", color);
+      const ti = document.createElementNS(NS, "title"); ti.textContent = tip; rect.append(ti);
+      svg.append(rect);
+    }
+  });
+  const key = (color, label) => el("span", {}, el("i", {style: `background:${color}`}), label);
+  card.append(svg, el("div", {class: "keys"}, el("span", {}, t.gw_chart), key("var(--warn)", t.gw_over),
+                                       key("var(--red)", t.gw_lim), key("var(--dim)", t.gw_ref)));
+  if (g.models.length) {
+    const head = el("tr", {}, ...[t.gw_model, t.gw_over, t.gw_lim, t.gw_errors].map((h) => el("th", {}, h)));
+    const body = el("tbody", {}, ...g.models.map((m) => el("tr", {}, el("td", {}, el("b", {}, m.model || "-"), el("div", {class: "muted pv"}, m.provider)),
+      el("td", {class: "num" + (m.overloaded ? " lv-warn" : "")}, m.overloaded), el("td", {class: "num" + (m.limited ? " lv-fail" : "")}, m.limited),
+      el("td", {class: "num muted"}, m.errors))));
+    card.append(el("div", {class: "legend"}, t.gw_models), el("div", {class: "tablewrap"}, el("table", {}, el("thead", {}, head), body)));
+  }
+  const src = g.sources.map((s) => s.age === null ? `${s.machine}: ${t.gw_waiting}` : fmt(t.gw_from, s.machine, dur(s.age)));
+  card.append(el("div", {class: "legend", style: "margin-top:8px"}, src.join(" · ")), ft(t.gw_note));
+  return card;
+}
+
 function localRequestsCard(st) {
   const history = st.local_requests;
   if (!history || !history.rows.length) return null;
@@ -9604,7 +9674,8 @@ function render(st) {
   const lh = localHistoryCard(st);
   const ti = tokenInsightCard(st);
   const rq = localRequestsCard(st);
-  $("#usage").replaceChildren(...(rq ? [rq] : []), ...(lc ? [lc] : []), ...(lh ? [lh] : []), ...(ti ? [ti] : []), usageCard(st));
+  const gw = gatewayCard(st);
+  $("#usage").replaceChildren(...(gw ? [gw] : []), ...(rq ? [rq] : []), ...(lc ? [lc] : []), ...(lh ? [lh] : []), ...(ti ? [ti] : []), usageCard(st));
   $("#foot").textContent = `ComputAI ${st.version} · ${st.month} · ${t.w_prices}`;
   document.title = `${st.line_text} · ComputAI`;
 }
