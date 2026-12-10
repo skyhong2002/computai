@@ -64,5 +64,51 @@ class Script(unittest.TestCase):
         self.assertEqual(list(g["hours"].values()), [{"requests": 3, "ok": 2, "refused": 0}])
 
 
+class Ledger(unittest.TestCase):
+    def setUp(self):
+        self.sb = helpers.Sandbox()
+        os.makedirs(self.sb.config)
+        with open(os.path.join(self.sb.config, "config.ini"), "w") as f:
+            f.write("[machines]\ngw = gw\n\n[machine.gw]\nservices =\ngateway_log = ~/.config/ai-gateway/proxy-engine.log\n")
+        self.old = dict(os.environ)
+        os.environ.update(COMPUTAI_FIXTURES=helpers.fixture("machines"), COMPUTAI_CONFIG_DIR=self.sb.config)
+        self.m = helpers.load()
+        self.db = self.m.open_ledger(":memory:")
+        self.addCleanup(self.db.close)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.old)
+        self.sb.close()
+
+    def sample_at(self, t):
+        os.environ["COMPUTAI_FAKE_NOW"] = str(t)
+        return self.m.sample_machines(self.db)
+
+    def test_counts_accumulate_and_offset_is_kept(self):
+        self.assertEqual(self.m.machines()[0]["gateway_log"], "~/.config/ai-gateway/proxy-engine.log")
+        self.sample_at(1796911000)
+        self.assertEqual(self.m.gateway_state(self.db, "gw"), {"ino": "4242", "offset": 5000, "ts": 1796911000})
+        self.sample_at(1796911060)
+        rows = {(r["provider"], r["model"]): dict(r) for r in
+                self.db.execute("SELECT * FROM gateway_hours WHERE hour = 1796907600")}
+        self.assertEqual((rows[("", "")]["requests"], rows[("", "")]["ok"]), (15, 14))
+        self.assertEqual((rows[("codex", "gpt-test-luna")]["overloaded"], rows[("codex", "gpt-test-luna")]["limited"]), (4, 2))
+        self.assertEqual(self.m.gateway_state(self.db, "gw")["offset"], 5600)
+
+    def test_script_carries_offset(self):
+        self.db.execute("INSERT INTO meta VALUES ('gateway_offset:gw', '77 1234 5')")
+        st = self.m.gateway_state(self.db, "gw")
+        s = self.m.remote_script([], dict(st, path="/var/log/gw.log"))
+        self.assertIn("off=1234", s)
+        self.assertIn('[ "$ino" != "77" ]', s)
+        self.assertNotIn("@@gateway", self.m.remote_script([]))
+
+    def test_old_hours_are_pruned(self):
+        g = {"ino": "1", "size": 10, "hours": {(0, "", ""): {"requests": 1}, (100 * 86400, "", ""): {"requests": 2}}}
+        self.m.record_gateway(self.db, "gw", g, 100 * 86400 + 60)
+        self.assertEqual([r[0] for r in self.db.execute("SELECT requests FROM gateway_hours")], [2])
+
+
 if __name__ == "__main__":
     unittest.main()

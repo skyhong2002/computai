@@ -739,6 +739,19 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+CREATE TABLE IF NOT EXISTS gateway_hours (
+    machine TEXT NOT NULL,
+    hour INTEGER NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    requests INTEGER NOT NULL DEFAULT 0,
+    ok INTEGER NOT NULL DEFAULT 0,
+    refused INTEGER NOT NULL DEFAULT 0,
+    overloaded INTEGER NOT NULL DEFAULT 0,
+    limited INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (machine, hour, provider, model)
+);
 CREATE TABLE IF NOT EXISTS bench_runs (
     ts INTEGER NOT NULL,
     machine TEXT NOT NULL,
@@ -3886,9 +3899,14 @@ def sample_machines(db, only=None, timeout=25):
     ms = [m for m in machines() if not only or m["name"] in only]
     results = {}
 
+    gws = {}
+    for m in ms:
+        if m.get("gateway_log"):
+            gws[m["name"]] = dict(gateway_state(db, m["name"]), path=m["gateway_log"])
+
     def work(m):
         try:
-            results[m["name"]] = snapshot(m["host"], m["services"])
+            results[m["name"]] = snapshot(m["host"], m["services"], gws.get(m["name"]))
         except Exception:
             results[m["name"]] = None
     threads = [threading.Thread(target=work, args=(m,), daemon=True) for m in ms]
@@ -3903,6 +3921,8 @@ def sample_machines(db, only=None, timeout=25):
         if d:
             record_sample(db, m, d, ts)
             machine_errors.pop(m["name"], None)
+            if d.get("gateway"):
+                record_gateway(db, m["name"], d["gateway"], ts)
         else:
             why = ssh_errors.get(m["host"]) or "no data"
             hint = ssh_hint(why)
@@ -3913,6 +3933,33 @@ def sample_machines(db, only=None, timeout=25):
 
 
 machine_errors = {}
+
+GATEWAY_KEEP_DAYS = 30
+_GW_COLS = ("requests", "ok", "refused", "overloaded", "limited", "errors")
+
+
+def gateway_state(db, machine):
+    """上次讀到 gateway log 的哪裡：{"ino", "offset", "ts"}。"""
+    row = db.execute("SELECT value FROM meta WHERE key = ?", ("gateway_offset:" + machine,)).fetchone()
+    f = (row[0] if row else "").split()
+    if len(f) == 3 and all(x.isdigit() for x in f):
+        return {"ino": f[0], "offset": int(f[1]), "ts": int(f[2])}
+    return {"ino": "", "offset": 0, "ts": None}
+
+
+def record_gateway(db, machine, g, ts):
+    """把一次讀到的每小時計數加進帳本，同一個交易裡記下讀到哪裡，所以不會重複算。"""
+    for (hour, provider, model), c in g["hours"].items():
+        vals = [int(c.get(k, 0)) for k in _GW_COLS]
+        db.execute("INSERT INTO gateway_hours (machine, hour, provider, model, %s) VALUES (?,?,?,?,%s) "
+                   "ON CONFLICT (machine, hour, provider, model) DO UPDATE SET %s" % (
+                       ", ".join(_GW_COLS), ",".join("?" * len(_GW_COLS)),
+                       ", ".join("%s = %s + excluded.%s" % (k, k, k) for k in _GW_COLS)),
+                   [machine, int(hour), provider, model] + vals)
+    db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+               ("gateway_offset:" + machine, "%s %d %d" % (g["ino"], g["size"], int(ts))))
+    db.execute("DELETE FROM gateway_hours WHERE machine = ? AND hour < ?",
+               (machine, int(ts) - GATEWAY_KEEP_DAYS * 86400))
 
 
 def machine_alerts():
