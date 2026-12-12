@@ -3015,75 +3015,116 @@ def service_list(spec):
 ALIAS_REMOTE = r"""
 import json,pathlib,re
 data = json.loads((pathlib.Path.home()/".config/ai-gateway/sky-fast-usage.json").read_text())
-out = {k: data[k] for k in ("since", "gap", "updated", "sampled", "reset", "calls_since")}
-usage = {k: {f: row[f] for f in ("input", "cached", "output", "metered")}
-         for k, row in data["usage"].items() if re.fullmatch("[0-9]{1,12}", k)}
-calls = {k: v for k, v in data["calls"].items() if re.fullmatch("[0-9]{1,12}", k)}
-if (all(type(n) is int for row in [out] + list(usage.values()) for n in row.values())
-        and all(isinstance(v,list) and len(v)==2 and all(type(n) is int for n in v) for v in calls.values())):
-    print(json.dumps(dict(out, usage=usage, calls=calls)))
+def export(d):
+    out = {k: d.get(k, 0) for k in ("since", "gap", "updated", "sampled", "reset", "calls_since")}
+    usage = {k: {f: row.get(f, 0) for f in ("input", "cached", "output", "metered", "write", "write_long")}
+             for k, row in d["usage"].items() if re.fullmatch("[0-9]{1,12}", k)}
+    calls = {k: v for k, v in d["calls"].items() if re.fullmatch("[0-9]{1,12}", k)}
+    if (all(type(n) is int for row in [out] + list(usage.values()) for n in row.values())
+            and all(isinstance(v,list) and len(v)==2 and all(type(n) is int for n in v) for v in calls.values())):
+        return dict(out, usage=usage, calls=calls)
+out = export(data)
+if out and "quality" in data:
+    out["quality"] = export(data["quality"])
+if out:
+    print(json.dumps(out, separators=(",", ":")))
 """
 
 
-_METER_FIELDS = ("input", "cached", "output", "metered")
+_METER_FIELDS = ("input", "cached", "output", "metered", "write", "write_long")
 _METER_BUCKETS = 30 * 24 * 6
 
 
-def parse_meter(raw):
+def meter_rows(rows, calls=False):
     """Keep only aligned ten-minute aggregates and nonnegative counters."""
+    if not isinstance(rows, dict) or len(rows) > _METER_BUCKETS:
+        raise ValueError()
+    clean = {}
+    for stamp, row in rows.items():
+        if not re.fullmatch("[0-9]{1,12}", stamp) or int(stamp) % 600 or str(int(stamp)) != stamp:
+            raise ValueError()
+        if calls:
+            if not isinstance(row, list) or len(row) != 2:
+                raise ValueError()
+            values = row
+        else:
+            row = {k: row.get(k, 0) if k in ("write", "write_long") else row[k] for k in _METER_FIELDS}
+            values = row.values()
+        if not all(type(n) is int and 0 <= n < 2**53 for n in values):
+            raise ValueError()
+        if not calls and row["cached"] + row["write"] + row["write_long"] > row["input"]:
+            raise ValueError()
+        clean[stamp] = row
+    return clean
+
+
+def clean_meter(d):
+    clean = {k: d[k] for k in ("since", "gap", "updated", "sampled", "reset", "calls_since")}
+    if not all(type(v) is int and 0 <= v < 2**40 for v in clean.values()):
+        raise ValueError()
+    return dict(clean, calls=meter_rows(d["calls"], calls=True), usage=meter_rows(d["usage"]))
+
+
+def parse_meter(raw):
     try:
         d = json.loads(raw)
-        clean = {k: d[k] for k in ("since", "gap", "updated", "sampled", "reset", "calls_since")}
-        if not all(type(v) is int and 0 <= v < 2**40 for v in clean.values()):
-            return None
-        for source in ("calls", "usage"):
-            rows = d[source]
-            if not isinstance(rows, dict) or len(rows) > _METER_BUCKETS:
-                return None
-            clean[source] = {}
-            for stamp, row in rows.items():
-                if not re.fullmatch("[0-9]{1,12}", stamp) or int(stamp) % 600:
-                    return None
-                if source == "calls":
-                    if not isinstance(row, list) or len(row) != 2:
-                        return None
-                    values = row
-                else:
-                    row = {k: row[k] for k in _METER_FIELDS}
-                    values = row.values()
-                if not all(type(n) is int and 0 <= n < 2**53 for n in values):
-                    return None
-                if source == "usage" and row["cached"] > row["input"]:
-                    return None
-                clean[source][stamp] = row
-        return clean
+        clean = clean_meter(d)
     except (ValueError, KeyError, AttributeError, TypeError):
+        return None
+    if d.get("quality"):
+        try:
+            clean["quality"] = clean_meter(d["quality"])
+        except (ValueError, KeyError, AttributeError, TypeError):
+            pass  # Retain the independent fast sample.
+    return clean
+
+
+def alias_history():
+    """Optional pre-collector token totals. Never ingest provider CSVs or request records."""
+    try:
+        with open(os.path.join(data_dir(), "gateway-history.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        return {a: meter_rows(data.get(a, {})) for a in ("sky-fast", "sky-quality")}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return None
 
 
-def meter_report(meters, t, start, prices):
-    price = prices.get("gpt-6-luna")
+def meter_report(meters, t, start, prices, alias="sky-fast", history=None):
+    price = prices.get("gpt-6-luna" if alias == "sky-fast" else alias)
     result = dict(fresh=0, since=0, gap=False)
     counts = dict.fromkeys(_METER_FIELDS, 0)
+    cutoff = t + 1
     for meter in meters:
         if not meter:
             continue
         result["fresh"] += int(-60 <= t - meter["updated"] <= 300)
         result["since"] = max(result["since"], meter["since"])
         result["gap"] |= meter["gap"] >= start
+        cutoff = min(cutoff, meter["since"] // 600 * 600)
         metered = 0
         for stamp, values in meter["usage"].items():
             if start <= int(stamp) <= t:
+                cutoff = min(cutoff, int(stamp))
                 for k in _METER_FIELDS:
-                    counts[k] += values[k]
+                    counts[k] += values.get(k, 0)
                 metered += values["metered"]
-        # The credential counters can predate the token collector. Compare only
-        # intervals for which the collector could have observed those successes.
         overlap = max(start, meter["since"] // 600 * 600)
         ok = sum(pair[0] for stamp, pair in meter["calls"].items() if overlap <= int(stamp) <= t)
         result["gap"] |= metered != ok
-    counts["usd"] = row_cost(dict(input=counts["input"]-counts["cached"], cache_read=counts["cached"],
-                                  cache_write_5m=0, cache_write_1h=0, output=counts["output"]), price)
+    # Only once across all engines, before the earliest live bucket. Historical
+    # published results provide no evidence about individual gateway attempts.
+    result["history_metered"] = 0
+    for stamp, values in (history or {}).items():
+        if start <= int(stamp) < cutoff:
+            for k in _METER_FIELDS:
+                counts[k] += values[k]
+            result["history_metered"] += values["metered"]
+    ordinary = counts["input"] - counts["cached"] - counts["write"] - counts["write_long"]
+    counts["usd"] = row_cost(dict(input=ordinary, cache_read=counts["cached"],
+                                  cache_write_5m=counts["write"], cache_write_1h=counts["write_long"],
+                                  output=counts["output"]), price)
     result["gap"] |= result["fresh"] != len(meters)
     result["rolling30"] = counts
     return result
@@ -3098,30 +3139,35 @@ def record_alias(db, machine, meter):
 def alias_report(db, ms, t):
     # Include the in-progress ten-minute bucket and the preceding 4,319.
     start = (t // 600 - _METER_BUCKETS + 1) * 600
-    fast = dict(ok=0, failed=0, partial=False, engines=0, fresh=0, window_start=start, calls_since=0)
-    meters = []
+    snapshots = []
     for m in ms:
         if m.get("gateway_alias") != "sky-fast" or not m.get("gateway_log"):
             continue
         row = db.execute("SELECT value FROM meta WHERE key=?", ("sky_fast_meter:" + m["name"],)).fetchone()
         data = json.loads(row[0]) if row else {}
-        if "usage" not in data:  # Wait for an upgraded engine instead of relabeling a daily snapshot.
-            data = {}
-        meters.append(data)
-        fast["engines"] += 1
-        fast["calls_since"] = max(fast["calls_since"], data.get("calls_since", 0))
-        stale = not -60 <= t - data.get("sampled", 0) <= 300
-        fast["fresh"] += int(not stale)
-        if stale or data.get("reset", 0) >= start:
-            fast["partial"] = True
-        for stamp, pair in data.get("calls", {}).items():
-            if start <= int(stamp) <= t:
-                fast["ok"] += pair[0]
-                fast["failed"] += pair[1]
-    if not meters:
+        snapshots.append(data if "usage" in data else {})
+    if not snapshots:
         return {}
-    fast["meter"] = meter_report(meters, t, start, load_prices())
-    return {"sky-fast": fast}
+    prices, history = load_prices(), alias_history()
+    aliases = {}
+    for alias in ("sky-fast", "sky-quality"):
+        meters = snapshots if alias == "sky-fast" else [s.get("quality", {}) for s in snapshots]
+        if alias == "sky-quality" and not any(meters):
+            continue
+        report = dict(ok=0, failed=0, partial=False, engines=len(meters), fresh=0, window_start=start, calls_since=0)
+        for data in meters:
+            report["calls_since"] = max(report["calls_since"], data.get("calls_since", 0))
+            stale = not -60 <= t - data.get("sampled", 0) <= 300
+            report["fresh"] += int(not stale)
+            report["partial"] |= stale or data.get("reset", 0) >= start
+            for stamp, pair in data.get("calls", {}).items():
+                if start <= int(stamp) <= t:
+                    report["ok"] += pair[0]
+                    report["failed"] += pair[1]
+        report["meter"] = meter_report(meters, t, start, prices, alias, (history or {}).get(alias))
+        report["meter"]["gap"] |= history is None
+        aliases[alias] = report
+    return aliases
 
 
 def remote_script(services, gateway=None):
