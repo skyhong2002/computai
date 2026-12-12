@@ -58,6 +58,52 @@ class Health(unittest.TestCase):
             fleet,native = self.m.client_report(self.db, [{"name":"node","upstream":True}], now, now-3600, now)
             self.assertEqual((native["runs"],native["ok"],native["transport"]), (2,1,1))
 
+    @unittest.skipIf(os.name == "nt", "POSIX collector")
+    def test_retry_terminal_causes_require_matching_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            now = int(time.time()) - 5
+            def stamp(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+            for rel in (".t3/userdata/statev2.sqlite", ".codex/logs_2.sqlite"):
+                f = root / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                db = sqlite3.connect(f)
+                db.executescript(Path(helpers.fixture("upstream","clients.sql")).read_text()
+                                 .replace("TIME", stamp(now)).replace("EPOCH", str(now)))
+                for i, (code, detail, attempt, age, interrupt, status) in enumerate([
+                    ("responseStreamDisconnected", "Selected model is at capacity.", 2, 600, True, "failed"),
+                    ("serverOverloaded", "at capacity", 5, 620, False, "failed"),
+                    ("responseTooManyFailedAttempts", "DO-NOT-EXPORT", 5, 711, False, "failed"),
+                    ("responseStreamDisconnected", "disconnected", 5, 599, False, "failed"),
+                    ("serverOverloaded", "at capacity", 2, 600, True, "completed"),
+                    ("serverOverloaded", "at capacity", 2, 600, True, "cancelled"),
+                    ("serverOverloaded", "at capacity", 2, 600, False, "failed"),
+                    ("responseStreamDisconnected", "at capacity", 3, 940, True, "failed"),
+                ], 10):
+                    tid = "private-"+str(i)
+                    db.execute("INSERT INTO orchestration_v2_projection_runs VALUES(?,?,?,?,?,?,?)",
+                               (i,stamp(now),"codex","codex",status,stamp(now-1000),i))
+                    db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES(?,?)",
+                               (i,json.dumps({"nativeThreadRef":{"nativeId":tid}})))
+                    db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES(?,?,?,?)",
+                               (i,"error",1,json.dumps({"failure":{"code":code, "message":detail},
+                                "startedAt":stamp(now-age),"retry":{"attempt":attempt,"maxAttempts":5}})))
+                    if "capacity" in detail:
+                        db.execute("INSERT INTO logs VALUES(?,?,?,?,?)",
+                                   (now-260,"codex_core::responses_retry","WARN","server_overloaded",tid))
+                    if interrupt:
+                        db.execute("INSERT INTO logs VALUES(?,?,?,?,?)",
+                                   (now+1,"codex_core::tasks","INFO","interrupt received",tid))
+                db.commit()
+                db.close()
+            raw = subprocess.check_output(["sh"],input=self.m.health_script({}),text=True,env=dict(os.environ,HOME=directory))
+            self.assertNotIn("private-",raw)
+            self.assertNotIn("DO-NOT-EXPORT",raw)
+            tasks = {name:v for name,h,v in json.loads(raw)["tasks"]}
+            c = tasks["T3/native/codex"]
+            self.assertEqual((c["failed"],c["recovered"],c["overloaded"]), (6,1,5))
+            self.assertEqual((c["t3_interrupted"],c["capacity_failed"],c["retry_exhausted"]), (1,2,1))
+
     def test_ingress_baseline_restart_and_staleness(self):
         for t,n in [(3600,200),(3690,210),(3780,3)]:
             self.m.record_health(self.db, "node", dict(ingress=[n,n,0,0],rows=[]), t)
@@ -83,7 +129,7 @@ class Health(unittest.TestCase):
 
     def test_failures_are_not_diluted_by_a_healthy_gateway_or_other_sources(self):
         t = 1800000000
-        data = {"tasks":[["T3/native/codex", t-21600, {"first":1,"recovered":3,"failed":20,"overloaded":18}],
+        data = {"tasks":[["T3/native/codex", t-21600, {"first":1,"recovered":3,"failed":20,"overloaded":18,"t3_interrupted":14,"capacity_failed":2,"retry_exhausted":1}],
                          ["T3/proxy/claude-proxy", t, {"first":1000}],
                          ["Hermes/bamboo", t-120, {"first":4,"failed":1}],
                          ["OpenCode", t-86400, {"failed":10}]]}
@@ -95,6 +141,12 @@ class Health(unittest.TestCase):
         self.assertEqual(report["groups"][0]["total"],24)
         self.assertEqual(report["day"]["total"],1029)
         self.assertEqual(report["day"]["ok"],1008)
+        for key,expected in (("t3_interrupted",14),("capacity_failed",2),("retry_exhausted",1)):
+            self.assertEqual(report["day"][key],expected)
+            self.assertEqual(report["recent"][key],0)
+            self.assertEqual(report["groups"][0][key],expected)
+            self.assertEqual(sum(h[key] for h in report["hours"]),expected)
+            self.assertEqual(fleet[0]["tasks"]["T3/native/codex"][key],expected)
         self.assertEqual(report["recent"]["failed"],1)
         self.assertEqual(sum(h["failed"] for h in report["hours"]),21)
         self.assertEqual(self.m.verdict({"gateway":{"tasks":report, "state":"ok"}})["level"],"fail")

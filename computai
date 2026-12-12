@@ -4001,18 +4001,25 @@ def source_name(value):
 tasks = collections.defaultdict(collections.Counter)
 native_ids = set()
 retry_log = collections.defaultdict(list)
+interrupts = collections.defaultdict(list)
 def epoch(stamp):
     if isinstance(stamp, str):
         return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
     return stamp or 0
 
-def task(label, stamp, success, errors=()):
+def exhausted(code):
+    return bool(re.search(r"response_?too_?many_?failed_?attempts|retry_?exhausted|retries_?exhausted",
+                          str(code or ""), re.I))
+
+def task(label, stamp, success, errors=(), terminal=None):
     ts = int(epoch(stamp))
     if not now - 86400 <= ts <= now + 60:
         return
     # Minute buckets retain the rolling window without sending individual run IDs.
     row = tasks[(label, ts // 60 * 60)]
     row["recovered" if success and errors else "first" if success else "failed"] += 1
+    if not success and terminal:
+        row[terminal] += 1
     for cause in ("overloaded", "limited", "transport", "client"):
         if cause in errors:
             row[cause] += 1
@@ -4032,22 +4039,57 @@ def t3(db, label):
         name = source_name(name)
         layer = "proxy" if "proxy" in name.lower() or name == "pi-t3chat" else "native"
         source = label + "/" + layer + "/" + name
-        codes = [outcome((code or "") + " " + (kind or "")) for code,kind in db.execute(
-            """SELECT json_extract(payload_json,'$.failure.code'), json_extract(payload_json,'$.failure.class')
-               FROM orchestration_v2_projection_turn_items WHERE run_id=? AND type='error' ORDER BY ordinal""", (rid,))]
+        codes, terminal = [], None
+        # Only boolean matches against error metadata leave SQLite. Do not export messages.
+        last = None
+        for code, kind, cap, spent, since, attempt in db.execute(
+            """SELECT json_extract(payload_json,'$.failure.code'), json_extract(payload_json,'$.failure.class'),
+               (json_extract(payload_json,'$.failure.message') LIKE '%at capacity%'
+                OR json_extract(payload_json,'$.failure.message') LIKE '%overload%'),
+               json_extract(payload_json,'$.failure.message') LIKE '%exceeded retry limit%',
+               json_extract(payload_json,'$.startedAt'), json_extract(payload_json,'$.retry.attempt')
+               FROM orchestration_v2_projection_turn_items WHERE run_id=? AND type='error' ORDER BY ordinal""", (rid,)):
+            result = outcome((code or "") + " " + (kind or ""))
+            if cap and result != "limited": result = "overloaded"
+            codes.append(result)
+            last = (code, result, spent, since, attempt)
         ok = status == "completed"
-        add(source, stamp, "ok" if ok else codes[-1] if codes else "other")
+        end = epoch(stamp)
         if retried: codes.append("retry")
-        if tid and begin:
-            codes.extend(code for ts,code in retry_log.get(tid, ()) if int(epoch(begin)) <= ts <= epoch(stamp))
-        task(source, stamp, ok, codes)
+        matched = [(t,c) for t,c in retry_log.get(tid, ()) if begin and int(epoch(begin)) <= t <= end]
+        if not ok and last:
+            code, result, spent, since, attempt = last
+            # A displayed 5/5 can still be waiting. Require an explicit terminal error.
+            if exhausted(code):
+                terminal = "retry_exhausted"
+            elif attempt and since and tid and any(abs(t-end) <= 3 for t in interrupts.get(tid, ())):
+                # Original T3 deadline, or ten minutes since an advancing capacity notice.
+                # A coincident manual stop without matching retry evidence is inconclusive.
+                start_retry = epoch(since)
+                window = [(t,c) for t,c in matched if t >= int(start_retry)]
+                if window and (abs(end-start_retry-600) <= 2 or
+                               any(c == "overloaded" and abs(end-t-600) <= 2 for t,c in window)):
+                    terminal = "t3_interrupted"
+            elif spent:
+                terminal = "retry_exhausted"
+            elif result == "overloaded":
+                terminal = "capacity_failed"
+        add(source, stamp, "ok" if ok else last[1] if last else "other")
+        codes.extend(c for t,c in matched)
+        task(source, stamp, ok, codes, terminal)
 
 def retries(db, label):
     for tid, ts, code in db.execute("""SELECT thread_id, ts, CASE
+        WHEN target='codex_core::tasks' THEN 'interrupt'
         WHEN lower(feedback_log_body) LIKE '%overload%' OR lower(feedback_log_body) LIKE '%at capacity%' THEN 'overload'
         WHEN feedback_log_body LIKE '%429%' OR lower(feedback_log_body) LIKE '%rate limit%' THEN '429'
         WHEN lower(feedback_log_body) LIKE '%disconnect%' THEN 'transport' ELSE 'other' END
-        FROM logs WHERE ts>=? AND target='codex_core::responses_retry' AND level IN ('WARN','ERROR')""", (now-172800,)):
+        FROM logs WHERE ts>=? AND ((target='codex_core::responses_retry' AND level IN ('WARN','ERROR'))
+          OR (target='codex_core::tasks' AND (feedback_log_body LIKE '%interrupt received%'
+              OR feedback_log_body LIKE '%aborting running task%')))""", (now-172800,)):
+        if code == "interrupt":
+            if tid: interrupts[tid].append(ts)
+            continue
         add(label, ts, outcome(code))
         if tid: retry_log[tid].append((ts, outcome(code)))
 
@@ -4109,13 +4151,17 @@ def cli(path, label, kind):
                 if kind == "codex":
                     if standalone and typ == "event_msg":
                         event = p.get("type")
-                        if event == "task_started": started, errors = epoch(ts), []
+                        if event == "task_started": started, errors, terminal = epoch(ts), [], None
                         elif event == "turn_aborted": started, errors = 0, []
                         elif event in ("error","stream_error") and started:
-                            errors.append(outcome(p.get("codex_error_info") or p.get("code")))
+                            code = p.get("codex_error_info") or p.get("code")
+                            errors.append(outcome(code))
+                            if event == "error":
+                                terminal = ("retry_exhausted" if exhausted(code) else
+                                            "capacity_failed" if outcome(code) == "overloaded" else None)
                         elif event == "task_complete" and started:
                             errors.extend(c for t,c in retry_log.get(tid, ()) if int(started) <= t <= epoch(ts))
-                            task(label,ts,bool(p.get("last_agent_message")),errors)
+                            task(label,ts,bool(p.get("last_agent_message")),errors,terminal)
                             started, errors = 0, []
                     if typ == "token_usage_record":
                         key, result = p.get("response_id") or ts, "ok"
@@ -4158,6 +4204,7 @@ def cli(path, label, kind):
 def scan(home, prefix):
     native_ids.clear()
     retry_log.clear()
+    interrupts.clear()
     for log in home.glob(".codex*/logs_*.sqlite"):
         if not re.search(r"backup|\.bak|retired|t3-import", log.parent.name):
             database(log, prefix+"Retry/"+source_name(log.parent.name.lstrip(".")), retries)
@@ -4221,7 +4268,8 @@ fi
 """ % (args, HEALTH_REMOTE)
 
 
-_TASK_KEYS = ("first", "recovered", "failed", "overloaded", "limited", "transport", "client")
+_TASK_KEYS = ("first", "recovered", "failed", "overloaded", "limited", "transport", "client",
+              "capacity_failed", "t3_interrupted", "retry_exhausted")
 _HEALTH_KEYS = ("ok", "client", "failed", "limited", "overloaded", "transport", "other")
 
 
@@ -4284,7 +4332,7 @@ def record_health(db, name, d, ts):
         history[h] = [a+b for a,b in zip(history.get(h, [0]*4), delta)]
         d = dict(d, history=history, since=old.get("since", ts))
     db.execute("INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)",
-               ("client_health:" + name, json.dumps(dict(d, ts=ts))))
+               ("client_health:" + name, json.dumps(dict(d, ts=ts, retry_causes="tasks" in d))))
 
 
 def client_report(db, ms, t, start, cur):
@@ -4331,7 +4379,7 @@ def sample_machines(db, only=None, timeout=25):
         health[m["name"]] = read_health(m)
     for m in health_sources(ms):
         cache = cached_health(db, m["name"])
-        if ("tasks" not in cache and not cache.get("inventory_only")) or int(now()) - cache.get("ts", 0) >= 180:
+        if (not cache.get("retry_causes") and not cache.get("inventory_only")) or int(now()) - cache.get("ts", 0) >= 180:
             threads.append(threading.Thread(target=collect, args=(m,), daemon=True))
     for t in threads:
         t.start()
@@ -4437,7 +4485,7 @@ def task_report(db, fleet, t, gateway, partial):
         machine = item["machine"].split("/")[0]
         cache = cached_health(db, item["machine"])
         local = {}
-        if not cache.get("inventory_only") and "tasks" not in cache:
+        if not cache.get("inventory_only") and not cache.get("retry_causes"):
             partial = True
         for label, minute, values in cache.get("tasks", []):
             if not begin <= minute < end: continue
