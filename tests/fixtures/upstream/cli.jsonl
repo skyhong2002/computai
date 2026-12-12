@@ -1,0 +1,6 @@
+{"type":"token_usage_record","timestamp":"TIME","payload":{"response_id":"r1"}}
+{"type":"token_usage_record","timestamp":"TIME","payload":{"response_id":"r1"}}
+{"type":"event_msg","timestamp":"TIME","payload":{"type":"error","code":"serverOverloaded"}}
+{"type":"assistant","timestamp":"TIME","message":{"id":"m1","usage":{"output_tokens":4},"content":"DO-NOT-EXPORT"}}
+{"type":"assistant","timestamp":"TIME","message":{"id":"m2"},"isApiErrorMessage":true,"error":"rate_limit"}
+{"type":"gemini","timestamp":"TIME","id":"g1","tokens":{"output":3}}

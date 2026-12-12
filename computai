@@ -3031,7 +3031,7 @@ def remote_script(services, gateway=None):
             lines += ["echo '@@svcinfo %s %d'" % (kind, port),
                       "get http://127.0.0.1:%d/v1/models | head -c 20000" % port, "echo"]
     if gateway and gateway.get("path"):
-        lines.append(gateway_script(gateway["path"], gateway.get("ino"), gateway.get("offset")))
+        lines.append(gateway_script(gateway["path"], gateway.get("ino"), gateway.get("offset"), mark=gateway.get("mark")))
     return REMOTE.replace("@GPU_Q@", GPU_Q).replace("@SERVICES@", "\n".join(lines))
 
 
@@ -3048,6 +3048,12 @@ GATEWAY_FIRST_BYTES = 64 * 1024 * 1024   # 第一次（或 log 換檔後）最�
 
 GATEWAY_AWK = r"""
 /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:/ {
+  stamp = substr($0, 2, 19)
+  gsub(/[^0-9]/, "", stamp)
+  if (length(stamp) == 14 && !journal) {
+    if (stamp == last) count++; else {last=stamp; count=1}
+    if (replay && (stamp < prev || (stamp == prev && count <= prior))) next
+  }
   h = substr($0, 2, 10) "T" substr($0, 13, 2)
   n = split($0, p, "|")
   if (n < 3) next
@@ -3081,6 +3087,7 @@ GATEWAY_AWK = r"""
   seen[key] = 1
 }
 END {
+  if (last) print "mark", last, count + ((!replay && last == prev) ? prior : 0)
   for (x in req) print "r", x, req[x] + 0, ok[x] + 0, ref[x] + 0, client[x]+0, probe[x]+0, failed[x]+0
   for (x in seen) print "u", x, ovr[x] + 0, lim[x] + 0, err[x] + 0
 }
@@ -3097,7 +3104,7 @@ def sh_path(path):
     return shlex.quote(path)
 
 
-def gateway_script(path, ino="", offset=0, first=GATEWAY_FIRST_BYTES):
+def gateway_script(path, ino="", offset=0, first=GATEWAY_FIRST_BYTES, mark=None):
     """讀 gateway log 新增部分的 sh 段落。換檔（inode 變了）或檔案變短就從結尾往回 first 位元組開始。"""
     if path.startswith("journal:"):
         import shlex
@@ -3108,18 +3115,20 @@ def gateway_script(path, ino="", offset=0, first=GATEWAY_FIRST_BYTES):
         start = "--after-cursor=" + shlex.quote(ino[2:]) if ino and re.fullmatch(r"j:[a-z0-9=;_-]+", ino) else '--since="25 hours ago"'
         return "\n".join(["echo '@@gateway'", 'echo "journal $(date +%z)"',
             "journalctl --user --no-pager --show-cursor -o cat -u " + unit + " " + start +
-            " | LC_ALL=C awk '/^-- cursor: / { print \"cursor\", $3; next }\n" + GATEWAY_AWK.strip() + "'"])
+            " | LC_ALL=C awk -v journal=1 '/^-- cursor: / { print \"cursor\", $3; next }\n" + GATEWAY_AWK.strip() + "'"])
+    prev, prior = mark if mark and re.fullmatch(r"\d{14}", str(mark[0])) else ("0", 0)
     ino = ino if re.match(r"^[0-9]+$", str(ino or "")) else "none"
     return "\n".join([
         "echo '@@gateway'",
         "f=" + sh_path(path),
         'if [ -r "$f" ]; then',
         '  ino=$(ls -i "$f" | awk \'{print $1}\'); size=$(wc -c < "$f" | tr -d \' \')',
-        "  off=%d" % max(0, int(offset or 0)),
+        '  off=%d' % max(0, int(offset or 0)),
+        '  replay=0; if [ "$ino" != "%s" ] || [ "$off" -gt "$size" ]; then replay=1; fi' % ino,
         '  if [ "$ino" != "%s" ] || [ "$off" -gt "$size" ]; then off=$((size - %d)); fi' % (ino, int(first)),
         '  [ "$off" -lt 0 ] && off=0',
         '  echo "file $ino $size $off $(date +%z)"',
-        '  tail -c +$((off + 1)) "$f" | head -c $((size - off)) | LC_ALL=C awk \'' + GATEWAY_AWK.strip() + "'",
+        '  tail -c +$((off + 1)) "$f" | head -c $((size - off)) | LC_ALL=C awk -v replay="$replay" -v prev=%s -v prior=%d \'' % (prev, int(prior)) + GATEWAY_AWK.strip() + "'",
         "else",
         "  echo 'missing'",
         "fi"])
@@ -3144,6 +3153,9 @@ def parse_gateway(text):
             continue
         if f[0] == "file" and len(f) == 5 and f[1].isdigit() and f[2].isdigit() and re.match(r"^[+-]\d{4}$", f[4]):
             head = {"ino": f[1], "size": int(f[2]), "tz": f[4]}
+            continue
+        if head and len(f) == 3 and f[0] == "mark" and re.fullmatch(r"\d{14}", f[1]) and f[2].isdigit():
+            head["mark"] = (f[1], int(f[2]))
             continue
         if head is None or f[0] not in ("r", "u"):
             continue
@@ -3587,6 +3599,10 @@ def machines(cp=None):
                     "idle_watts": _float(get("idle_watts")),
                     "max_watts": _float(get("max_watts")),
                     "usage": (get("usage") or "").strip().lower(),
+                    "upstream": (get("upstream") or "").strip().lower() in ("yes", "true", "1"),
+                    "upstream_home": (get("upstream_home") or "").strip(),
+                    "ingress_socket": (get("ingress_socket") or "").strip(),
+                    "ingress_host": (get("ingress_host") or "").strip(),
                     "gateway_log": (get("gateway_log") or "").strip() or None})
     return out
 
@@ -3953,6 +3969,249 @@ def add_machines(found, with_power=True):
     return added
 
 
+HEALTH_REMOTE = r'''
+# Executed on the source machine. Only counts, source labels and hours cross SSH.
+import collections, csv, datetime, io, json, os, re, socket, sqlite3, sys, time
+from pathlib import Path
+
+now = int(time.time())
+start = now // 3600 * 3600 - 23 * 3600
+rows = collections.defaultdict(collections.Counter)
+seen, missing = set(), set()
+def add(source, ts, result):
+    if isinstance(ts, str):
+        ts = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    if ts and start <= ts <= now + 60:
+        rows[(source, int(ts) // 3600 * 3600)][result] += 1
+
+def outcome(code):
+    code = str(code or "").lower()
+    if re.search("overload|at.capacity|529", code): return "overloaded"
+    if re.search("usage.?limit|rate.?limit|429|resource_exhausted|quota", code): return "limited"
+    if re.search("invalid|notfound|permission|validation|auth|40[0134]|422", code): return "client"
+    if re.search("50[0-9]|provider_error|server_error|unavailable", code): return "failed"
+    if re.search("disconnect|httpconnection|transport|timeout|network", code): return "transport"
+    return "other"
+
+def source_name(value):
+    return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", value) else "other"
+
+def t3(db, label):
+    # Read final run status, and the last structured error on failed runs only.
+    sql = """SELECT r.completed_at, coalesce(r.provider_instance_id,r.provider), r.status,
+      CASE WHEN r.status='failed' THEN
+      (SELECT coalesce(json_extract(i.payload_json,'$.failure.code'),'') || ' ' ||
+              coalesce(json_extract(i.payload_json,'$.failure.class'),'')
+       FROM orchestration_v2_projection_turn_items i
+       WHERE i.run_id=r.run_id AND i.type='error' ORDER BY i.ordinal DESC LIMIT 1) END
+      FROM orchestration_v2_projection_runs r WHERE r.completed_at>=?
+      AND r.status IN ('completed','failed')"""
+    for stamp, name, status, code in db.execute(sql, (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(start)),)):
+        name = source_name(name)
+        layer = "proxy" if "proxy" in name.lower() or name == "pi-t3chat" else "native"
+        add(label + "/" + layer + "/" + name, stamp, "ok" if status == "completed" else outcome(code))
+
+def retries(db, label):
+    # Separate from final outcomes: a successful response can follow several retries.
+    for ts, code in db.execute("""SELECT ts, CASE
+        WHEN lower(feedback_log_body) LIKE '%overload%' OR lower(feedback_log_body) LIKE '%at capacity%' THEN 'overload'
+        WHEN feedback_log_body LIKE '%429%' OR lower(feedback_log_body) LIKE '%rate limit%' THEN '429'
+        WHEN lower(feedback_log_body) LIKE '%disconnect%' THEN 'transport' ELSE 'other' END
+        FROM logs WHERE ts>=? AND target='codex_core::responses_retry' AND level IN ('WARN','ERROR')""", (start,)):
+        add(label, ts, outcome(code))
+
+def hermes(db, label):
+    for ts, finish in db.execute("SELECT timestamp,finish_reason FROM messages WHERE role='assistant' AND timestamp>=? AND finish_reason IS NOT NULL", (start,)):
+        add(label, ts, "ok" if finish in ("stop","length","tool_calls","end_turn","tool_use") else outcome(finish))
+
+def opencode(db, label):
+    for ts, code, done in db.execute("""SELECT time_created, json_extract(data,'$.error.name'), json_extract(data,'$.time.completed')
+      FROM message WHERE time_created>=? AND json_extract(data,'$.role')='assistant'""", (start*1000,)):
+        if code != "MessageAbortedError" and (code or done):
+            add(label, ts/1000, outcome(code) if code else "ok")
+
+def database(path, label, reader):
+    if not path.is_file(): return
+    seen.add(label)
+    try:
+        db = sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=1)
+        try: reader(db, label)
+        finally: db.close()
+    except (sqlite3.Error, ValueError, OSError, TypeError):
+        missing.add(label)
+
+def cli(path, label, kind):
+    # Never inspect content, tool arguments, prompt or response text.
+    unique = set()
+    with path.open("rb") as f:
+        for line in f:
+            if not any(k in line for k in (b'"token_usage_record"', b'"error"', b'"assistant"', b'"gemini"', b'"stream_error"')): continue
+            try:
+                d = json.loads(line)
+                if not isinstance(d, dict): continue
+                typ, ts = d.get("type"), d.get("timestamp")
+                p = d.get("payload") or {}
+                if kind == "codex":
+                    if typ == "token_usage_record":
+                        key, result = p.get("response_id") or ts, "ok"
+                    elif typ == "event_msg" and p.get("type") in ("error","stream_error"):
+                        key, result = ts, outcome(p.get("codex_error_info") or p.get("code"))
+                    else: continue
+                elif kind == "claude" and typ == "assistant":
+                    msg = d.get("message") or {}
+                    key = msg.get("id") or d.get("uuid")
+                    if d.get("isApiErrorMessage") or d.get("error"): result = outcome(d.get("error"))
+                    elif msg.get("usage") and msg.get("model") != "<synthetic>": result = "ok"
+                    else: continue
+                elif kind == "gemini" and typ in ("gemini","error"):
+                    if typ == "gemini" and not d.get("tokens"): continue
+                    key, result = d.get("id") or ts, "ok" if typ == "gemini" else outcome(d.get("code"))
+                else: continue
+                if key and key not in unique:
+                    add(label, ts, result)
+                    unique.add(key)
+            except (ValueError, AttributeError, TypeError): continue
+
+def scan(home, prefix):
+    database(home/".t3/userdata/statev2.sqlite", prefix+"T3", t3)
+    database(home/".local/share/opencode/opencode.db", prefix+"OpenCode", opencode)
+    for path in list(home.glob(".hermes*/state.db")) + list(home.glob(".hermes*/profiles/*/state.db")):
+        database(path, prefix+"Hermes/"+source_name(path.parent.name), hermes)
+    for kind, rel, pattern in (("codex","sessions","*/*/*/*.jsonl"),("claude","projects","**/*.jsonl"),("gemini","tmp","*/chats/**/*.jsonl")):
+        bases = list(home.glob("."+kind+"*"))
+        if kind == "gemini": bases.extend(home.glob(".local/share/t3-gemini-proxy*/.gemini"))
+        for base in bases:
+            root = base/rel
+            if not root.is_dir() or re.search(r"backup|\.bak|retired|t3-import",base.name): continue
+            label = prefix+"CLI/"+source_name(base.parent.name if base.parent.name.startswith("t3-gemini-") else base.name.lstrip("."))
+            seen.add(label)
+            if kind == "codex":
+                for log in base.glob("logs_*.sqlite"):
+                    database(log, prefix+"Retry/"+source_name(base.name.lstrip(".")), retries)
+            try:
+                for path in root.glob(pattern):
+                    if path.stat().st_mtime >= start: cli(path, label, kind)
+            except OSError: missing.add(label)
+
+def ingress(path):
+    if not path: return None
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            s.connect(os.path.expanduser(path))
+            s.sendall(b"show stat\n")
+            with s.makefile() as f:
+                for row in csv.DictReader(io.StringIO(f.read(1024*1024).lstrip("# "))):
+                    if row["pxname"] == "ai_pool" and row["svname"] == "BACKEND":
+                        return [int(row[k] or 0) for k in ("req_tot","hrsp_2xx","hrsp_4xx","hrsp_5xx")]
+    except (OSError, ValueError, KeyError): pass
+    missing.add("HAProxy")
+
+scan(Path.home(), "")
+if sys.argv[2]:
+    extra = Path(sys.argv[2])
+    if extra.is_dir(): scan(extra, "Windows/")
+    else: missing.add("Windows")
+print(json.dumps(dict(rows=[[k,h,dict(v)] for (k,h),v in rows.items()], ingress=ingress(sys.argv[1]),
+                      seen=sorted(seen), missing=sorted(missing))))
+'''
+
+
+def health_script(machine):
+    import shlex
+    args = " ".join(shlex.quote(machine.get(k) or "") for k in ("ingress_socket", "upstream_home"))
+    return """if command -v python3 >/dev/null; then
+python3 - %s <<'COMPUTAI_HEALTH'
+%s
+COMPUTAI_HEALTH
+else
+  for f in ~/.codex*/sessions ~/.claude*/projects ~/.gemini*/tmp ~/.t3*/userdata/statev2.sqlite ~/.hermes*/state.db ~/.config/ai-gateway ~/.local/share/opencode/opencode.db; do
+    if [ -e "$f" ]; then echo 'needs-python'; exit; fi
+  done
+  echo 'no-sources'
+fi
+""" % (args, HEALTH_REMOTE)
+
+
+_HEALTH_KEYS = ("ok", "client", "failed", "limited", "overloaded", "transport", "other")
+
+
+def read_health(machine):
+    raw = run_script(machine["host"], health_script(machine), timeout=15).strip()
+    if raw == "no-sources" and not machine.get("ingress_socket") and not machine.get("upstream_home"):
+        return {"rows": [], "seen": [], "missing": [], "ingress": None, "inventory_only": True}
+    try:
+        d = json.loads(raw)
+        checked = {}
+        for key in ("seen", "missing"):
+            checked[key] = [x for x in d[key] if isinstance(x, str) and _GW_NAME.fullmatch(x)]
+        rows = []
+        for name, hour, counts in d["rows"]:
+            if _GW_NAME.fullmatch(name) and type(hour) is int and hour % 3600 == 0:
+                rows.append([name, hour, {k: v for k, v in counts.items()
+                                         if k in _HEALTH_KEYS and type(v) is int and 0 < v < 2**53}])
+        ingress = d["ingress"]
+        if ingress is not None and not (isinstance(ingress, list) and len(ingress) == 4
+                                        and all(type(x) is int and 0 <= x < 2**53 for x in ingress)):
+            return None
+        return dict(checked, rows=rows, ingress=ingress)
+    except (TypeError, AttributeError, ValueError, KeyError):
+        return None
+
+
+def health_sources(ms):
+    for m in ms:
+        if not m.get("upstream"):
+            continue
+        if m.get("ingress_host"):
+            yield dict(m, ingress_socket="")
+            yield dict(m, name=m["name"] + "/ingress", host=m["ingress_host"], upstream_home="")
+        else:
+            yield m
+
+
+def cached_health(db, name):
+    row = db.execute("SELECT value FROM meta WHERE key=?", ("client_health:" + name,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def record_health(db, name, d, ts):
+    # Snapshots overlap by design, so replace the previous window instead of accumulating it.
+    old = cached_health(db, name)
+    if d.get("ingress") is not None:
+        previous = old.get("ingress")
+        history = {h: v for h, v in old.get("history", {}).items() if int(h) >= ts - 86400}
+        h = str(ts // 3600 * 3600)
+        delta = [max(0, a-b) if a >= b else a for a, b in zip(d["ingress"], previous or d["ingress"])]
+        history[h] = [a+b for a,b in zip(history.get(h, [0]*4), delta)]
+        d = dict(d, history=history, since=old.get("since", ts))
+    db.execute("INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)",
+               ("client_health:" + name, json.dumps(dict(d, ts=ts))))
+
+
+def client_report(db, ms, t, start, cur):
+    fleet, native = [], {k: 0 for k in _HEALTH_KEYS}
+    for m in health_sources(ms):
+        d = cached_health(db, m["name"])
+        age = max(0, t-d["ts"]) if d else None
+        by_source = {}
+        for label, hour, counts in d.get("rows", []):
+            if not start <= hour <= cur:
+                continue
+            row = by_source.setdefault(label, {k: 0 for k in _HEALTH_KEYS})
+            for k, v in counts.items():
+                row[k] += v
+                if label.startswith("T3/native/") and hour >= cur - 3600:
+                    native[k] += v
+        traffic = None
+        if d.get("ingress") is not None:
+            traffic = [sum(v[i] for h, v in d["history"].items() if start <= int(h) <= cur) for i in range(4)]
+        fleet.append(dict(machine=m["name"], age=age, stale=age is None or age > 600,
+                          seen=d.get("seen", []), missing=d.get("missing", []), sources=by_source,
+                          inventory_only=d.get("inventory_only", False), ingress=traffic, since=d.get("since")))
+    return fleet, dict(native, runs=sum(native.values()))
+
+
 def sample_machines(db, only=None, timeout=25):
     """所有機器同時取樣（一台卡住不會拖慢其他台），寫進帳本。回傳 {名稱: 取樣或 None}。"""
     ms = [m for m in machines() if not only or m["name"] in only]
@@ -3969,12 +4228,21 @@ def sample_machines(db, only=None, timeout=25):
         except Exception:
             results[m["name"]] = None
     threads = [threading.Thread(target=work, args=(m,), daemon=True) for m in ms]
+    health = {}
+    def collect(m):
+        health[m["name"]] = read_health(m)
+    for m in health_sources(ms):
+        if int(now()) - cached_health(db, m["name"]).get("ts", 0) >= 180:
+            threads.append(threading.Thread(target=collect, args=(m,), daemon=True))
     for t in threads:
         t.start()
     deadline = time.time() + timeout
     for t in threads:
         t.join(max(0.0, deadline - time.time()))
     ts = int(now())
+    for name, result in list(health.items()):
+        if result is not None:
+            record_health(db, name, result, ts)
     for m in ms:
         d = results.get(m["name"])
         if d:
@@ -4001,8 +4269,9 @@ def gateway_state(db, machine):
     """上次讀到 gateway log 的哪裡：{"ino", "offset", "ts"}。"""
     row = db.execute("SELECT value FROM meta WHERE key = ?", ("gateway_offset:" + machine,)).fetchone()
     f = (row[0] if row else "").split()
-    if len(f) == 3 and re.fullmatch(r"(?:[0-9]+|j:[a-z0-9=;_-]{1,512})", f[0]) and all(x.isdigit() for x in f[1:]):
-        return {"ino": f[0], "offset": int(f[1]), "ts": int(f[2])}
+    if len(f) in (3, 5) and re.fullmatch(r"(?:[0-9]+|j:[a-z0-9=;_-]{1,512})", f[0]) and all(x.isdigit() for x in f[1:]):
+        return dict({"ino": f[0], "offset": int(f[1]), "ts": int(f[2])},
+                    **({"mark": (f[3], int(f[4]))} if len(f) == 5 else {}))
     return {"ino": "", "offset": 0, "ts": None}
 
 
@@ -4015,8 +4284,10 @@ def record_gateway(db, machine, g, ts):
                        ", ".join(_GW_COLS), ",".join("?" * len(_GW_COLS)),
                        ", ".join("%s = %s + excluded.%s" % (k, k, k) for k in _GW_COLS)),
                    [machine, int(hour), provider, model] + vals)
+    mark = g.get("mark") or gateway_state(db, machine).get("mark")
+    value = "%s %d %d" % (g["ino"], g["size"], int(ts))
     db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-               ("gateway_offset:" + machine, "%s %d %d" % (g["ino"], g["size"], int(ts))))
+               ("gateway_offset:" + machine, value + (" %s %d" % mark if mark else "")))
     db.execute("DELETE FROM gateway_hours WHERE machine = ? AND hour < ?",
                (machine, int(ts) - GATEWAY_KEEP_DAYS * 86400))
 
@@ -4027,8 +4298,9 @@ GATEWAY_BUSY = 5   # 最近兩小時上游過載幾次以上算「滿載中」
 def gateway_report(db, t=None, hours=24):
     """儀表板的上游狀態：最近 hours 小時每小時的計數、最近兩小時的判斷、受影響最多的模型。
     沒有設定 gateway_log 的機器就回傳 None。"""
-    names = [m["name"] for m in machines() if m.get("gateway_log")]
-    if not names:
+    ms = machines()
+    names = [m["name"] for m in ms if m.get("gateway_log")]
+    if not names and not any(m.get("upstream") for m in ms):
         return None
     t = int(t or now())
     cur = t // 3600 * 3600
@@ -4074,7 +4346,10 @@ def gateway_report(db, t=None, hours=24):
         sources.append({"machine": name, "age": None if seen is None else max(0, t - seen)})
     top = sorted((x for x in models.values() if x["overloaded"] or x["limited"] or x["errors"]),
                  key=lambda x: (-(x["overloaded"] + x["limited"]), -x["errors"], x["model"]))
+    fleet, native = client_report(db, ms, t, start, cur)
+    partial = any(x["stale"] or x["missing"] for x in fleet) or any(x["age"] is None or x["age"] > 600 for x in sources)
     return {"state": state, "level": level, "recent": recent, "day": day, "hours": series,
+            "fleet": fleet, "native": native, "partial": partial,
             "models": top[:6], "sources": sources, "engines": engines, "busy": GATEWAY_BUSY}
 
 
