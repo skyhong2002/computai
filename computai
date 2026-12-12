@@ -3602,6 +3602,7 @@ def machines(cp=None):
                     "upstream": (get("upstream") or "").strip().lower() in ("yes", "true", "1"),
                     "upstream_home": (get("upstream_home") or "").strip(),
                     "ingress_socket": (get("ingress_socket") or "").strip(),
+                    "upstream_hosts": (get("upstream_hosts") or "").strip(),
                     "ingress_host": (get("ingress_host") or "").strip(),
                     "gateway_log": (get("gateway_log") or "").strip() or None})
     return out
@@ -4073,7 +4074,10 @@ def cli(path, label, kind):
             except (ValueError, AttributeError, TypeError): continue
 
 def scan(home, prefix):
-    database(home/".t3/userdata/statev2.sqlite", prefix+"T3", t3)
+    for path in home.glob(".t3*/userdata/statev2.sqlite"):
+        name = path.parents[1].name
+        if name == ".t3" or name == ".t3-ssh":
+            database(path, prefix+("T3" if name == ".t3" else "T3-SSH"), t3)
     database(home/".local/share/opencode/opencode.db", prefix+"OpenCode", opencode)
     for path in list(home.glob(".hermes*/state.db")) + list(home.glob(".hermes*/profiles/*/state.db")):
         database(path, prefix+"Hermes/"+source_name(path.parent.name), hermes)
@@ -4163,6 +4167,10 @@ def health_sources(ms):
     for m in ms:
         if not m.get("upstream"):
             continue
+        for host in m.get("upstream_hosts", "").split(","):
+            host = host.strip()
+            if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
+                yield dict(m, name=m["name"] + "/" + host, host=host, upstream_home="", ingress_socket="")
         if m.get("ingress_host"):
             yield dict(m, ingress_socket="")
             yield dict(m, name=m["name"] + "/ingress", host=m["ingress_host"], upstream_home="")
@@ -4201,7 +4209,7 @@ def client_report(db, ms, t, start, cur):
             row = by_source.setdefault(label, {k: 0 for k in _HEALTH_KEYS})
             for k, v in counts.items():
                 row[k] += v
-                if label.startswith("T3/native/") and hour >= cur - 3600:
+                if label.startswith(("T3/native/", "T3-SSH/native/", "Windows/T3/native/")) and hour >= cur - 3600:
                     native[k] += v
         traffic = None
         if d.get("ingress") is not None:
@@ -7354,11 +7362,11 @@ UI = {
         "lh_title": "Recent local inference", "lh_range": "%s to %s · newest first",
         "lh_time": "TIME", "lh_via": "SOURCE", "lh_input": "INPUT", "lh_output": "OUTPUT", "lh_requests": "REQ",
         "gw_title": "Upstream", "gw_state": {"limited": "your accounts are rate-limited", "overloaded": "provider overloaded",
-                                              "refused": "gateway cooling down", "ok": "normal", "idle": "no traffic"},
-        "gw_success": "success, 2 h", "gw_over": "overloaded", "gw_lim": "rate-limited", "gw_ref": "held by gateway",
+                                              "failed": "request failures", "refused": "gateway cooling down", "ok": "gateway normal", "idle": "no traffic"},
+        "gw_success": "Gateway · 2 h", "gw_over": "overloaded", "gw_lim": "rate-limited", "gw_ref": "held by gateway",
         "gw_chart": "last 24 h, per hour", "gw_errors": "other errors", "gw_models": "Most affected, 24 h",
         "gw_model": "model",
-        "gw_note": "overloaded = the provider is full and everyone sees it · rate-limited = 429 on your own accounts · held = the gateway's cooldown answered before reaching the provider",
+        "gw_note": "Current and prior clock hour. Excludes non-inference POSTs and 4xx except 408/429. Fast 503s are treated as held. Retries may cause multiple upstream errors.",
         "gw_from": "%s, read %s ago", "gw_waiting": "waiting for the first read of the gateway log",
         "rq_title": "Recent proxy requests", "rq_none": "No requests recorded in this range. Run the updated proxy and send requests through it.",
         "rq_note": "New proxy requests only; output tok/s = output / total elapsed time (includes queue, input processing and transfer). Request metadata is not added to token totals. HTTP outcome does not inspect generated content.",
@@ -7625,11 +7633,11 @@ UI = {
         "lh_title": "最近本地推論紀錄", "lh_range": "%s 至 %s · 最新在上",
         "lh_time": "時間", "lh_via": "來源", "lh_input": "輸入", "lh_output": "輸出", "lh_requests": "請求數",
         "gw_title": "上游狀態", "gw_state": {"limited": "你的帳號被限速", "overloaded": "上游滿載中",
-                                         "refused": "gateway 冷卻中", "ok": "正常", "idle": "沒有流量"},
-        "gw_success": "成功率（2 小時）", "gw_over": "上游過載", "gw_lim": "帳號限速", "gw_ref": "gateway 擋下",
+                                         "failed": "有請求失敗", "refused": "gateway 冷卻中", "ok": "引擎正常", "idle": "沒有流量"},
+        "gw_success": "引擎成功率 · 2 h", "gw_over": "上游過載", "gw_lim": "帳號限速", "gw_ref": "gateway 擋下",
         "gw_chart": "過去 24 小時，每小時", "gw_errors": "其他錯誤", "gw_models": "受影響最多（24 小時）",
         "gw_model": "模型",
-        "gw_note": "過載＝供應商那邊滿載，大家都會遇到 · 限速＝你自己的帳號收到 429 · 擋下＝gateway 冷卻中，請求沒送到供應商就回了",
+        "gw_note": "統計本小時與上一小時。引擎成功率排除非推論 POST 和 4xx，408、429 仍計入。快速 503 推定為冷卻。上游錯誤包含重試。",
         "gw_from": "%s，%s前讀取", "gw_waiting": "等第一次讀取 gateway log",
         "rq_title": "最近 proxy 請求", "rq_none": "此區間沒有請求紀錄。啟動新版 proxy，讓新請求經過它才會記錄。",
         "rq_note": "只含新版 proxy 請求；輸出 tok/s = 輸出 / 全程耗時，含排隊、輸入處理與傳輸。請求資訊不再加進 token 總帳。結果只依 HTTP／傳輸判斷，不檢查生成內容。",
@@ -9514,6 +9522,16 @@ table.mt td.model { text-align:left; white-space:normal; overflow-wrap:anywhere;
 .donut svg { width:120px; height:120px; flex:none; }
 .donut ul { list-style:none; margin:0; padding:0; font-size:13px; min-width:0; }
 .donut li { display:flex; gap:8px; align-items:center; padding:2px 0; } .donut li b { margin-left:auto; padding-left:12px; }
+.gw .gwline { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 14px; color:var(--dim); font-size:12px; margin:5px 0; font-variant-numeric:tabular-nums; }
+.gw .gwline b:not([class^="lv-"]) { color:var(--text); }
+.gw details { border-top:1px solid var(--line); margin-top:8px; padding:8px 0 0; overflow-wrap:anywhere; }
+.gw summary { cursor:pointer; font-size:13px; font-weight:600; }
+.gw details details { margin:6px 0 0 8px; padding:6px 0 0; }
+.gw table { table-layout:fixed; }
+.gw td,.gw th { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
+.gw th:first-child { width:42%; }
+.gw th:not(:first-child),.gw td:not(:first-child) { text-align:right; padding:4px 0 4px 5px; }
+.gw th { font-size:11px; }
 .gw .st { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:8px; }
 .gw .st div { min-width:0; } .gw .st span { display:block; color:var(--dim); font-size:12px; }
 .gw .st b { font-size:22px; font-variant-numeric:tabular-nums; }
@@ -9776,6 +9794,21 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
     stat(t.gw_over, String(r.overloaded), r.overloaded >= g.busy ? "warn" : null),
     stat(t.gw_lim, String(r.limited), r.limited ? "fail" : null),
     stat(t.gw_ref, String(r.refused), r.refused ? "warn" : null)));
+  const zh = st.lang === "zh";
+  const txt = (a,b) => zh ? a : b;
+  const line = (...items) => el("div", {class:"gwline"}, ...items);
+  const metric = (name, value, tone) => el("span", {}, name + " ", el("b", {class: tone || ""}, value));
+  if (g.partial) card.append(el("div", {class:"lv-warn"}, txt("部分來源尚未更新，請展開查看", "Some sources are missing or stale")));
+  if (r.client != null) card.append(line(metric(txt("引擎成功", "Gateway OK"), r.ok + "/" + r.requests),
+    metric(txt("請求失敗", "Failed"), r.failed, r.failed ? "lv-warn" : ""),
+    metric(txt("另計 4xx", "Excluded 4xx"), r.client), metric(txt("非推論 POST", "Other POSTs"), r.probes)));
+  if (g.native && (g.fleet || []).length) {
+    const n = g.native;
+    card.append(line(metric(txt("T3 直連任務完成", "T3 direct runs completed"), n.ok + "/" + n.runs,
+      n.ok < n.runs ? "lv-warn" : ""), metric(txt("過載", "Overload"), n.overloaded),
+      metric(txt("限速", "Limited"), n.limited), metric(txt("連線錯誤", "Transport"), n.transport),
+      metric(txt("其餘失敗","Other failures"), n.other+n.client+n.failed)));
+  }
   // 每小時一根：過載（黃）、限速（紅）、擋下（灰）疊起來，hover 看數字
   const NS = "http://www.w3.org/2000/svg", W = 288, H = 44;
   const svg = document.createElementNS(NS, "svg");
@@ -9801,11 +9834,49 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
   card.append(svg, el("div", {class: "keys"}, el("span", {}, t.gw_chart), key("var(--warn)", t.gw_over),
                                        key("var(--red)", t.gw_lim), key("var(--dim)", t.gw_ref)));
   if (g.models.length) {
-    const head = el("tr", {}, ...[t.gw_model, t.gw_over, t.gw_lim, t.gw_errors].map((h) => el("th", {}, h)));
+    const head = el("tr", {}, ...[t.gw_model, txt("過載","Busy"), txt("限速","Limit"), txt("其他","Other")].map((h) => el("th", {}, h)));
     const body = el("tbody", {}, ...g.models.map((m) => el("tr", {}, el("td", {}, el("b", {}, m.model || "-"), el("div", {class: "muted pv"}, m.provider)),
       el("td", {class: "num" + (m.overloaded ? " lv-warn" : "")}, m.overloaded), el("td", {class: "num" + (m.limited ? " lv-fail" : "")}, m.limited),
       el("td", {class: "num muted"}, m.errors))));
     card.append(el("div", {class: "legend"}, t.gw_models), el("div", {class: "tablewrap"}, el("table", {}, el("thead", {}, head), body)));
+  }
+  const fleet = g.fleet || [];
+  if (fleet.length) {
+    const section = (key, title) => {
+      const box = el("details", {"data-health":key}, el("summary", {}, title));
+      const previous = document.querySelector && document.querySelector('.gw details[data-health="'+key+'"]');
+      if (previous && previous.open) box.open = true;
+      return box;
+    };
+    const machines = new Set(fleet.map(x => x.machine.split("/")[0]));
+    const details = section("fleet", txt("各機器與來源", "Machines and sources") + " · " + machines.size +
+      txt(" 台機器", " machines") + " · " + fleet.filter(x => x.ingress).length + txt(" 個入口", " ingress points") + " · 24 h");
+    for (const [name, c] of Object.entries(g.engines || {})) {
+      details.append(line(el("b", {}, name), metric(txt("引擎成功", "Gateway OK"), c.ok+"/"+c.requests),
+        metric("4xx", c.client), metric(txt("非推論", "Other"), c.probes)));
+    }
+    details.append(ft(txt("入口從啟用採集後計數。T3 算任務，CLI 算回應，Retry 算重試。各層可能重疊，分開看。",
+      "Ingress counts start at first sample. T3 counts runs, CLI counts responses, Retry counts retries. Layers overlap.")));
+    const labels = {overloaded:t.gw_over, limited:t.gw_lim, client:txt("用戶端","Client"),
+      failed:txt("服務錯誤","Server"), transport:txt("連線","Transport"), other:txt("其他","Other")};
+    fleet.forEach((x,i) => {
+      const entries = Object.entries(x.sources).sort(([a],[b]) => Number(b.startsWith("T3/"))-Number(a.startsWith("T3/")) || a.localeCompare(b));
+      const badge = x.stale ? txt("未更新","Stale") : x.missing.length ? txt("部分缺漏","Partial") :
+        x.inventory_only ? txt("未偵測到來源","No sources detected") : x.age == null ? "–" : fmt(t.ago,dur(x.age));
+      const box = section("node"+i, x.machine + " · " + badge);
+      if (x.stale || x.missing.length) box.className = "lv-warn";
+      if (x.ingress) box.append(line(metric(txt("入口","Ingress"),x.ingress[0]),metric("2xx",x.ingress[1]),
+        metric("4xx",x.ingress[2]),metric("5xx",x.ingress[3])));
+      if (x.missing.length) box.append(line(txt("讀取失敗 ","Unreadable ")+ x.missing.join(", ")));
+      if (!entries.length) box.append(line(txt("沒有應用程式紀錄","No app events")));
+      for (const [name,c] of entries) {
+        const failures = Object.entries(labels).filter(([k])=>c[k]).map(([k,v]) => metric(v,c[k],"lv-warn"));
+        box.append(line(el("b",{},name.replace("T3/native/",txt("T3 直連 · ","T3 direct · ")).replace("T3/proxy/","T3 proxy · ").replace("CLI/","CLI · ").replace("Retry/",txt("重試 · ","Retry · "))),name.startsWith("Retry/") ? null : metric(txt("完成","OK"), c.ok),...failures));
+      }
+      if (x.seen.length) box.append(el("div",{class:"legend"},txt("已檢查 ","Checked ")+x.seen.join(" · ")));
+      details.append(box);
+    });
+    card.append(details);
   }
   const src = g.sources.map((s) => s.age === null ? `${s.machine}: ${t.gw_waiting}` : fmt(t.gw_from, s.machine, dur(s.age)));
   card.append(el("div", {class: "legend", style: "margin-top:8px"}, src.join(" · ")), ft(t.gw_note));
@@ -10017,8 +10088,10 @@ function render(st) {
   const lh = localHistoryCard(st);
   const ti = tokenInsightCard(st);
   const rq = localRequestsCard(st);
+  const firstHealth = !document.querySelector("#usage .gw");
   const gw = gatewayCard(st);
   $("#usage").replaceChildren(...(gw ? [gw] : []), ...(rq ? [rq] : []), ...(lc ? [lc] : []), ...(lh ? [lh] : []), ...(ti ? [ti] : []), usageCard(st));
+  if (firstHealth && gw && location.hash === "#usage") gw.scrollIntoView();
   $("#foot").textContent = `ComputAI ${st.version} · ${st.month} · ${t.w_prices}`;
   document.title = `${st.line_text} · ComputAI`;
 }

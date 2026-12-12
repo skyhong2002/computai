@@ -170,6 +170,9 @@ const g = {state: 'limited', level: 'fail', busy: 5, hours,
   recent: {requests: 50, ok: 45, refused: 0, overloaded: 7, limited: 2, errors: 0, success_pct: 90},
   models: [{provider: 'codex', model: 'gpt-test-sol', overloaded: 7, limited: 2, errors: 0}],
   sources: [{machine: 'gw', age: 30}, {machine: 'gw2', age: null}]};
+const withClients = gatewayCard({gateway: {...g, native:{ok:3, runs:4, overloaded:0, limited:1, transport:0, other:0, client:0, failed:0},
+  fleet:[{machine:'box', age:30, seen:['T3'], missing:[], sources:{'T3/native/codex':{ok:3,limited:1}}, ingress:[2,2,0,0]}]}, lang:'zh'});
+for (const label of ['T3 直連任務完成', '3/4', 'T3 直連 · codex','1 個入口']) assert(content(withClients).includes(label), label);
 const card = gatewayCard({gateway: g, lang: 'zh'});
 const text = content(card);
 assert.equal(card.children[0].attrs.lv, 'fail');
