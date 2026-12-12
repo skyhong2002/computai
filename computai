@@ -9717,6 +9717,11 @@ table.mt td.model { text-align:left; white-space:normal; overflow-wrap:anywhere;
 .gw summary { cursor:pointer; font-size:13px; font-weight:600; }
 .gw details details { margin:6px 0 0 8px; padding:6px 0 0; }
 .gw table { table-layout:fixed; }
+.gw .outcomes { margin:10px 0 6px; }
+.gw .outcomes td { font-size:13px; font-variant-numeric:tabular-nums; }
+.gw .outcomes + .legend { margin-bottom:12px; line-height:1.45; }
+.gw .outcomes th:first-child { width:36%; }
+@media(max-width:520px){ .gw .outcomes th { font-size:10px; } .gw .outcomes td { font-size:12px; } }
 .gw td,.gw th { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
 .gw th:first-child { width:42%; }
 .gw th:not(:first-child),.gw td:not(:first-child) { text-align:right; padding:4px 0 4px 5px; }
@@ -9974,24 +9979,50 @@ function tokenInsightCard(st) {
 function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇到）和自己帳號被限速分開看
   const g = st.gateway;
   if (!g) return null;
-  const lv = g.level || null;
-  const card = el("div", {class: "card gw"}, hd(t.gw_title, (t.gw_state || {})[g.state] || g.state, lv));
-  const r = g.recent, sp = r.success_pct;
-  const stat = (k, v, level) => el("div", {}, el("span", {}, k), el("b", {class: level ? "lv-" + level : ""}, v));
-  card.append(el("div", {class: "st"},
-    stat(t.gw_success, sp === null ? "-" : sp.toFixed(0) + "%", sp === null ? null : sp >= 95 ? "ok" : sp >= 80 ? "warn" : "fail"),
-    stat(t.gw_over, String(r.overloaded), r.overloaded >= g.busy ? "warn" : null),
-    stat(t.gw_lim, String(r.limited), r.limited ? "fail" : null),
-    stat(t.gw_ref, String(r.refused), r.refused ? "warn" : null)));
   const zh = st.lang === "zh";
   const txt = (a,b) => zh ? a : b;
+  const tasks = g.tasks;
+  const taskLabels = {task_fail:txt("多次失敗","Repeated failures"), task_warn:txt("有任務失敗","Task failures"),
+    retry:txt("重試後完成","Retries detected"), partial:txt("部分資料缺漏","Partial data"),
+    task_ok:txt("近期正常","No recent issues"), no_tasks:txt("沒有已結束的任務","No finished tasks"),
+    signal:txt("請求異常","Request errors")};
+  const state = tasks ? tasks.state : g.state;
+  const lv = (tasks || g).level || null;
+  const card = el("div", {class: "card gw"}, hd(t.gw_title, taskLabels[state] || (t.gw_state || {})[state] || state, lv));
+  const r = g.recent, sp = r.success_pct;
+  const stat = (k, v, level) => el("div", {}, el("span", {}, k), el("b", {class: level ? "lv-" + level : ""}, v));
   const line = (...items) => el("div", {class:"gwline"}, ...items);
   const metric = (name, value, tone) => el("span", {}, name + " ", el("b", {class: tone || ""}, value));
-  if (g.partial) card.append(el("div", {class:"lv-warn"}, txt("部分來源尚未更新，請展開查看", "Some sources are missing or stale")));
+  const first = txt("一次成功","First try"), retry = txt("重試成功","Recovered"), failed = txt("最終失敗","Failed");
+  if (tasks) {
+    const d = tasks.day, recent = tasks.recent;
+    card.append(el("div",{class:"st"},
+      stat(txt("任務完成率 · 24 小時","Completed · 24 h"),d.pct == null ? "–" : d.pct.toFixed(1)+"%",lv),
+      stat(first,d.first),stat(retry,d.recovered,d.recovered?"warn":null),stat(failed,d.failed,d.failed?"fail":null)));
+    card.append(line(metric(txt("完成","Done"),d.ok+"/"+d.total),metric(txt("過載紀錄","Overload"),d.overloaded),
+      metric(txt("限速","Limited"),d.limited),metric(txt("連線錯誤","Transport"),d.transport)));
+    card.append(line(el("b",{},txt("近 2 小時","Last 2 h")),metric(first,recent.first),metric(retry,recent.recovered),metric(failed,recent.failed,recent.failed?"lv-fail":"")));
+    if (tasks.groups.length) {
+      const head = el("tr",{},...[txt("來源 · 24 小時","Source · 24 h"),first,retry,failed].map(s=>el("th",{},s)));
+      const body = el("tbody",{},...tasks.groups.map(c=>el("tr",{},
+        el("td",{},el("b",{class:c.critical?"lv-fail":""},c.name)),el("td",{},c.first),
+        el("td",{class:c.recovered?"lv-warn":""},c.recovered),el("td",{class:c.failed?"lv-fail":""},c.failed))));
+      card.append(el("table",{class:"outcomes"},el("thead",{},head),body));
+    }
+    card.append(el("div",{class:"legend"},txt("一次成功指未觀察到重試。過載、限速與連線錯誤可發生在同一任務。取消和中斷不計。",
+      "First try means no retry observed. Error types can overlap. Cancelled and interrupted runs are excluded.")));
+  } else {
+    card.append(el("div", {class: "st"},
+      stat(t.gw_success, sp === null ? "-" : sp.toFixed(0) + "%"),
+      stat(t.gw_over, String(r.overloaded)), stat(t.gw_lim, String(r.limited)),stat(t.gw_ref, String(r.refused))));
+  }
+  if (g.partial || (tasks && tasks.partial)) card.append(el("div", {class:"lv-warn"}, txt("部分來源尚未更新，請展開查看", "Some sources are missing or stale")));
+  if (tasks) card.append(line(el("b",{},txt("引擎 · 2 小時","Gateway · 2 h")),metric("HTTP 2xx",sp == null ? "–" : sp.toFixed(1)+"%"),
+    metric(t.gw_over,r.overloaded),metric(t.gw_lim,r.limited),metric(t.gw_ref,r.refused)));
   if (r.client != null) card.append(line(metric(txt("引擎成功", "Gateway OK"), r.ok + "/" + r.requests),
     metric(txt("請求失敗", "Failed"), r.failed, r.failed ? "lv-warn" : ""),
     metric(txt("另計 4xx", "Excluded 4xx"), r.client), metric(txt("非推論 POST", "Other POSTs"), r.probes)));
-  if (g.native && (g.fleet || []).length) {
+  if (!tasks && g.native && (g.fleet || []).length) {
     const n = g.native;
     card.append(line(metric(txt("T3 直連任務完成", "T3 direct runs completed"), n.ok + "/" + n.runs,
       n.ok < n.runs ? "lv-warn" : ""), metric(txt("過載", "Overload"), n.overloaded),
@@ -10044,8 +10075,8 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
       details.append(line(el("b", {}, name), metric(txt("引擎成功", "Gateway OK"), c.ok+"/"+c.requests),
         metric("4xx", c.client), metric(txt("非推論", "Other"), c.probes)));
     }
-    details.append(ft(txt("入口從啟用採集後計數。T3 算任務，CLI 算回應，Retry 算重試。各層可能重疊，分開看。",
-      "Ingress counts start at first sample. T3 counts runs, CLI counts responses, Retry counts retries. Layers overlap.")));
+    details.append(ft(txt("任務按最終結果計算。入口從啟用採集後計數，HTTP、工具呼叫和重試不重複列入任務。",
+      "Tasks use final outcomes. Ingress starts at first sample. HTTP requests, tool calls and retries are not extra tasks.")));
     const labels = {overloaded:t.gw_over, limited:t.gw_lim, client:txt("用戶端","Client"),
       failed:txt("服務錯誤","Server"), transport:txt("連線","Transport"), other:txt("其他","Other")};
     fleet.forEach((x,i) => {
@@ -10053,11 +10084,18 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
       const badge = x.stale ? txt("未更新","Stale") : x.missing.length ? txt("部分缺漏","Partial") :
         x.inventory_only ? txt("未偵測到來源","No sources detected") : x.age == null ? "–" : fmt(t.ago,dur(x.age));
       const box = section("node"+i, x.machine + " · " + badge);
-      if (x.stale || x.missing.length) box.className = "lv-warn";
+      if (x.critical) box.className = "lv-fail";
+      else if (x.stale || x.missing.length) box.className = "lv-warn";
+      const completed = Object.entries(x.tasks || {});
+      for (const [source, row] of completed) {
+        box.append(line(el("b",{},source),metric(first,row.first),metric(retry,row.recovered,row.recovered?"lv-warn":""),
+          metric(failed,row.failed,row.failed?"lv-fail":""),row.overloaded ? metric(t.gw_over,row.overloaded) : null));
+      }
+      if (completed.length) box.append(el("div",{class:"legend"},txt("請求與錯誤紀錄（另計）","Request and error details (separate)")));
       if (x.ingress) box.append(line(metric(txt("入口","Ingress"),x.ingress[0]),metric("2xx",x.ingress[1]),
         metric("4xx",x.ingress[2]),metric("5xx",x.ingress[3])));
       if (x.missing.length) box.append(line(txt("讀取失敗 ","Unreadable ")+ x.missing.join(", ")));
-      if (!entries.length) box.append(line(txt("沒有應用程式紀錄","No app events")));
+      if (!entries.length && !completed.length) box.append(line(txt("沒有應用程式紀錄","No app events")));
       for (const [name,c] of entries) {
         const failures = Object.entries(labels).filter(([k])=>c[k]).map(([k,v]) => metric(v,c[k],"lv-warn"));
         box.append(line(el("b",{},name.replace("T3/native/",txt("T3 直連 · ","T3 direct · ")).replace("T3/proxy/","T3 proxy · ").replace("CLI/","CLI · ").replace("Retry/",txt("重試 · ","Retry · "))),name.startsWith("Retry/") ? null : metric(txt("完成","OK"), c.ok),...failures));

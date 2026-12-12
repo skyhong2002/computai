@@ -173,6 +173,11 @@ const g = {state: 'limited', level: 'fail', busy: 5, hours,
 const withClients = gatewayCard({gateway: {...g, native:{ok:3, runs:4, overloaded:0, limited:1, transport:0, other:0, client:0, failed:0},
   fleet:[{machine:'box', age:30, seen:['T3'], missing:[], sources:{'T3/native/codex':{ok:3,limited:1}}, ingress:[2,2,0,0]}]}, lang:'zh'});
 for (const label of ['T3 直連任務完成', '3/4', 'T3 直連 · codex','1 個入口']) assert(content(withClients).includes(label), label);
+const day = {first:1,recovered:3,failed:20,ok:4,total:24,pct:16.7,overloaded:18,limited:0,transport:18};
+const tasks = {state:"task_fail",level:"fail",day,recent:day,groups:[{...day,name:'Codex Direct',critical:true}]};
+const bad = gatewayCard({gateway:{...g,tasks,state:'ok',level:'ok'},lang:'zh'});
+assert.equal(bad.children[0].attrs.lv,'fail');
+for(const label of ['多次失敗','一次成功','重試成功','最終失敗','16.7%','Codex Direct']) assert(content(bad).includes(label),label);
 const card = gatewayCard({gateway: g, lang: 'zh'});
 const text = content(card);
 assert.equal(card.children[0].attrs.lv, 'fail');
