@@ -3011,6 +3011,111 @@ def service_list(spec):
     return out
 
 
+# The management API keys counters by the actual credential. Join on the engine only.
+# Only an exclusive route can be attributed to a single alias. Never print API responses.
+ALIAS_REMOTE = r"""
+import json,os,pathlib,sys,time,urllib.request
+
+def collect(get, alias):
+    routes = get("openai-compatibility")["openai-compatibility"]
+    route, = [p for p in routes if not p.get("disabled") and
+              any(m.get("alias") == alias for m in p.get("models", []))]
+    model, = route["models"]
+    key, = route["api-key-entries"]
+    if not key["api-key"] or key.get("disabled"):
+        raise ValueError()
+    identity = route["base-url"] + "|" + key["api-key"]
+    before = int(time.time()) // 600
+    usage = get("api-key-usage")[route["name"].lower()][identity]
+    rows = usage["recent_requests"]
+    if len(rows) != 20 or before != int(time.time()) // 600:
+        raise ValueError()
+    return [before * 600, [[row["success"], row["failed"]] for row in rows]]
+
+def main():
+    path = pathlib.Path.home()/".config/ai-gateway/management.key"
+    if path.stat().st_mode & 0o077:
+        return
+    token = path.read_text().strip()
+    class LocalOnly(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly())
+    def get(endpoint):
+        req = urllib.request.Request("http://127.0.0.1:8337/v0/management/" + endpoint,
+                                     headers={"Authorization": "Bearer " + token})
+        with opener.open(req, timeout=3) as response:
+            return json.load(response)
+    stamp, rows = collect(get, sys.argv[1])
+    if all(type(n) is int and 0 <= n < 2**53 for row in rows for n in row):
+        print(json.dumps([stamp, rows]))
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass
+"""
+
+
+def parse_alias(raw):
+    try:
+        stamp, rows = json.loads(raw)
+        if (type(stamp) is int and stamp % 600 == 0 and isinstance(rows, list) and len(rows) == 20
+                and all(isinstance(pair, list) and len(pair) == 2 and
+                        all(type(n) is int and 0 <= n < 2**53 for n in pair) for pair in rows)):
+            return stamp, rows
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+def alias_cache(db, machine, alias):
+    key = "gateway_alias:" + machine + ":" + alias
+    row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return key, json.loads(row[0]) if row else {}
+
+
+def record_alias(db, machine, alias, sample, ts):
+    key, old = alias_cache(db, machine, alias)
+    stamp, rows = sample
+    if not 0 <= ts - stamp < 660 or ts < old.get("ts", 0):
+        return
+    # Buckets overlap on every poll. Preserve prior observations if an engine restarts.
+    history = {k: v for k, v in old.get("history", {}).items() if int(k) >= ts - 90000}
+    reset = old.get("reset", 0)
+    for i, pair in enumerate(rows):
+        bucket = str(stamp - (19 - i) * 600)
+        previous = history.get(bucket, [0, 0])
+        if any(a > b for a, b in zip(previous, pair)):
+            reset = max(reset, int(bucket))
+        history[bucket] = [max(a, b) for a, b in zip(previous, pair)]
+    db.execute("INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)",
+               (key, json.dumps({"history": history, "ts": ts, "reset": reset})))
+
+
+def alias_report(db, ms, t):
+    start = local_ts(*time.localtime(t)[:3])
+    report = {}
+    for m in ms:
+        alias = m.get("gateway_alias")
+        if not alias or not m.get("gateway_log"):
+            continue
+        _, data = alias_cache(db, m["name"], alias)
+        ts = data.get("ts", 0)
+        history = data.get("history", {})
+        buckets = [history.get(str(b)) for b in range(start, ts + 1, 600)]
+        stale = ts < start or t - ts > 300
+        entry = report.setdefault(alias, dict(ok=0, failed=0, partial=False, engines=0, fresh=0))
+        entry["engines"] += 1
+        entry["fresh"] += int(not stale)
+        if stale or None in buckets or data.get("reset", 0) >= start:
+            entry["partial"] = True
+        entry["ok"] += sum(pair[0] for pair in buckets if pair)
+        entry["failed"] += sum(pair[1] for pair in buckets if pair)
+    return report
+
+
 def remote_script(services, gateway=None):
     """gateway：{"path", "ino", "offset"}，要讀 AI gateway 的 log 時才給。"""
     lines = []
@@ -3032,6 +3137,10 @@ def remote_script(services, gateway=None):
                       "get http://127.0.0.1:%d/v1/models | head -c 20000" % port, "echo"]
     if gateway and gateway.get("path"):
         lines.append(gateway_script(gateway["path"], gateway.get("ino"), gateway.get("offset"), mark=gateway.get("mark")))
+        alias = gateway.get("alias")
+        if alias and _GW_NAME.fullmatch(alias):
+            lines += ["echo '@@alias'", "python3 - '%s' 2>/dev/null <<'ALIAS_END'" % alias,
+                      ALIAS_REMOTE, "ALIAS_END"]
     return REMOTE.replace("@GPU_Q@", GPU_Q).replace("@SERVICES@", "\n".join(lines))
 
 
@@ -3491,6 +3600,8 @@ def snapshot(host, services, gateway=None):
                 d["services"].append(svc)
     if gateway and gateway.get("path"):
         d["gateway"] = parse_gateway(secs.get("gateway"))
+        if gateway.get("alias"):
+            d["alias"] = parse_alias(secs.get("alias"))
     return d
 
 
@@ -3604,6 +3715,7 @@ def machines(cp=None):
                     "ingress_socket": (get("ingress_socket") or "").strip(),
                     "upstream_hosts": (get("upstream_hosts") or "").strip(),
                     "ingress_host": (get("ingress_host") or "").strip(),
+                    "gateway_alias": (get("gateway_alias") or "").strip(),
                     "gateway_log": (get("gateway_log") or "").strip() or None})
     return out
 
@@ -4366,7 +4478,7 @@ def sample_machines(db, only=None, timeout=25):
     gws = {}
     for m in ms:
         if m.get("gateway_log"):
-            gws[m["name"]] = dict(gateway_state(db, m["name"]), path=m["gateway_log"])
+            gws[m["name"]] = dict(gateway_state(db, m["name"]), path=m["gateway_log"], alias=m.get("gateway_alias"))
 
     def work(m):
         try:
@@ -4397,6 +4509,8 @@ def sample_machines(db, only=None, timeout=25):
             machine_errors.pop(m["name"], None)
             if d.get("gateway"):
                 record_gateway(db, m["name"], d["gateway"], ts)
+            if d.get("alias") and m.get("gateway_alias"):
+                record_alias(db, m["name"], m["gateway_alias"], d["alias"], ts)
         else:
             why = ssh_errors.get(m["host"]) or "no data"
             hint = ssh_hint(why)
@@ -4581,6 +4695,7 @@ def gateway_report(db, t=None, hours=24):
     tasks = task_report(db, fleet, t, state, partial) if fleet else None
     return {"state": state, "level": level, "recent": recent, "day": day, "hours": series, "tasks": tasks,
             "fleet": fleet, "native": native, "partial": partial,
+            "aliases": alias_report(db, ms, t),
             "models": top[:6], "sources": sources, "engines": engines, "busy": GATEWAY_BUSY}
 
 
