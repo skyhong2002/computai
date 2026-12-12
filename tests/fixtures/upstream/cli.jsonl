@@ -4,3 +4,6 @@
 {"type":"assistant","timestamp":"TIME","message":{"id":"m1","usage":{"output_tokens":4},"content":"DO-NOT-EXPORT"}}
 {"type":"assistant","timestamp":"TIME","message":{"id":"m2"},"isApiErrorMessage":true,"error":"rate_limit"}
 {"type":"gemini","timestamp":"TIME","id":"g1","tokens":{"output":3}}
+{"type":"session_meta","timestamp":"TIME","payload":{"id":"private-thread"}}
+{"type":"event_msg","timestamp":"TIME","payload":{"type":"task_started"}}
+{"type":"event_msg","timestamp":"TIME","payload":{"type":"task_complete","last_agent_message":"DO-NOT-EXPORT"}}

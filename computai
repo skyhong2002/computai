@@ -3976,7 +3976,7 @@ import collections, csv, datetime, io, json, os, re, socket, sqlite3, sys, time
 from pathlib import Path
 
 now = int(time.time())
-start = now // 3600 * 3600 - 23 * 3600
+start = now - 86400
 rows = collections.defaultdict(collections.Counter)
 seen, missing = set(), set()
 def add(source, ts, result):
@@ -3997,39 +3997,87 @@ def outcome(code):
 def source_name(value):
     return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", value) else "other"
 
+# Task identities and retry timestamps are matched here, never exported.
+tasks = collections.defaultdict(collections.Counter)
+native_ids = set()
+retry_log = collections.defaultdict(list)
+def epoch(stamp):
+    if isinstance(stamp, str):
+        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    return stamp or 0
+
+def task(label, stamp, success, errors=()):
+    ts = int(epoch(stamp))
+    if not now - 86400 <= ts <= now + 60:
+        return
+    # Minute buckets retain the rolling window without sending individual run IDs.
+    row = tasks[(label, ts // 60 * 60)]
+    row["recovered" if success and errors else "first" if success else "failed"] += 1
+    for cause in ("overloaded", "limited", "transport", "client"):
+        if cause in errors:
+            row[cause] += 1
+
 def t3(db, label):
-    # Read final run status, and the last structured error on failed runs only.
-    sql = """SELECT r.completed_at, coalesce(r.provider_instance_id,r.provider), r.status,
-      CASE WHEN r.status='failed' THEN
-      (SELECT coalesce(json_extract(i.payload_json,'$.failure.code'),'') || ' ' ||
-              coalesce(json_extract(i.payload_json,'$.failure.class'),'')
-       FROM orchestration_v2_projection_turn_items i
-       WHERE i.run_id=r.run_id AND i.type='error' ORDER BY i.ordinal DESC LIMIT 1) END
-      FROM orchestration_v2_projection_runs r WHERE r.completed_at>=?
-      AND r.status IN ('completed','failed')"""
-    for stamp, name, status, code in db.execute(sql, (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(start)),)):
+    # Map the same thread across T3 and CLI. Include running/cancelled threads in the
+    # exclusion set, but only completed/failed runs in the denominator.
+    native_ids.update(x[0] for x in db.execute("""SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId')
+        FROM orchestration_v2_projection_provider_threads""") if x[0])
+    sql = """SELECT r.run_id, r.requested_at, r.completed_at, coalesce(r.provider_instance_id,r.provider),
+        r.status, json_extract(p.payload_json,'$.nativeThreadRef.nativeId'),
+        EXISTS(SELECT 1 FROM orchestration_v2_projection_run_attempts a WHERE a.run_id=r.run_id AND a.attempt_ordinal>1)
+        FROM orchestration_v2_projection_runs r LEFT JOIN orchestration_v2_projection_provider_threads p
+        ON p.provider_thread_id=r.provider_thread_id WHERE r.completed_at>=?
+        AND r.status IN ('completed','failed')"""
+    for rid, begin, stamp, name, status, tid, retried in db.execute(sql, (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now-86400)),)):
         name = source_name(name)
         layer = "proxy" if "proxy" in name.lower() or name == "pi-t3chat" else "native"
-        add(label + "/" + layer + "/" + name, stamp, "ok" if status == "completed" else outcome(code))
+        source = label + "/" + layer + "/" + name
+        codes = [outcome((code or "") + " " + (kind or "")) for code,kind in db.execute(
+            """SELECT json_extract(payload_json,'$.failure.code'), json_extract(payload_json,'$.failure.class')
+               FROM orchestration_v2_projection_turn_items WHERE run_id=? AND type='error' ORDER BY ordinal""", (rid,))]
+        ok = status == "completed"
+        add(source, stamp, "ok" if ok else codes[-1] if codes else "other")
+        if retried: codes.append("retry")
+        if tid and begin:
+            codes.extend(code for ts,code in retry_log.get(tid, ()) if int(epoch(begin)) <= ts <= epoch(stamp))
+        task(source, stamp, ok, codes)
 
 def retries(db, label):
-    # Separate from final outcomes: a successful response can follow several retries.
-    for ts, code in db.execute("""SELECT ts, CASE
+    for tid, ts, code in db.execute("""SELECT thread_id, ts, CASE
         WHEN lower(feedback_log_body) LIKE '%overload%' OR lower(feedback_log_body) LIKE '%at capacity%' THEN 'overload'
         WHEN feedback_log_body LIKE '%429%' OR lower(feedback_log_body) LIKE '%rate limit%' THEN '429'
         WHEN lower(feedback_log_body) LIKE '%disconnect%' THEN 'transport' ELSE 'other' END
-        FROM logs WHERE ts>=? AND target='codex_core::responses_retry' AND level IN ('WARN','ERROR')""", (start,)):
+        FROM logs WHERE ts>=? AND target='codex_core::responses_retry' AND level IN ('WARN','ERROR')""", (now-172800,)):
         add(label, ts, outcome(code))
+        if tid: retry_log[tid].append((ts, outcome(code)))
 
 def hermes(db, label):
     for ts, finish in db.execute("SELECT timestamp,finish_reason FROM messages WHERE role='assistant' AND timestamp>=? AND finish_reason IS NOT NULL", (start,)):
         add(label, ts, "ok" if finish in ("stop","length","tool_calls","end_turn","tool_use") else outcome(finish))
+    # A cron run can contain many tool calls. Ignore scheduler-only jobs.
+    for ts, reason in db.execute("""SELECT ended_at,end_reason FROM sessions WHERE source='cron'
+            AND ended_at>=? AND (api_call_count>0 OR input_tokens>0) AND end_reason IS NOT NULL""", (now-86400,)):
+        if reason not in ("cancelled","interrupted","cron_cancelled"):
+            task(label, ts, reason == "cron_complete")
+    for ts, finish in db.execute("""SELECT m.timestamp,m.finish_reason FROM messages m JOIN sessions s ON s.id=m.session_id
+            WHERE s.source!='cron' AND m.role='assistant' AND m.timestamp>=? AND m.finish_reason IS NOT NULL""",(now-86400,)):
+        if finish in ("stop","end_turn"): task(label,ts,True)
+        elif finish in ("error","failed","length","content_filter"): task(label,ts,False,[outcome(finish)])
 
 def opencode(db, label):
-    for ts, code, done in db.execute("""SELECT time_created, json_extract(data,'$.error.name'), json_extract(data,'$.time.completed')
-      FROM message WHERE time_created>=? AND json_extract(data,'$.role')='assistant'""", (start*1000,)):
+    replies = {}
+    for key, ts, code, done, finish in db.execute("""SELECT json_extract(data,'$.parentID'), time_created,
+        json_extract(data,'$.error.name'), json_extract(data,'$.time.completed'),json_extract(data,'$.finish')
+        FROM message WHERE time_created>=? AND json_extract(data,'$.role')='assistant' ORDER BY time_created""", ((now-86400)*1000,)):
         if code != "MessageAbortedError" and (code or done):
             add(label, ts/1000, outcome(code) if code else "ok")
+        if key and (code or done):
+            errors = replies.get(key, (None,None,[]))[2]
+            if code: errors.append(outcome(code))
+            terminal = None if code == "MessageAbortedError" or finish in ("tool-calls","tool_use") else not code and finish not in ("length","error","content-filter")
+            replies[key] = ((done or ts)/1000, terminal, errors)
+    for ts, ok, errors in replies.values():
+        if ok is not None: task(label,ts,ok,errors)
 
 def database(path, label, reader):
     if not path.is_file(): return
@@ -4044,36 +4092,75 @@ def database(path, label, reader):
 def cli(path, label, kind):
     # Never inspect content, tool arguments, prompt or response text.
     unique = set()
+    tid = path.stem[-36:]
+    standalone = tid not in native_ids and "subagents" not in path.parts
+    started, errors, pending = 0, [], None
     with path.open("rb") as f:
         for line in f:
-            if not any(k in line for k in (b'"token_usage_record"', b'"error"', b'"assistant"', b'"gemini"', b'"stream_error"')): continue
+            if not any(k in line for k in (b'"token_usage_record"', b'"error"', b'"assistant"', b'"gemini"', b'"stream_error"', b'"session_meta"', b'"sessionId"', b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"api_error"', b'"user"')): continue
             try:
                 d = json.loads(line)
                 if not isinstance(d, dict): continue
                 typ, ts = d.get("type"), d.get("timestamp")
                 p = d.get("payload") or {}
+                if (kind == "codex" and typ == "session_meta") or d.get("sessionId"):
+                    tid = (p.get("id") if typ == "session_meta" else d.get("sessionId")) or tid
+                    standalone = standalone and tid not in native_ids and not d.get("isSidechain") and d.get("kind") != "subagent"
                 if kind == "codex":
+                    if standalone and typ == "event_msg":
+                        event = p.get("type")
+                        if event == "task_started": started, errors = epoch(ts), []
+                        elif event == "turn_aborted": started, errors = 0, []
+                        elif event in ("error","stream_error") and started:
+                            errors.append(outcome(p.get("codex_error_info") or p.get("code")))
+                        elif event == "task_complete" and started:
+                            errors.extend(c for t,c in retry_log.get(tid, ()) if int(started) <= t <= epoch(ts))
+                            task(label,ts,bool(p.get("last_agent_message")),errors)
+                            started, errors = 0, []
                     if typ == "token_usage_record":
                         key, result = p.get("response_id") or ts, "ok"
                     elif typ == "event_msg" and p.get("type") in ("error","stream_error"):
                         key, result = ts, outcome(p.get("codex_error_info") or p.get("code"))
                     else: continue
+                elif kind == "claude" and typ == "system" and d.get("subtype") == "api_error":
+                    errors.append(outcome(d.get("error",{}).get("status") if isinstance(d.get("error"),dict) else None))
+                    continue
                 elif kind == "claude" and typ == "assistant":
                     msg = d.get("message") or {}
                     key = msg.get("id") or d.get("uuid")
                     if d.get("isApiErrorMessage") or d.get("error"): result = outcome(d.get("error"))
                     elif msg.get("usage") and msg.get("model") != "<synthetic>": result = "ok"
                     else: continue
+                    if standalone and key not in unique:
+                        stop = msg.get("stop_reason")
+                        if result != "ok" or stop in ("end_turn","stop_sequence","max_tokens","refusal"):
+                            task(label, ts, result == "ok" and stop in ("end_turn","stop_sequence"), errors)
+                            errors = []
+                elif kind == "gemini" and typ == "user":
+                    if standalone and pending: task(label,*pending)
+                    pending = None
+                    continue
                 elif kind == "gemini" and typ in ("gemini","error"):
                     if typ == "gemini" and not d.get("tokens"): continue
                     key, result = d.get("id") or ts, "ok" if typ == "gemini" else outcome(d.get("code"))
+                    if standalone:
+                        prior = pending[2] if pending else []
+                        if result != "ok": prior.append(result)
+                        pending = None if d.get("toolCalls") else (ts, result == "ok", prior)
                 else: continue
                 if key and key not in unique:
                     add(label, ts, result)
                     unique.add(key)
             except (ValueError, AttributeError, TypeError): continue
 
+    if standalone and pending: task(label,*pending)
+
 def scan(home, prefix):
+    native_ids.clear()
+    retry_log.clear()
+    for log in home.glob(".codex*/logs_*.sqlite"):
+        if not re.search(r"backup|\.bak|retired|t3-import", log.parent.name):
+            database(log, prefix+"Retry/"+source_name(log.parent.name.lstrip(".")), retries)
     for path in home.glob(".t3*/userdata/statev2.sqlite"):
         name = path.parents[1].name
         if name == ".t3" or name == ".t3-ssh":
@@ -4089,9 +4176,6 @@ def scan(home, prefix):
             if not root.is_dir() or re.search(r"backup|\.bak|retired|t3-import",base.name): continue
             label = prefix+"CLI/"+source_name(base.parent.name if base.parent.name.startswith("t3-gemini-") else base.name.lstrip("."))
             seen.add(label)
-            if kind == "codex":
-                for log in base.glob("logs_*.sqlite"):
-                    database(log, prefix+"Retry/"+source_name(base.name.lstrip(".")), retries)
             try:
                 for path in root.glob(pattern):
                     if path.stat().st_mtime >= start: cli(path, label, kind)
@@ -4117,7 +4201,7 @@ if sys.argv[2]:
     if extra.is_dir(): scan(extra, "Windows/")
     else: missing.add("Windows")
 print(json.dumps(dict(rows=[[k,h,dict(v)] for (k,h),v in rows.items()], ingress=ingress(sys.argv[1]),
-                      seen=sorted(seen), missing=sorted(missing))))
+                      seen=sorted(seen), missing=sorted(missing), tasks=[[k,h,dict(v)] for (k,h),v in tasks.items()])))
 '''
 
 
@@ -4137,6 +4221,7 @@ fi
 """ % (args, HEALTH_REMOTE)
 
 
+_TASK_KEYS = ("first", "recovered", "failed", "overloaded", "limited", "transport", "client")
 _HEALTH_KEYS = ("ok", "client", "failed", "limited", "overloaded", "transport", "other")
 
 
@@ -4158,7 +4243,12 @@ def read_health(machine):
         if ingress is not None and not (isinstance(ingress, list) and len(ingress) == 4
                                         and all(type(x) is int and 0 <= x < 2**53 for x in ingress)):
             return None
-        return dict(checked, rows=rows, ingress=ingress)
+        tasks = []
+        for name, minute, counts in d["tasks"]:
+            if _GW_NAME.fullmatch(name) and type(minute) is int and minute % 60 == 0:
+                tasks.append([name, minute, {k:v for k,v in counts.items() if k in _TASK_KEYS
+                                              and type(v) is int and 0 < v < 2**53}])
+        return dict(checked, rows=rows, ingress=ingress, tasks=tasks)
     except (TypeError, AttributeError, ValueError, KeyError):
         return None
 
@@ -4240,7 +4330,8 @@ def sample_machines(db, only=None, timeout=25):
     def collect(m):
         health[m["name"]] = read_health(m)
     for m in health_sources(ms):
-        if int(now()) - cached_health(db, m["name"]).get("ts", 0) >= 180:
+        cache = cached_health(db, m["name"])
+        if ("tasks" not in cache and not cache.get("inventory_only")) or int(now()) - cache.get("ts", 0) >= 180:
             threads.append(threading.Thread(target=collect, args=(m,), daemon=True))
     for t in threads:
         t.start()

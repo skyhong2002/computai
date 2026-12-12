@@ -42,13 +42,21 @@ class Health(unittest.TestCase):
             self.assertEqual(counts["Retry/codex"], {"overloaded": 1})
             self.assertEqual(counts["Hermes/.hermes"], {"ok": 1})
             self.assertEqual(counts["OpenCode"], {"failed": 1})
-            self.assertEqual(counts["T3/native/antigravity"], {"limited": 1})
+            self.assertEqual(counts["T3/native/antigravity"], {"transport": 1})
+            tasks = {name: v for name,h,v in d["tasks"]}
+            self.assertNotIn("private-thread", raw)
+            self.assertNotIn("CLI/codex", tasks)
+            self.assertEqual(tasks["T3/native/antigravity"], {"failed":1,"limited":1,"transport":1})
+            self.assertEqual(tasks["T3/proxy/codex-proxy"], {"recovered":1,"overloaded":1})
+            self.assertEqual(tasks["Hermes/.hermes"], {"first":1,"failed":1})
+            self.assertEqual(tasks["T3/native/claudeAgent"], {"first":1})
+            self.assertEqual(tasks["CLI/gemini"], {"first":1})
             self.assertEqual(counts["T3/proxy/codex-proxy"], {"ok": 1})
             now = int(time.time())
             for _ in range(2):
                 self.m.record_health(self.db, "node", d, now)
             fleet,native = self.m.client_report(self.db, [{"name":"node","upstream":True}], now, now-3600, now)
-            self.assertEqual((native["runs"],native["ok"],native["limited"]), (2,1,1))
+            self.assertEqual((native["runs"],native["ok"],native["transport"]), (2,1,1))
 
     def test_ingress_baseline_restart_and_staleness(self):
         for t,n in [(3600,200),(3690,210),(3780,3)]:
