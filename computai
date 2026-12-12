@@ -10024,7 +10024,7 @@ function tokenInsightCard(st) {
   return card;
 }
 
-function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇到）和自己帳號被限速分開看
+function gatewayCard(st) {
   const g = st.gateway;
   if (!g) return null;
   const zh = st.lang === "zh";
@@ -10042,6 +10042,14 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
   const line = (...items) => el("div", {class:"gwline"}, ...items);
   const metric = (name, value, tone) => el("span", {}, name + " ", el("b", {class: tone || ""}, value));
   const first = txt("一次成功","First try"), retry = txt("重試成功","Recovered"), failed = txt("最終失敗","Failed");
+  const causes = (d, all=false) => {
+    const other = d.failed - d.capacity_failed - d.t3_interrupted - d.retry_exhausted;
+    return [[txt("上游過載","Capacity"),d.capacity_failed],
+            [txt("T3 提前中止","T3 cutoff"),d.t3_interrupted],
+            [txt("重試耗盡","Retries exhausted"),d.retry_exhausted],
+            [txt("其他或未判定","Other or unknown"),other]]
+      .filter(([,v])=>all || v>0).map(([k,v])=>metric(k,v,v?"lv-warn":""));
+  };
   if (tasks) {
     const d = tasks.day, recent = tasks.recent;
     card.append(el("div",{class:"st"},
@@ -10050,6 +10058,13 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
     card.append(line(metric(txt("完成","Done"),d.ok+"/"+d.total),metric(txt("過載紀錄","Overload"),d.overloaded),
       metric(txt("限速","Limited"),d.limited),metric(txt("連線錯誤","Transport"),d.transport)));
     card.append(line(el("b",{},txt("近 2 小時","Last 2 h")),metric(first,recent.first),metric(retry,recent.recovered),metric(failed,recent.failed,recent.failed?"lv-fail":"")));
+    if (d.t3_interrupted != null && d.failed) {
+      card.append(line(el("b",{},txt("失敗原因 · 24 小時","Failures · 24 h")),...causes(d,true)));
+      if (recent.failed) card.append(line(el("b",{},txt("失敗原因 · 近 2 小時","Failures · last 2 h")),...causes(recent)));
+      card.append(el("div",{class:"legend"},txt(
+        "每筆失敗只算一個原因。T3 提前中止依重試時間與中止紀錄推定，重試耗盡須有明確錯誤。",
+        "One cause per failure. T3 cutoffs are inferred from retry timing and interrupts. Exhaustion requires an explicit error.")));
+    }
     if (tasks.groups.length) {
       const head = el("tr",{},...[txt("來源 · 24 小時","Source · 24 h"),first,retry,failed].map(s=>el("th",{},s)));
       const body = el("tbody",{},...tasks.groups.map(c=>el("tr",{},
@@ -10137,7 +10152,9 @@ function gatewayCard(st) {   // 上游狀態：供應商滿載（大家都會遇
       const completed = Object.entries(x.tasks || {});
       for (const [source, row] of completed) {
         box.append(line(el("b",{},source),metric(first,row.first),metric(retry,row.recovered,row.recovered?"lv-warn":""),
-          metric(failed,row.failed,row.failed?"lv-fail":""),row.overloaded ? metric(t.gw_over,row.overloaded) : null));
+          metric(failed,row.failed,row.failed?"lv-fail":""),row.overloaded ? metric(txt("過載紀錄","Overload"),row.overloaded) : null));
+        if (row.failed && row.t3_interrupted != null)
+          box.append(line(txt("失敗原因","Failure causes"),...causes(row)));
       }
       if (completed.length) box.append(el("div",{class:"legend"},txt("請求與錯誤紀錄（另計）","Request and error details (separate)")));
       if (x.ingress) box.append(line(metric(txt("入口","Ingress"),x.ingress[0]),metric("2xx",x.ingress[1]),

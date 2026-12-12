@@ -298,6 +298,8 @@ reports hourly counts for 30 days. Raw log lines stay on the source machine.
 
 With client monitoring enabled the headline uses the last 24 hours of task outcomes, grouped by minute. Completed tasks include first-try and recovered tasks. The denominator also includes final failures. The card shows a separate rolling two-hour summary. First try means no retry was observed. A successful T3 run with an error event, another attempt or a matching Codex retry counts as recovered. The native thread and run time range are matched on the source machine. Overload, rate limits and transport errors can overlap.
 
+Each failure has one cause. Capacity means the terminal error reports overload. A T3 cutoff is inferred from a matching retry, an interrupt within three seconds of termination and a ten-minute deadline within two seconds of termination. That deadline runs from the start of the retry episode or a subsequent capacity attempt on the same native thread. Exhaustion requires an explicit terminal error. A 5/5 notice can still be pending. Other or unknown includes insufficient evidence. The separate overload count includes recovered tasks.
+
 The fleet, any machine or any individual source can raise a red alert with two failures in two hours, or five failures and a failure rate of at least 20% in 24 hours. Recent failures, recoveries, missing data or a daily failure rate of at least 5% trigger a warning. HTTP and ingress metrics alone cannot establish a task outcome.
 
 HTTP metrics use the current and previous clock hours. Gateway success counts 2xx replies
