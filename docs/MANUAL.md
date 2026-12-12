@@ -296,7 +296,11 @@ File readers resume by offset and skip retained lines on truncation. The initial
 is limited to 64 MiB. Journal readers start 25 hours back and resume by cursor. The engine
 reports hourly counts for 30 days. Raw log lines stay on the source machine.
 
-The top row uses the current and previous clock hours. Gateway success counts 2xx replies
+With client monitoring enabled the headline uses the last 24 hours of task outcomes, grouped by minute. Completed tasks include first-try and recovered tasks. The denominator also includes final failures. The card shows a separate rolling two-hour summary. First try means no retry was observed. A successful T3 run with an error event, another attempt or a matching Codex retry counts as recovered. The native thread and run time range are matched on the source machine. Overload, rate limits and transport errors can overlap.
+
+The fleet, any machine or any individual source can raise a red alert with two failures in two hours, or five failures and a failure rate of at least 20% in 24 hours. Recent failures, recoveries, missing data or a daily failure rate of at least 5% trigger a warning. HTTP and ingress metrics alone cannot establish a task outcome.
+
+HTTP metrics use the current and previous clock hours. Gateway success counts 2xx replies
 to inference POSTs divided by eligible inference requests. Other POSTs (including probes)
 and client 4xx except 408 and 429 are reported separately. GET and management traffic are
 ignored. A fast 503 is a heuristic for cooldown. Overload and rate limits count upstream
@@ -312,7 +316,7 @@ Enable `upstream` per client machine. Every three minutes the sampler uses Pytho
 that machine to count T3 Code v2 final runs, Codex responses and retry warnings, Claude Code
 and Gemini CLI records, Hermes finish reasons, and OpenCode outcomes over 24 hourly buckets.
 T3 proxy profiles (IDs containing proxy or pi-t3chat) are kept separate from other T3 profiles.
-Cancelled and interrupted runs are excluded. The status of a run cannot identify every
+Known T3 sessions are excluded from standalone CLI tasks. Standalone clients use terminal events, Hermes uses model-backed cron results and final interactive replies, and OpenCode groups responses by parent message. Tool calls, cancellations and interruptions are excluded. Events with no terminal outcome remain diagnostic only. The status of a run cannot identify every
 underlying HTTP request. Summing layers would double-count work. Only source names, time
 buckets and counts leave the machine. Without Python 3 only source presence is checked.
 
