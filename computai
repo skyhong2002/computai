@@ -3011,72 +3011,18 @@ def service_list(spec):
     return out
 
 
-# The management API keys counters by the actual credential. Join on the engine only.
-# Only an exclusive route can be attributed to a single alias. Never print API responses.
+# The engine timer is the only queue consumer. SSH only needs the numeric rollup.
 ALIAS_REMOTE = r"""
-import json,os,pathlib,sys,time,urllib.request
-
-def collect(get, alias):
-    routes = get("openai-compatibility")["openai-compatibility"]
-    route, = [p for p in routes if not p.get("disabled") and
-              any(m.get("alias") == alias for m in p.get("models", []))]
-    model, = route["models"]
-    key, = route["api-key-entries"]
-    if not key["api-key"] or key.get("disabled"):
-        raise ValueError()
-    identity = route["base-url"] + "|" + key["api-key"]
-    before = int(time.time()) // 600
-    usage = get("api-key-usage")[route["name"].lower()][identity]
-    rows = usage["recent_requests"]
-    if len(rows) != 20 or before != int(time.time()) // 600:
-        raise ValueError()
-    return [before * 600, [[row["success"], row["failed"]] for row in rows]]
-
-def main():
-    path = pathlib.Path.home()/".config/ai-gateway/management.key"
-    if path.stat().st_mode & 0o077:
-        return
-    token = path.read_text().strip()
-    class LocalOnly(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args):
-            return None
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly())
-    def get(endpoint):
-        req = urllib.request.Request("http://127.0.0.1:8337/v0/management/" + endpoint,
-                                     headers={"Authorization": "Bearer " + token})
-        with opener.open(req, timeout=3) as response:
-            return json.load(response)
-    stamp, rows = collect(get, sys.argv[1])
-    if all(type(n) is int and 0 <= n < 2**53 for row in rows for n in row):
-        print(json.dumps([stamp, rows]))
-    if sys.argv[1] == "sky-fast":
-        import re
-        data = json.loads((path.parent/"sky-fast-usage.json").read_text())
-        out = {k: data[k] for k in ("since", "gap", "updated")}
-        days = {day: {k: row[k] for k in ("input", "cached", "output", "metered")}
-                for day, row in data["days"].items() if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day)}
-        if all(type(n) is int for row in [out] + list(days.values()) for n in row.values()):
-            print("@@alias_meter")
-            print(json.dumps(dict(out, days=days)))
-
-if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        pass
+import json,pathlib,re
+data = json.loads((pathlib.Path.home()/".config/ai-gateway/sky-fast-usage.json").read_text())
+out = {k: data[k] for k in ("since", "gap", "updated", "sampled", "reset")}
+days = {day: {k: row[k] for k in ("input", "cached", "output", "metered")}
+        for day, row in data["days"].items() if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day)}
+calls = {k: v for k, v in data["calls"].items() if re.fullmatch("[0-9]{1,12}", k)}
+if (all(type(n) is int for row in [out] + list(days.values()) for n in row.values())
+        and all(isinstance(v,list) and len(v)==2 and all(type(n) is int for n in v) for v in calls.values())):
+    print(json.dumps(dict(out, days=days, calls=calls)))
 """
-
-
-def parse_alias(raw):
-    try:
-        stamp, rows = json.loads(raw)
-        if (type(stamp) is int and stamp % 600 == 0 and isinstance(rows, list) and len(rows) == 20
-                and all(isinstance(pair, list) and len(pair) == 2 and
-                        all(type(n) is int and 0 <= n < 2**53 for n in pair) for pair in rows)):
-            return stamp, rows
-    except (ValueError, TypeError):
-        pass
-    return None
 
 
 _METER_FIELDS = ("input", "cached", "output", "metered")
@@ -3086,7 +3032,7 @@ def parse_meter(raw):
     """Only calendar dates and nonnegative counters may cross into the ledger."""
     try:
         d = json.loads(raw)
-        clean = {k: d[k] for k in ("since", "gap", "updated")}
+        clean = {k: d[k] for k in ("since", "gap", "updated", "sampled", "reset")}
         if not all(type(v) is int and 0 <= v < 2**40 for v in clean.values()):
             return None
         days = {}
@@ -3098,7 +3044,15 @@ def parse_meter(raw):
             if values["cached"] > values["input"]:
                 return None
             days[label] = {k: values[k] for k in _METER_FIELDS}
-        return dict(clean, days=days)
+        calls = d["calls"]
+        if not isinstance(calls, dict) or len(calls) > 145:
+            return None
+        for stamp, pair in calls.items():
+            if not (re.fullmatch("[0-9]{1,12}", stamp) and int(stamp) % 600 == 0 and
+                    isinstance(pair, list) and len(pair) == 2 and
+                    all(type(n) is int and 0 <= n < 2**53 for n in pair)):
+                return None
+        return dict(clean, days=days, calls=calls)
     except (ValueError, KeyError, AttributeError, TypeError):
         return None
 
@@ -3134,57 +3088,36 @@ def meter_report(meters, t, ok, prices):
     return result
 
 
-def alias_cache(db, machine, alias):
-    key = "gateway_alias:" + machine + ":" + alias
-    row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-    return key, json.loads(row[0]) if row else {}
-
-
-def record_alias(db, machine, alias, sample, ts, meter=None):
-    key, old = alias_cache(db, machine, alias)
-    stamp, rows = sample
-    if not 0 <= ts - stamp < 660 or ts < old.get("ts", 0):
-        return
-    # Buckets overlap on every poll. Preserve prior observations if an engine restarts.
-    history = {k: v for k, v in old.get("history", {}).items() if int(k) >= ts - 90000}
-    reset = old.get("reset", 0)
-    for i, pair in enumerate(rows):
-        bucket = str(stamp - (19 - i) * 600)
-        previous = history.get(bucket, [0, 0])
-        if any(a > b for a, b in zip(previous, pair)):
-            reset = max(reset, int(bucket))
-        history[bucket] = [max(a, b) for a, b in zip(previous, pair)]
+def record_alias(db, machine, meter):
+    # The timer already merged overlapping 10-minute buckets, so replace each snapshot.
     db.execute("INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)",
-               (key, json.dumps({"history": history, "ts": ts, "reset": reset,
-                                 "meter": meter or old.get("meter")})))
+               ("sky_fast_meter:" + machine, json.dumps(meter)))
 
 
 def alias_report(db, ms, t):
     start = local_ts(*time.localtime(t)[:3])
-    report = {}
+    fast = dict(ok=0, failed=0, partial=False, engines=0, fresh=0)
     meters = []
     for m in ms:
-        alias = m.get("gateway_alias")
-        if not alias or not m.get("gateway_log"):
+        if m.get("gateway_alias") != "sky-fast" or not m.get("gateway_log"):
             continue
-        _, data = alias_cache(db, m["name"], alias)
-        ts = data.get("ts", 0)
-        history = data.get("history", {})
-        buckets = [history.get(str(b)) for b in range(start, ts + 1, 600)]
-        stale = ts < start or t - ts > 300
-        entry = report.setdefault(alias, dict(ok=0, failed=0, partial=False, engines=0, fresh=0))
-        entry["engines"] += 1
-        entry["fresh"] += int(not stale)
+        row = db.execute("SELECT value FROM meta WHERE key=?", ("sky_fast_meter:" + m["name"],)).fetchone()
+        data = json.loads(row[0]) if row else {}
+        meters.append(data)
+        ts = data.get("sampled", 0)
+        history = data.get("calls", {})
+        buckets = [history.get(str(b)) for b in range(start, min(ts, t) + 1, 600)]
+        stale = ts < start or not -60 <= t - ts <= 300
+        fast["engines"] += 1
+        fast["fresh"] += int(not stale)
         if stale or None in buckets or data.get("reset", 0) >= start:
-            entry["partial"] = True
-        entry["ok"] += sum(pair[0] for pair in buckets if pair)
-        entry["failed"] += sum(pair[1] for pair in buckets if pair)
-        if alias == "sky-fast":
-            meters.append(data.get("meter"))
-    if meters:
-        fast = report["sky-fast"]
-        fast["meter"] = meter_report(meters, t, fast["ok"], load_prices())
-    return report
+            fast["partial"] = True
+        fast["ok"] += sum(pair[0] for pair in buckets if pair)
+        fast["failed"] += sum(pair[1] for pair in buckets if pair)
+    if not meters:
+        return {}
+    fast["meter"] = meter_report(meters, t, fast["ok"], load_prices())
+    return {"sky-fast": fast}
 
 
 def remote_script(services, gateway=None):
@@ -3208,9 +3141,8 @@ def remote_script(services, gateway=None):
                       "get http://127.0.0.1:%d/v1/models | head -c 20000" % port, "echo"]
     if gateway and gateway.get("path"):
         lines.append(gateway_script(gateway["path"], gateway.get("ino"), gateway.get("offset"), mark=gateway.get("mark")))
-        alias = gateway.get("alias")
-        if alias and _GW_NAME.fullmatch(alias):
-            lines += ["echo '@@alias'", "python3 - '%s' 2>/dev/null <<'ALIAS_END'" % alias,
+        if gateway.get("alias") == "sky-fast":
+            lines += ["echo '@@alias_meter'", "python3 - 2>/dev/null <<'ALIAS_END' || true",
                       ALIAS_REMOTE, "ALIAS_END"]
     return REMOTE.replace("@GPU_Q@", GPU_Q).replace("@SERVICES@", "\n".join(lines))
 
@@ -3671,8 +3603,7 @@ def snapshot(host, services, gateway=None):
                 d["services"].append(svc)
     if gateway and gateway.get("path"):
         d["gateway"] = parse_gateway(secs.get("gateway"))
-        if gateway.get("alias"):
-            d["alias"] = parse_alias(secs.get("alias"))
+        if gateway.get("alias") == "sky-fast":
             d["alias_meter"] = parse_meter(secs.get("alias_meter"))
     return d
 
@@ -4581,8 +4512,8 @@ def sample_machines(db, only=None, timeout=25):
             machine_errors.pop(m["name"], None)
             if d.get("gateway"):
                 record_gateway(db, m["name"], d["gateway"], ts)
-            if d.get("alias") and m.get("gateway_alias"):
-                record_alias(db, m["name"], m["gateway_alias"], d["alias"], ts, d.get("alias_meter"))
+            if d.get("alias_meter"):
+                record_alias(db, m["name"], d["alias_meter"])
         else:
             why = ssh_errors.get(m["host"]) or "no data"
             hint = ssh_hint(why)

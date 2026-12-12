@@ -296,13 +296,12 @@ File readers resume by offset and skip retained lines on truncation. The initial
 is limited to 64 MiB. Journal readers start 25 hours back and resume by cursor. The engine
 reports hourly counts for 30 days. Raw log lines stay on the source machine.
 
-For an exclusive CLIProxyAPI v8 route, set `gateway_alias = sky-fast` on each engine with a gateway log.
-The engine needs Python 3, a loopback management endpoint on port 8337 and a private
-`~/.config/ai-gateway/management.key` (0600). Only numeric buckets leave the engine.
-The `gateway.aliases` API groups attempts since local midnight, including retries.
+Set `gateway_alias = sky-fast` on each engine with a gateway log and enable the ai-gateway sky-fast timer.
+The timer collects numeric totals every 20 seconds. ComputAI reads only the aggregates from
+`~/.config/ai-gateway/sky-fast-usage.json` via SSH and needs no management credential.
+The `gateway.aliases` API groups attempts since midnight, including retries.
 It marks missing buckets, observed counter resets and samples over five minutes old as partial.
-A dedicated sky-fast collector can also supply `~/.config/ai-gateway/sky-fast-usage.json`
-with Taipei daily totals. Use Taipei time on the dashboard host. The gpt-6-luna estimate
+Use Taipei time on the dashboard host. The gpt-6-luna estimate
 uses prices.ini and counts cached input once. It stays separate from subscription equivalents.
 The meter cannot backfill expired queue records or account for direct OpenAI traffic.
 

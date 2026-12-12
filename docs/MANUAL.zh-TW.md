@@ -268,10 +268,10 @@ Linux 若由 systemd 使用者服務執行，可設 `gateway_log = journal:clipr
 檔案首次最多讀取最後 64 MiB，後續接著上次的位置讀取，裁切後跳過已計入的保留段。
 journal 第一次回讀 25 小時，後續依游標繼續。引擎每小時的計數保留 30 天，原始紀錄留在來源機器。
 
-專用的 CLIProxyAPI v8 路由可在每台有設定 gateway log 的引擎加上 `gateway_alias = sky-fast`。
-引擎需有 Python 3、本機 8337 埠的管理介面，以及權限 600 的 `~/.config/ai-gateway/management.key`。
-只有彙總數字會傳回。API 的 `gateway.aliases` 從本機午夜累計呼叫次數，包含重試。缺少時段、偵測到計數器重設或超過 5 分鐘沒更新，會標示資料不完整。
-另可搭配 sky-fast 收集程式的 `~/.config/ai-gateway/sky-fast-usage.json`，依台灣時間分日，儀表板主機請使用台灣時區。
+在每台有設定 gateway log 的引擎加上 `gateway_alias = sky-fast`，並啟用 ai-gateway 的 sky-fast 定時收集程式。
+引擎每 20 秒就地彙總，ComputAI 透過 SSH 讀取 `~/.config/ai-gateway/sky-fast-usage.json` 的數字，不需要管理金鑰。
+API 的 `gateway.aliases` 從午夜累計呼叫次數，包含重試。缺少時段、偵測到計數器重設或超過 5 分鐘沒更新，會標示資料不完整。
+用量依台灣時間分日，儀表板主機請使用台灣時區。
 費用依 prices.ini 的 gpt-6-luna 單價估算，快取輸入只算一次，與訂閱等值花費分開。已過期的用量紀錄無法回補，直接呼叫 OpenAI 的流量也不在內。
 
 啟用 `upstream = yes` 後，主數字為最近 24 小時的任務完成率，按分鐘分組。分母是一次成功、重試成功與最終失敗的總和，前兩項為分子。另列最近 2 小時及各來源的結果。
