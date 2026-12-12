@@ -1,1 +1,1 @@
-{"sampled":1797092400,"reset":0,"calls":{"1797092400":[1,2]},"days":{"2026-12-12":{"input":50,"output":40,"cached":20,"metered":1},"2026-12-13":{"input":120,"output":50,"cached":30,"metered":1,"drop":"private"}},"updated":1797092400,"since":1797091200,"gap":0}
+{"sampled":1797092400,"reset":0,"calls":{"1797006000":[1,0],"1797092400":[1,2]},"updated":1797092400,"since":1797006000,"gap":0,"calls_since":1797006000,"usage":{"1797006000":{"input":50,"output":40,"cached":20,"metered":1},"1797092400":{"input":120,"output":50,"cached":30,"metered":1,"drop":"private"}}}
