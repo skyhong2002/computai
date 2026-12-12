@@ -271,7 +271,15 @@ journal 第一次回讀 25 小時，後續依游標繼續。引擎每小時的�
 在每台有設定 gateway log 的引擎加上 `gateway_alias = sky-fast`，並啟用 ai-gateway 的 sky-fast 定時收集程式。
 引擎每 20 秒就地彙總，ComputAI 透過 SSH 讀取 `~/.config/ai-gateway/sky-fast-usage.json` 的數字，不需要管理金鑰。
 API 的 `gateway.aliases` 統計近 30 天的呼叫次數（含重試）、token 和預估費用。每 10 分鐘一格，含目前這格及前 4,319 格，跨月持續累計。呼叫和 token 的起算時間可能不同。缺少時段、偵測到計數器重設或超過 5 分鐘沒更新，會標示資料不完整。
-費用依 prices.ini 的 gpt-6-luna 單價估算，快取輸入只算一次，與訂閱等值花費分開。已過期的用量紀錄無法回補，直接呼叫 OpenAI 的流量也不在內。
+同一個定時程式也會依請求指定的別名，合計 sky-quality 和 sky-quality-fallback。
+prices.ini 的 `[gpt-6-luna]` 設定 API 單價，`[sky-quality]` 設定訂閱用量想換算的模型單價。
+短期、長期快取寫入分別使用 cache_write_5m 和 cache_write_1h。快取讀寫都包含在輸入，只計價一次。
+兩個金額都不會加入訂閱帳本。繞過 Gateway 的請求無法即時觀測。
+
+如需回補，在帳本目錄放入僅自己可讀的 `gateway-history.json`，依別名、每十分鐘的 Unix 時間戳分層，
+每格格式為 `{"input":100,"cached":20,"output":40,"metered":1}`，另可加 write 和 write_long 表示快取寫入。
+只納入兩台引擎開始收集 token 前的完整時段，跨機只算一次。回補筆數另列於 history_metered，不會增加成功或失敗次數。
+檔案僅存彙總，不放金鑰、原始匯出檔或對話。
 
 啟用 `upstream = yes` 後，主數字為最近 24 小時的任務完成率，按分鐘分組。分母是一次成功、重試成功與最終失敗的總和，前兩項為分子。另列最近 2 小時及各來源的結果。
 一次成功指沒有觀察到重試。已完成的 T3 任務若曾有錯誤事件、第二次執行或對應的 Codex 重試，就列入重試成功。

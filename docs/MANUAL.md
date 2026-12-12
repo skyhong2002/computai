@@ -301,9 +301,17 @@ The timer collects numeric totals every 20 seconds. ComputAI reads only the aggr
 `~/.config/ai-gateway/sky-fast-usage.json` via SSH and needs no management credential.
 The `gateway.aliases` API totals attempts (including retries), tokens and estimated cost over the last 30 days. It includes the current ten-minute interval and 4,319 prior intervals across calendar months. Call and token coverage can start at different times.
 It marks missing buckets, observed counter resets and samples over five minutes old as partial.
-The gpt-6-luna estimate
-uses prices.ini and counts cached input once. It stays separate from subscription equivalents.
-The meter cannot backfill expired queue records or account for direct OpenAI traffic.
+The existing timer also reports sky-quality and sky-quality-fallback together, using the requested alias.
+The gpt-6-luna API estimate and the sky-quality subscription equivalent use separate prices.ini sections
+(`[gpt-6-luna]` and `[sky-quality]`). Configure the latter with the model to simulate. Use cache_write_5m
+and cache_write_1h for short and long cache writes. Input includes cache reads and writes, each priced once.
+Neither figure changes the subscription ledger. A gateway cannot observe direct provider requests.
+
+An optional private `gateway-history.json` in the ledger directory maps each alias to ten-minute epoch keys
+and numeric rows like `{"input":100,"cached":20,"output":40,"metered":1}`. The optional write and write_long
+fields count cache writes. Only buckets older than both engines' token collection are included once.
+The meter reports history_metered separately. Imported usage does not change successful or failed attempts.
+Do not store credentials, raw provider exports or message contents in this file.
 
 With client monitoring enabled the headline uses the last 24 hours of task outcomes, grouped by minute. Completed tasks include first-try and recovered tasks. The denominator also includes final failures. The card shows a separate rolling two-hour summary. First try means no retry was observed. A successful T3 run with an error event, another attempt or a matching Codex retry counts as recovered. The native thread and run time range are matched on the source machine. Overload, rate limits and transport errors can overlap.
 
