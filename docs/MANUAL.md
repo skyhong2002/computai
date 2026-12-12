@@ -296,6 +296,16 @@ File readers resume by offset and skip retained lines on truncation. The initial
 is limited to 64 MiB. Journal readers start 25 hours back and resume by cursor. The engine
 reports hourly counts for 30 days. Raw log lines stay on the source machine.
 
+For an exclusive CLIProxyAPI v8 route, set `gateway_alias = sky-fast` on each engine with a gateway log.
+The engine needs Python 3, a loopback management endpoint on port 8337 and a private
+`~/.config/ai-gateway/management.key` (0600). Only numeric buckets leave the engine.
+The `gateway.aliases` API groups attempts since local midnight, including retries.
+It marks missing buckets, observed counter resets and samples over five minutes old as partial.
+A dedicated sky-fast collector can also supply `~/.config/ai-gateway/sky-fast-usage.json`
+with Taipei daily totals. Use Taipei time on the dashboard host. The gpt-6-luna estimate
+uses prices.ini and counts cached input once. It stays separate from subscription equivalents.
+The meter cannot backfill expired queue records or account for direct OpenAI traffic.
+
 With client monitoring enabled the headline uses the last 24 hours of task outcomes, grouped by minute. Completed tasks include first-try and recovered tasks. The denominator also includes final failures. The card shows a separate rolling two-hour summary. First try means no retry was observed. A successful T3 run with an error event, another attempt or a matching Codex retry counts as recovered. The native thread and run time range are matched on the source machine. Overload, rate limits and transport errors can overlap.
 
 Each failure has one cause. Capacity means the terminal error reports overload. A T3 cutoff is inferred from a matching retry, an interrupt within three seconds of termination and a ten-minute deadline within two seconds of termination. That deadline runs from the start of the retry episode or a subsequent capacity attempt on the same native thread. Exhaustion requires an explicit terminal error. A 5/5 notice can still be pending. Other or unknown includes insufficient evidence. The separate overload count includes recovered tasks.

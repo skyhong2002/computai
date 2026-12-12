@@ -52,3 +52,22 @@ class Alias(unittest.TestCase):
         row = self.m.alias_report(self.db, self.ms, t)["bulk"]
         self.assertTrue(row["partial"])
         self.assertEqual((row["fresh"], row["ok"]), (1, 20))
+
+    def test_token_cost_and_coverage(self):
+        with open(helpers.fixture("gateway", "meter.json")) as f:
+            raw = f.read()
+        meter = self.m.parse_meter(raw)
+        self.assertNotIn("private", json.dumps(meter))
+        self.assertIsNone(self.m.parse_meter(raw.replace('"cached":30', '"cached":300')))
+        t = self.start + 1200
+        meter.update(updated=t, since=self.start+10)
+        prices = {"gpt-6-luna": dict(input=1, cache_read=0.1, output=5, cache_write_5m=0, cache_write_1h=0)}
+        result = self.m.meter_report([meter, meter], t, 2, prices)
+        self.assertEqual(result["today"]["input"], 240)
+        self.assertEqual(result["month"]["input"], 340)
+        self.assertAlmostEqual(result["today"]["usd"], 2*(90+3+250)/1e6)
+        self.assertTrue(result["month_partial"])
+        self.assertFalse(result["gap"])
+        self.assertTrue(self.m.meter_report([meter, None], t, 1, prices)["gap"])
+        self.assertTrue(self.m.meter_report([meter], t, 2, prices)["gap"])
+        self.assertIsNone(self.m.meter_report([meter], t, 1, {})["today"]["usd"])
