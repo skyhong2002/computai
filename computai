@@ -4394,6 +4394,89 @@ def record_gateway(db, machine, g, ts):
 GATEWAY_BUSY = 5   # 最近兩小時上游過載幾次以上算「滿載中」
 
 
+def task_group(label):
+    name = label.rsplit("/", 1)[-1].lower()
+    if "Hermes/" in label: return "Hermes"
+    if "OpenCode" in label: return "OpenCode"
+    family = next((b for a,b in (("antigravity","Antigravity"),("codex","Codex"),("claude","Claude"),
+                                 ("gemini","Gemini"),("pi-t3chat","Pi T3Chat")) if a in name), "Other")
+    if "CLI/" in label: return family + (" CLI proxy" if "proxy" in name else " CLI")
+    if family in ("Codex","Claude","Gemini"):
+        return family + (" Proxy" if "/proxy/" in label else " Direct")
+    return family
+
+
+def task_report(db, fleet, t, gateway, partial):
+    """One observed terminal outcome per task, grouped independently of HTTP traffic."""
+    def blank():
+        return dict.fromkeys(_TASK_KEYS, 0)
+
+    def finish(row):
+        ok = row["first"] + row["recovered"]
+        total = ok + row["failed"]
+        return dict(row, ok=ok, total=total, pct=round(100*ok/total, 1) if total else None)
+
+    def pair():
+        return {"day": blank(), "recent": blank()}
+
+    def critical(p):
+        d = p["day"]
+        return (p["recent"]["failed"] >= 2 or
+                (d["failed"] >= 5 and 4*d["failed"] >= d["first"]+d["recovered"]))
+
+    def increment(row, values):
+        for k, v in values.items():
+            if k in _TASK_KEYS: row[k] += v
+
+    overall, groups, machines, sources = pair(), {}, {}, {}
+    end = t//60*60 + 60
+    begin = end - 86400
+    hours = [dict(blank(), start=begin+i*3600) for i in range(24)]
+    signal = False
+    for item in fleet:
+        machine = item["machine"].split("/")[0]
+        cache = cached_health(db, item["machine"])
+        local = {}
+        if not cache.get("inventory_only") and "tasks" not in cache:
+            partial = True
+        for label, minute, values in cache.get("tasks", []):
+            if not begin <= minute < end: continue
+            increment(hours[(minute-begin)//3600], values)
+            for target in (overall, groups.setdefault(task_group(label),pair()), machines.setdefault(machine,pair()),
+                           sources.setdefault(label,pair()), local.setdefault(label,pair())):
+                increment(target["day"], values)
+                if minute >= end - 7200: increment(target["recent"], values)
+        item["tasks"] = {label:dict(finish(p["day"]), critical=critical(p)) for label,p in local.items()}
+        if any(critical(p) for p in local.values()): item["critical"] = True
+        # HTTP failures, response-only sources and retries still affect the warning even
+        # when there is no task ID. They are never extra task completions or failures.
+        for label, hour, counts in cache.get("rows", []):
+            if hour >= t//3600*3600-3600 and any(v for k,v in counts.items() if k!="ok"):
+                signal = True
+        if any(row[3] for hour,row in cache.get("history",{}).items() if int(hour)>=t//3600*3600-3600):
+            signal = True
+
+    ranked = [dict(name=name, **finish(p["day"]), critical=critical(p)) for name,p in groups.items()]
+    ranked.sort(key=lambda x: (not x["critical"],-x["failed"],-x["recovered"],-x["total"],x["name"]))
+    day, recent = finish(overall["day"]), finish(overall["recent"])
+    severe = any(critical(p) for p in [overall]+list(groups.values())+list(machines.values())+list(sources.values()))
+    if severe or any(x.get("critical") for x in fleet):
+        state,level = "task_fail","fail"
+    elif recent["failed"] or (day["total"] and day["failed"]*20>=day["total"]):
+        state,level = "task_warn","warn"
+    elif partial:
+        state,level = "partial","warn"
+    elif gateway in ("limited","overloaded","refused","failed"):
+        state,level = gateway, "fail" if gateway=="limited" else "warn"
+    elif recent["recovered"] or signal:
+        state,level = "retry" if recent["recovered"] else "signal","warn"
+    elif day["total"]:
+        state,level = "task_ok","ok"
+    else:
+        state,level = "no_tasks",""
+    return dict(day=day, recent=recent, hours=hours, groups=ranked, state=state, level=level, partial=partial)
+
+
 def gateway_report(db, t=None, hours=24):
     """儀表板的上游狀態：最近 hours 小時每小時的計數、最近兩小時的判斷、受影響最多的模型。
     沒有設定 gateway_log 的機器就回傳 None。"""
@@ -4447,7 +4530,8 @@ def gateway_report(db, t=None, hours=24):
                  key=lambda x: (-(x["overloaded"] + x["limited"]), -x["errors"], x["model"]))
     fleet, native = client_report(db, ms, t, start, cur)
     partial = any(x["stale"] or x["missing"] for x in fleet) or any(x["age"] is None or x["age"] > 600 for x in sources)
-    return {"state": state, "level": level, "recent": recent, "day": day, "hours": series,
+    tasks = task_report(db, fleet, t, state, partial) if fleet else None
+    return {"state": state, "level": level, "recent": recent, "day": day, "hours": series, "tasks": tasks,
             "fleet": fleet, "native": native, "partial": partial,
             "models": top[:6], "sources": sources, "engines": engines, "busy": GATEWAY_BUSY}
 
@@ -7543,6 +7627,9 @@ UI = {
         "q_seen": "seen %s ago", "q_credits": "%d early reset(s) available in the Codex app", "v_used_up_nr": "%s %s is used up",
         "v_high": "%s %s is %d%% used", "v_high_r": "%s %s is %d%% used - resets in %s",
         "v_budget": "this month is heading for %s, over the %s budget",
+        "v_tasks": "%d of %d tasks failed in 24 h, %d completed after retries",
+        "v_tasks_partial": "Some task sources are stale or unavailable",
+        "v_tasks_signal": "Recent request errors or retries detected",
         "v_gw_limited": "your AI gateway accounts got %d rate-limit (429) replies in the last 2 h",
         "v_down": "%s cannot be reached", "v_idle": "%s: a model is holding memory but not being used",
         "v_cloud_idle": "%s is idle but still billing %s/h",
@@ -7814,6 +7901,9 @@ UI = {
         "q_seen": "%s 前看到的", "q_credits": "Codex app 裡還有 %d 次提早重置可用", "v_used_up_nr": "%s %s用完了",
         "v_high": "%s %s已用 %d%%", "v_high_r": "%s %s已用 %d%%，%s 後重置",
         "v_budget": "這個月預估 %s，超過 %s 的預算",
+        "v_tasks": "過去 24 小時有 %d 筆失敗，共 %d 筆任務，另有 %d 筆重試後完成",
+        "v_tasks_partial": "部分任務來源尚未更新或無法讀取",
+        "v_tasks_signal": "近期有請求錯誤或重試",
         "v_gw_limited": "AI gateway 的帳號過去 2 小時被限速 %d 次（429）",
         "v_down": "%s 連不上", "v_idle": "%s：有模型佔著記憶體卻沒在用",
         "v_cloud_idle": "%s 閒著還在計費（每小時 %s）",
@@ -8417,7 +8507,15 @@ def verdict(st):
     if f.get("over_budget"):
         items.append(("fail", T("v_budget") % (fmt_usd(f["projected_usd"]), fmt_usd(f["budget_usd"]))))
     g = st.get("gateway") or {}
-    if g.get("state") == "limited":   # 只有自己的帳號收到 429 才上頂端；上游過載大家都有，留在上游卡片
+    tasks = g.get("tasks") or {}
+    if tasks.get("state") in ("task_fail", "task_warn", "retry"):
+        day = tasks["day"]
+        items.append((tasks["level"], T("v_tasks") % (day["failed"],day["total"],day["recovered"])))
+    if tasks.get("partial"):
+        items.append(("warn", T("v_tasks_partial")))
+    if tasks.get("state") in ("signal","overloaded","refused","failed"):
+        items.append(("warn", T("v_tasks_signal")))
+    if g.get("state") == "limited":
         items.append(("fail", T("v_gw_limited") % g["recent"]["limited"]))
     items.sort(key=lambda x: x[0] != "fail")  # 穩定排序：fail 在前，同等級保持原順序
     level = items[0][0] if items else "ok"

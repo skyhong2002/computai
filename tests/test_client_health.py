@@ -80,3 +80,30 @@ class Health(unittest.TestCase):
             second = read(ino=first["ino"],offset=first["size"],mark=first["mark"])
             self.assertEqual(sum(r.get("requests",0) for r in second["hours"].values()),1)
             self.assertEqual(len(second["hours"]),1)
+
+    def test_failures_are_not_diluted_by_a_healthy_gateway_or_other_sources(self):
+        t = 1800000000
+        data = {"tasks":[["T3/native/codex", t-21600, {"first":1,"recovered":3,"failed":20,"overloaded":18}],
+                         ["T3/proxy/claude-proxy", t, {"first":1000}],
+                         ["Hermes/bamboo", t-120, {"first":4,"failed":1}],
+                         ["OpenCode", t-86400, {"failed":10}]]}
+        self.m.record_health(self.db,"box",data,t)
+        fleet = [{"machine":"box"}]
+        report = self.m.task_report(self.db, fleet, t, "ok", False)
+        self.assertEqual(report["state"],"task_fail")
+        self.assertEqual(report["groups"][0]["name"],"Codex Direct")
+        self.assertEqual(report["groups"][0]["total"],24)
+        self.assertEqual(report["day"]["total"],1029)
+        self.assertEqual(report["day"]["ok"],1008)
+        self.assertEqual(report["recent"]["failed"],1)
+        self.assertEqual(sum(h["failed"] for h in report["hours"]),21)
+        self.assertEqual(self.m.verdict({"gateway":{"tasks":report, "state":"ok"}})["level"],"fail")
+
+    def test_stale_empty_retry_and_recent_failure(self):
+        t = 1800000000
+        for counts,partial,state in [({},False,"no_tasks"),({"first":2},True,"partial"),
+                                     ({"first":2},False,"task_ok"),({"recovered":1},False,"retry"),
+                                     ({"failed":1},False,"task_warn"),({"failed":2},True,"task_fail")]:
+            self.m.record_health(self.db,"box",{"tasks":[["CLI/codex",t,counts]]},t)
+            r = self.m.task_report(self.db,[{"machine":"box"}],t,"ok",partial)
+            self.assertEqual(r["state"],state)
