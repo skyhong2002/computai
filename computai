@@ -797,6 +797,7 @@ def open_ledger(path=None, shared=False):
     add_columns(db, "files", {"offset": "INTEGER NOT NULL DEFAULT 0", "state": "TEXT"})
     add_columns(db, "samples", {"detail": "TEXT"})
     add_columns(db, "usage", {"device": "TEXT NOT NULL DEFAULT ''"})
+    add_columns(db, "gateway_hours", {k: "INTEGER NOT NULL DEFAULT 0" for k in ("client", "probes", "failed")})
     migrate_limits_account(db)
     return db
 
@@ -3056,9 +3057,14 @@ GATEWAY_AWK = r"""
     m = p[4]; sub(/^ +/, "", m)
     if (substr(m, 1, 4) != "POST" || index(m, "/management") > 0) next
     d = p[2]; gsub(/ /, "", d)
+    sub(/^POST +"/, "", m); sub(/[?"].*/, "", m)
+    # Only inference endpoints belong in the availability denominator.
+    if (m !~ /\/(chat\/completions|completions|responses|responses\/compact|messages|embeddings|images\/(generations|edits)|audio\/(speech|transcriptions|translations)|rerank|moderations)\/?$/ && m !~ /:(streamGenerateContent|generateContent|embedContent|batchEmbedContents)$/) { probe[h]++; req[h]+=0; next }
+    if (st ~ /^4/ && st != "429" && st != "408") { client[h]++; req[h]+=0; next }
     req[h]++
     if (st ~ /^2/) ok[h]++
-    else if (st == "503" && d !~ /[0-9]s$/) ref[h]++
+    else if (st == "503" && (d ~ /(ms|µs|us|ns)$/ || d == "0s")) ref[h]++
+    else failed[h]++
     next
   }
   i = index($0, "upstream execution failed: provider=")
@@ -3068,13 +3074,14 @@ GATEWAY_AWK = r"""
   md = ""; j = index(r, " model=")
   if (j > 0) { md = substr(r, j + 7); sub(/ .*/, "", md) }
   key = h " " pv " " md
+  if (st ~ /^4/ && st != "429" && st != "408") next
   if (r ~ /currently overloaded|at capacity|server_is_overloaded/) ovr[key]++
   else if (st == "429") lim[key]++
   else err[key]++
   seen[key] = 1
 }
 END {
-  for (x in req) print "r", x, req[x] + 0, ok[x] + 0, ref[x] + 0
+  for (x in req) print "r", x, req[x] + 0, ok[x] + 0, ref[x] + 0, client[x]+0, probe[x]+0, failed[x]+0
   for (x in seen) print "u", x, ovr[x] + 0, lim[x] + 0, err[x] + 0
 }
 """
@@ -3092,6 +3099,16 @@ def sh_path(path):
 
 def gateway_script(path, ino="", offset=0, first=GATEWAY_FIRST_BYTES):
     """讀 gateway log 新增部分的 sh 段落。換檔（inode 變了）或檔案變短就從結尾往回 first 位元組開始。"""
+    if path.startswith("journal:"):
+        import shlex
+        unit = path[8:]
+        if not re.fullmatch(r"[a-zA-Z0-9@_.-]+", unit):
+            return "echo '@@gateway'"
+        # The cursor and counts come from the same journalctl invocation. No raw entries leave the host.
+        start = "--after-cursor=" + shlex.quote(ino[2:]) if ino and re.fullmatch(r"j:[a-z0-9=;_-]+", ino) else '--since="25 hours ago"'
+        return "\n".join(["echo '@@gateway'", 'echo "journal $(date +%z)"',
+            "journalctl --user --no-pager --show-cursor -o cat -u " + unit + " " + start +
+            " | LC_ALL=C awk '/^-- cursor: / { print \"cursor\", $3; next }\n" + GATEWAY_AWK.strip() + "'"])
     ino = ino if re.match(r"^[0-9]+$", str(ino or "")) else "none"
     return "\n".join([
         "echo '@@gateway'",
@@ -3114,9 +3131,16 @@ _GW_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}$")
 def parse_gateway(text):
     """@@gateway 段落 -> {"ino", "size", "hours": {(小時 epoch, provider, model): 計數}}；讀不到回傳 None。"""
     head, rows = None, {}
+    journal_tz = None
     for ln in (text or "").splitlines():
         f = ln.split()
         if not f:
+            continue
+        if len(f) == 2 and f[0] == "journal" and re.fullmatch(r"[+-]\d{4}", f[1]):
+            journal_tz = f[1]
+            continue
+        if journal_tz and len(f) == 2 and f[0] == "cursor" and re.fullmatch(r"[a-z0-9=;_-]{1,512}", f[1]):
+            head = {"ino": "j:" + f[1], "size": 0, "tz": journal_tz}
             continue
         if f[0] == "file" and len(f) == 5 and f[1].isdigit() and f[2].isdigit() and re.match(r"^[+-]\d{4}$", f[4]):
             head = {"ino": f[1], "size": int(f[2]), "tz": f[4]}
@@ -3125,8 +3149,10 @@ def parse_gateway(text):
             continue
         try:
             hour = int(datetime.datetime.strptime(f[1] + head["tz"], "%Y-%m-%dT%H%z").timestamp())
-            if f[0] == "r" and len(f) == 5:
+            if f[0] == "r" and len(f) in (5, 8):
                 key, vals = (hour, "", ""), {"requests": int(f[2]), "ok": int(f[3]), "refused": int(f[4])}
+                if len(f) == 8:
+                    vals.update(client=int(f[5]), probes=int(f[6]), failed=int(f[7]))
             elif f[0] == "u" and len(f) == 7 and _GW_NAME.match(f[2]) and (not f[3] or _GW_NAME.match(f[3])):
                 key, vals = (hour, f[2], f[3]), {"overloaded": int(f[4]), "limited": int(f[5]), "errors": int(f[6])}
             elif f[0] == "u" and len(f) == 6 and _GW_NAME.match(f[2]):   # 沒有 model= 的行
@@ -3968,14 +3994,14 @@ def sample_machines(db, only=None, timeout=25):
 machine_errors = {}
 
 GATEWAY_KEEP_DAYS = 30
-_GW_COLS = ("requests", "ok", "refused", "overloaded", "limited", "errors")
+_GW_COLS = ("requests", "ok", "refused", "overloaded", "limited", "errors", "client", "probes", "failed")
 
 
 def gateway_state(db, machine):
     """上次讀到 gateway log 的哪裡：{"ino", "offset", "ts"}。"""
     row = db.execute("SELECT value FROM meta WHERE key = ?", ("gateway_offset:" + machine,)).fetchone()
     f = (row[0] if row else "").split()
-    if len(f) == 3 and all(x.isdigit() for x in f):
+    if len(f) == 3 and re.fullmatch(r"(?:[0-9]+|j:[a-z0-9=;_-]{1,512})", f[0]) and all(x.isdigit() for x in f[1:]):
         return {"ino": f[0], "offset": int(f[1]), "ts": int(f[2])}
     return {"ino": "", "offset": 0, "ts": None}
 
@@ -4009,6 +4035,7 @@ def gateway_report(db, t=None, hours=24):
     start = cur - (hours - 1) * 3600
     series = [dict({k: 0 for k in _GW_COLS}, hour=start + i * 3600) for i in range(hours)]
     models = {}
+    engines = {name: {k: 0 for k in _GW_COLS} for name in names}
     q = ",".join("?" * len(names))
     for r in db.execute("SELECT * FROM gateway_hours WHERE machine IN (%s) AND hour > ? AND hour < ?" % q,
                         names + [start - 3600, cur + 3600]):
@@ -4017,6 +4044,7 @@ def gateway_report(db, t=None, hours=24):
             continue
         for k in _GW_COLS:
             series[i][k] += r[k]
+            engines[r["machine"]][k] += r[k]
         if r["provider"]:
             mo = models.setdefault((r["provider"], r["model"]), {"provider": r["provider"], "model": r["model"],
                                                                  "overloaded": 0, "limited": 0, "errors": 0})
@@ -4034,6 +4062,8 @@ def gateway_report(db, t=None, hours=24):
         state, level = "overloaded", "warn"   # 上游滿載，大家都會遇到
     elif recent["refused"]:
         state, level = "refused", "warn"      # gateway 自己在冷卻
+    elif recent["failed"]:
+        state, level = "failed", "warn"
     elif recent["requests"] or recent["overloaded"]:
         state, level = "ok", "ok"
     else:
@@ -4045,7 +4075,7 @@ def gateway_report(db, t=None, hours=24):
     top = sorted((x for x in models.values() if x["overloaded"] or x["limited"] or x["errors"]),
                  key=lambda x: (-(x["overloaded"] + x["limited"]), -x["errors"], x["model"]))
     return {"state": state, "level": level, "recent": recent, "day": day, "hours": series,
-            "models": top[:6], "sources": sources, "busy": GATEWAY_BUSY}
+            "models": top[:6], "sources": sources, "engines": engines, "busy": GATEWAY_BUSY}
 
 
 def machine_alerts():

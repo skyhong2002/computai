@@ -29,10 +29,10 @@ class Script(unittest.TestCase):
         hour = lambda h: self.m.parse_gateway("file 1 1 0 %s\nr 2026-12-10T%s 0 0 0" % (g["tz"], h))["hours"].popitem()[0][0]
         h20, h21, h22 = hour("20"), hour("21"), hour("22")
         rows = g["hours"]
-        # 21 點：5 個 POST（管理 API 和 GET 不算），成功 1，不到一秒就回 503 的 2 個是 gateway 冷卻擋下
-        self.assertEqual(rows[(h21, "", "")], {"requests": 5, "ok": 1, "refused": 2})
-        self.assertEqual(rows[(h20, "", "")], {"requests": 1, "ok": 1, "refused": 0})   # 被切斷的第一行略過
-        self.assertEqual(rows[(h22, "", "")], {"requests": 1, "ok": 1, "refused": 0})   # 2xx 都算成功
+        # 21 點：5 個 POST（400 另計）（管理 API 和 GET 不算），成功 1，不到一秒就回 503 的 2 個是 gateway 冷卻擋下
+        self.assertEqual(rows[(h21, "", "")], {"requests": 4, "ok": 1, "refused": 2, "client": 1, "probes": 1, "failed": 1})
+        self.assertEqual(rows[(h20, "", "")], {"requests": 1, "ok": 1, "refused": 0, "client": 0, "probes": 0, "failed": 0})   # 被切斷的第一行略過
+        self.assertEqual(rows[(h22, "", "")], {"requests": 1, "ok": 1, "refused": 0, "client": 0, "probes": 0, "failed": 0})   # 2xx 都算成功
         # 過載不管狀態碼都算過載（429 的 at capacity 也是）；其他 429 是帳號被限速
         self.assertEqual(rows[(h21, "codex", "gpt-test-sol")], {"overloaded": 2, "limited": 0, "errors": 0})
         self.assertEqual(rows[(h21, "codex", "gpt-test-luna")], {"overloaded": 0, "limited": 1, "errors": 0})
@@ -53,6 +53,13 @@ class Script(unittest.TestCase):
     @unittest.skipUnless(HAVE_SH, "needs sh and awk")
     def test_missing_log(self):
         self.assertIsNone(self.m.parse_gateway(run_sh(self.m.gateway_script("~/no/such/gateway.log"))))
+
+    def test_journal_cursor(self):
+        g = self.m.parse_gateway("journal +0000\ncursor s=abcd;i=3\nr 2026-12-10T21 4 3 0 2 1 1")
+        self.assertIn("--after-cursor='s=abcd;i=3'", self.m.gateway_script("journal:example.service", g["ino"]))
+        self.assertEqual(next(iter(g["hours"].values()))["client"], 2)
+        self.assertIsNone(self.m.parse_gateway("journal +0000\nr 2026-12-10T21 1 1 0"))
+        self.assertNotIn("bad;", self.m.gateway_script("journal:bad; touch x"))
 
     def test_path_is_quoted(self):
         s = self.m.gateway_script("~/logs/it's; rm -rf x.log")

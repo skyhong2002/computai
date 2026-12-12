@@ -11,5 +11,6 @@ tial line cut by the first read] 200 |  1s | 127.0.0.1 | POST    "/v1/responses"
 [2026-12-10 21:00:10] [aaaa0009] [warn ] [conductor_execution.go:3101] 502 |      5m2.02s | upstream execution failed: provider=openai-compatible-test model=test-model auth=api_key=abcd...ef01 err={"error":{"message":"request failed: operation timed out","type":"upstream_error"}}
 [2026-12-10 21:00:11] [aaaa0010] [info ] [gin_logger.go:114] 200 |          3ms |       127.0.0.1 | POST    "/v0/management/api-call"
 [2026-12-10 21:00:12] [aaaa0011] [error] [gin_logger.go:110] 400 |          3ms |       127.0.0.1 | POST    "/v1/responses"
+[2026-12-10 21:00:12] [aaaa0013] [info ] [gin_logger.go:114] 404 | 1ms | 127.0.0.1 | POST "/api/show"
 [2026-12-10 21:00:13] [--------] [info ] [config_reload.go:148]   transient-error-cooldown-seconds: 0 -> 10
 [2026-12-10 22:10:00] [aaaa0012] [info ] [gin_logger.go:114] 201 |       1.5s |       127.0.0.1 | POST    "/v1/responses"
