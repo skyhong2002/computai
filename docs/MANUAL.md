@@ -291,20 +291,37 @@ Claude, Codex or other accounts, point ComputAI at its log and the dashboard get
 gateway_log = ~/.config/ai-gateway/proxy-engine.log
 ```
 
-Each machine sample reads only the bytes added since the last read, counts them per hour with
-`awk` on that machine and sends back the counts; log lines never leave it. The first read (or the
-first after the log is replaced) goes back at most 64 MB. The card separates three things:
+On Linux set `gateway_log = journal:cliproxyapi.service` for a systemd user service.
+File readers resume by offset and skip retained lines on truncation. The initial file read
+is limited to 64 MiB. Journal readers start 25 hours back and resume by cursor. The engine
+reports hourly counts for 30 days. Raw log lines stay on the source machine.
 
-- **overloaded**: the provider answered `server_is_overloaded` or "at capacity". Everyone on
-  that model sees it; it is not your account.
-- **rate-limited**: any other upstream 429 (rate limit, usage limit, credits). This one is
-  about your own accounts.
-- **held by gateway**: a POST answered 503 in under a second, which is the gateway's own
-  cooldown replying before the request reached the provider.
+The top row uses the current and previous clock hours. Gateway success counts 2xx replies
+to inference POSTs divided by eligible inference requests. Other POSTs (including probes)
+and client 4xx except 408 and 429 are reported separately. GET and management traffic are
+ignored. A fast 503 is a heuristic for cooldown. Overload and rate limits count upstream
+attempts, including retries, so they can exceed the number of failed requests.
 
-The headline covers the last two hours: rate-limited beats overloaded (5 or more) beats held.
-Below are 24 hourly bars, the success rate of POSTs, and the most affected models. Hourly counts
-are kept for 30 days.
+```ini
+[machine.laptop]
+upstream = yes
+ingress_socket = ~/.config/ai-gateway/ha.sock
+```
+
+Enable `upstream` per client machine. Every three minutes the sampler uses Python 3 on
+that machine to count T3 Code v2 final runs, Codex responses and retry warnings, Claude Code
+and Gemini CLI records, Hermes finish reasons, and OpenCode outcomes over 24 hourly buckets.
+T3 proxy profiles (IDs containing proxy or pi-t3chat) are kept separate from other T3 profiles.
+Cancelled and interrupted runs are excluded. The status of a run cannot identify every
+underlying HTTP request. Summing layers would double-count work. Only source names, time
+buckets and counts leave the machine. Without Python 3 only source presence is checked.
+
+Optional settings include `upstream_home` for another mounted home, `upstream_hosts` for
+comma-separated SSH aliases of other users on this computer, and `ingress_host` when the
+HAProxy socket belongs to a different SSH login. The socket reader only issues `show stat`
+and tracks changes in the ai_pool backend counters from the first sample. Expand Machines
+and sources to see per-source counts, failures and gaps. A missing source or a sample older
+than ten minutes marks the report partial.
 
 ## Cloud GPUs
 

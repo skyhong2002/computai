@@ -264,16 +264,29 @@ Codex 或其他帳號，把它的 log 告訴 ComputAI，儀表板就會多一張
 gateway_log = ~/.config/ai-gateway/proxy-engine.log
 ```
 
-每次取樣機器時，只讀上次之後新增的部分，在那台機器上用 `awk` 按小時計數，只把數字傳回來，
-log 內容不會離開那台機器。第一次（或 log 換檔之後）最多往回讀 64 MB。卡片把三件事分開：
+Linux 若由 systemd 使用者服務執行，可設 `gateway_log = journal:cliproxyapi.service`。
+檔案首次最多讀取最後 64 MiB，後續接著上次的位置讀取，裁切後跳過已計入的保留段。
+journal 第一次回讀 25 小時，後續依游標繼續。引擎每小時的計數保留 30 天，原始紀錄留在來源機器。
 
-- **上游過載**：供應商回 `server_is_overloaded` 或「at capacity」。用同一個模型的人都會遇到，
-  不是你的帳號的問題。
-- **帳號限速**：其他上游 429（速率限制、用量上限、點數不足），這是你自己帳號的狀況。
-- **gateway 擋下**：POST 不到一秒就回 503，是 gateway 自己在冷卻，請求沒送到供應商。
+主數字統計本小時及上一個整點時段。引擎成功率是推論 POST 的 2xx 回應占比。
+非推論 POST（含探測）以及 408、429 以外的 4xx 分開計數，GET 和管理介面不列入。
+快速回傳的 503 推定為冷卻。過載與限速計入每次上游嘗試，包含重試，可能超過最終失敗的請求數。
 
-標題看最近兩小時：有帳號限速最優先，其次是上游過載 5 次以上，再來是 gateway 擋下。
-下面是過去 24 小時每小時的長條、POST 成功率和受影響最多的模型。每小時的計數保留 30 天。
+```ini
+[machine.laptop]
+upstream = yes
+ingress_socket = ~/.config/ai-gateway/ha.sock
+```
+
+逐台設定 `upstream`，每三分鐘透過該機器的 Python 3 彙整最近 24 個整點時段的紀錄。
+來源含 T3 Code v2 任務、Codex 回應與重試、Claude Code、Gemini CLI、Hermes 結束原因和 OpenCode。
+T3 把識別名稱含 proxy 或等於 pi-t3chat 的設定列在代理組，其餘列在直連組。取消和中斷不計。
+同一個任務可能有多次請求，各層分開呈現。只回傳來源名稱、時段與計數，沒有 Python 3 時只檢查來源是否存在。
+
+`upstream_home` 可指定另一個已掛載的家目錄。`upstream_hosts` 可填這台機器上其他帳號的 SSH 別名，
+多筆以逗號分隔。若入口屬於另一個 SSH 帳號，可設 `ingress_host`。HAProxy 只使用 `show stat`，
+從第一次取樣開始累計 ai_pool 後端計數的增量。展開「各機器與來源」可查看每台的計數和異常。
+有來源讀取失敗或資料超過十分鐘沒更新時，卡片會提示資料缺漏。
 
 ## 雲端 GPU
 
