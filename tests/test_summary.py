@@ -35,6 +35,25 @@ class Summary(unittest.TestCase):
         self.assertEqual(self.m.request_count("local", 7), "7")
         self.assertEqual(self.m.request_count("codex", 0), "0")
 
+    @unittest.skipUnless(hasattr(time, "tzset"), "needs local time zone switching")
+    def test_daily_chart_uses_calendar_days_at_clock_changes(self):
+        try:
+            os.environ["TZ"] = "EST5EDT,M3.2.0,M11.1.0"
+            time.tzset()
+            for mo, day in ((3, 8), (11, 1)):
+                t = self.m.local_ts(2026, mo, day) + 23 * 3600
+                t = min(t, self.m.local_ts(2026, mo, day + 1) - 1)
+                first = self.m.local_ts(2026, mo, day + 1) - (23 if mo == 3 else 25) * 3600
+                self.m.add_usage(self.db, [dict(source="claude", uid=str(ts), ts=ts, model="demo", cost_usd=1)
+                                          for ts in (first - 1, first, t)])
+                d = self.m.daily_costs(self.db, 14, t)
+                self.assertEqual(len(set(d["days"])), 14)
+                self.assertEqual(d["days"][-1], self.m.day_label(t))
+                self.assertEqual(d["sources"]["claude"][-2:], [1, 2])
+        finally:
+            os.environ["TZ"] = "UTC"
+            time.tzset()
+
     def test_cost_and_plan_ratio(self):
         start, end, label = self.m.month_range("2026-09")
         self.m.add_usage(self.db, [
