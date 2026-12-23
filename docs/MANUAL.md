@@ -290,7 +290,11 @@ from the day before the last sync). Subscription usage (Pro, Max, Plus) is never
 
 ## Analysis
 
-`computai --analyze` (uses the chosen range for the cache report, the current month for the rest):
+`computai --analyze` and the text report open with the expected bill and plan recommendations.
+The plan check gives the number of limit readings and the span from first to last. A short span
+can miss peaks. A projected 95% on a cheaper plan leaves only 5% spare, below the recommended
+margin. A projection above 100% exceeds that plan's allowance. Calculations and assumptions follow.
+The cache report uses the chosen date range.
 
 - **Month-end forecast**: subscription fees + money already spent this month (cloud, API,
   electricity) + the last 7 days' daily average for the rest of the month. Also what each
@@ -316,9 +320,13 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
     ("Codex weekly limit is used up - resets in 4h43m · +1 more").
   - **LIMITS**: a thick gauge per limit window with its percentage. A white `┃` marks how much of the
     window remains. A shorter remaining quota bar indicates faster use. In used mode, the marker shows elapsed time. Under it: "at this pace it runs out
-    in 1h20m" or "about 65% by the reset". A subscription with usage but no limit data says how to connect it.
+    in 1h20m" or "about 65% by the reset". On cyber dashboards, amber means at least 80% used
+    or likely to run out before reset. Red means exhausted. Old readings lose their status color.
+    The bar compares cumulative use with time elapsed. The forecast can use a faster pace from
+    the last hour. A subscription with usage but no limit data says how to connect it.
   - **COMPUTE**: a panel per machine (CPU, memory, each GPU, power, inference servers and their models).
-    Its data source and age are on the bottom border.
+    Its data source and age are on the bottom border. A power reading in watts can appear before
+    enough samples exist to measure energy in kWh.
   - **AI subscriptions & spend**: value at API prices versus the monthly fee, and what you actually pay.
   - **ALERTS** and **ADVICE**.
 
