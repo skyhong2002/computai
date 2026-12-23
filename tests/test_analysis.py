@@ -129,6 +129,17 @@ class Plans(unittest.TestCase):
         self.assertIn("-> consider Max 5x: peak was only 15% of the week limit", text)
         self.assertIn("-> consider Pro: you reached 100% of the week limit", text)
 
+    def test_advice_warns_about_early_depletion_and_explains_capacity(self):
+        t = 10 * 86400
+        self.m.add_limits(self.db, [dict(source="claude", name="week", ts=t, used_percent=45.0,
+                                        resets_at=t + 5 * 86400, window_minutes=10080)])
+        analysis = self.m.render_plans(self.m.simulate_plans(self.db, t=t))
+        self.assertIn("45% × 20/5 capacity = 180%", analysis)
+        self.assertIn("target <90%", analysis)
+        text = " ".join(x["text"] for x in self.m.insights(self.db, t=t))
+        self.assertIn("may run out", text)
+        self.assertNotIn("fits that peak", text)
+
     def test_api_cheaper(self):
         self.m.add_usage(self.db, [dict(source="claude", uid="1", ts=100, model="claude-opus-5-5", output=100000)])
         c = [r for r in self.m.simulate_plans(self.db, t=200) if r["source"] == "claude"][0]

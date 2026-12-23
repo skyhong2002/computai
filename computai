@@ -4533,7 +4533,10 @@ def simulate_plans(db, t=None, days=30):
                 if not fits:
                     res["reason"] = "reached %d%% of the %s limit and no bigger plan is listed" % (peak, window)
                 elif opts.index(cur_opt) > 0:
-                    res["reason"] = "peak %d%% of the %s limit; a smaller plan would not fit" % (peak, window)
+                    smaller = res["options"][opts.index(cur_opt) - 1]
+                    res["reason"] = ("peak %g%% of %s. On %s: %g%% × %g/%g capacity = %g%% (target <90%%)" %
+                                     (peak, window, smaller["name"], peak, cur_opt["capacity"],
+                                      smaller["capacity"], smaller["projected_peak"]))
                 else:
                     res["reason"] = "peak %d%% of the %s limit" % (peak, window)
             elif best["usd"] < cur_opt["usd"]:
@@ -6062,6 +6065,10 @@ def insights(db, t=None):
     start, end, _ = month_range()
     out = []
     names = T("src")
+    urgent = {}
+    for row in sorted(current_limits(db, t), key=limit_priority):
+        if limit_priority(row)[0] == 1:
+            urgent.setdefault(row["source"], row)
     for r in simulate_plans(db, t=t):
         src = names.get(r["source"], r["source"])
         if r["recommend"] and r["options"]:
@@ -6081,7 +6088,11 @@ def insights(db, t=None):
                     o, left = max(spare.items(), key=lambda kv: kv[1])
                     if left >= 10:
                         args["alt"] = T("i_alt") % (names.get(o, o), round(left))
-            if best["name"] == r["current"]:
+            if best["fits"] and r["source"] in urgent:
+                current = urgent[r["source"]]
+                args.update(risk=limit_label(current["name"]), eta=fmt_dur(current["eta_full"]))
+                out.append({"kind": "plan", "text": T("i_plan_risk") % args})
+            elif best["name"] == r["current"]:
                 key = "i_plan_ok"
                 if not best["fits"]:   # 「用完了」只在現在真的用完時講；只是這個月曾經用完就說曾經
                     cur = [x for x in current_limits(db, t) if x["source"] == r["source"]]
@@ -6220,6 +6231,7 @@ UI = {
                     "card": "Profile card", "update": "Update", "devices": "Devices"},
         "dr_card_off": "no GitHub profile card yet", "dr_card_missing": "the card folder %s is gone",
         "dr_card_stale": "the card was last written %s ago", "dr_card_ok": "card in %s, updated %s ago (daily %s)",
+        "dr_log_help": "After using the CLI on this machine, run computai --sync and then computai --doctor.",
         "dr_logs": "%s logs found (%d files)", "dr_nologs": "no %s logs (looked in %s)",
         "dr_plan": "%s plan: %s, %s/month", "dr_plan_det": "the logs say %r",
         "dr_noplan": "%s plan not set%s, so value and forecast can't be worked out",
@@ -6426,6 +6438,7 @@ UI = {
         "wk_total": "total at API prices: %s",
         "i_plan_down": "%(src)s: you never used more than %(peak)d%% of the %(win)s - %(plan)s ($%(usd)d/month) would probably be enough",
         "i_plan_up": "%(src)s: you hit %(peak)d%% of the %(win)s - %(plan)s ($%(usd)d/month) would give you room (about %(proj)d%%)",
+        "i_plan_risk": "%(src)s: 30-day peak %(peak)d%% (%(win)s). At current pace the %(risk)s may run out in %(eta)s.",
         "i_plan_ok": "%(src)s: 30-day peak %(peak)d%% of the %(win)s. Current plan fits that peak.",
         "i_plan_max": "%(src)s: the %(win)s is used up%(reset)s, and you are already on the biggest plan listed%(alt)s",
         "i_plan_max_past": "%(src)s: you ran the %(win)s down to 0 this month and are already on the biggest plan listed - pace yourself near the reset, or add another subscription",
@@ -6500,6 +6513,7 @@ UI = {
                     "card": "個人頁卡片", "update": "更新", "devices": "多台電腦"},
         "dr_card_off": "還沒有 GitHub 個人頁卡片", "dr_card_missing": "卡片資料夾 %s 不見了",
         "dr_card_stale": "卡片上次更新是 %s 前", "dr_card_ok": "卡片在 %s，%s 前更新（每天 %s）",
+        "dr_log_help": "在這台機器使用過對應 CLI 後，請執行 computai --sync，再執行 computai --doctor。",
         "dr_logs": "找到 %s 的 log（%d 個檔案）", "dr_nologs": "沒有 %s 的 log（找過 %s）",
         "dr_plan": "%s 方案：%s，每月 %s", "dr_plan_det": "log 裡記錄的是 %r",
         "dr_noplan": "%s 還沒設月費%s，算不出值不值得和月底預估",
@@ -6704,6 +6718,7 @@ UI = {
         "wk_total": "等值 API 花費合計：%s",
         "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)d%%，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
         "i_plan_up": "%(src)s：%(win)s用到 %(peak)d%%，改用 %(plan)s（每月 $%(usd)d）會比較寬裕（約 %(proj)d%%）",
+        "i_plan_risk": "%(src)s：近 30 天%(win)s最高用到 %(peak)d%%。照目前速度，%(risk)s可能在 %(eta)s 後用完。",
         "i_plan_ok": "%(src)s：近 30 天的%(win)s用量最高為 %(peak)d%%，目前方案能容納這個歷史峰值。",
         "i_plan_max": "%(src)s：%(win)s已經用完%(reset)s，而且已經是最大的方案%(alt)s",
         "i_plan_max_past": "%(src)s：這個月%(win)s曾經用光，你已經是最大的方案了；接近重置時放慢一點，或再補一個訂閱",
@@ -12130,6 +12145,8 @@ def render_doctor(items):
         lines.append(T("dr_todo") % todo)
     if tips:
         lines.append(T("dr_tips") % tips)
+        if any(x["area"] in ("claude", "codex") and x["level"] == "tip" for x in items):
+            lines.append(T("dr_log_help"))
     if not todo and not tips:
         lines.append(T("dr_all_ok"))
     return "\n".join(lines)
