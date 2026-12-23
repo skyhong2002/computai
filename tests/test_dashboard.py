@@ -40,6 +40,19 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(st["verdict"]["level"], "warn")              # 97% 和閒置的模型：注意
         self.assertEqual(st["verdict"]["items"][0][0], "warn")
 
+    def test_short_screen_keeps_quota_reset_and_machine_readings(self):
+        self.m.set_lang("en")
+        page = self.m.render_live(self.st, 72, height=23, theme_name="cyber", view="overview")
+        visible, _ = self.m.live_viewport(page, 72, 24)
+        for label in ("Codex", "3% left", "1h00m", "TODAY", "MACHINES", "mac"):
+            self.assertIn(label, visible)
+
+    def test_offline_count_does_not_duplicate_an_old_sample(self):
+        st = dict(self.st, alerts=[{"kind": "machine_unreachable", "machine": "mac"}])
+        self.assertEqual(self.m.node_counts(st), (0, 1))
+        st["alerts"][0]["machine"] = "other"
+        self.assertEqual(self.m.node_counts(st), (1, 2))
+
     def test_history_and_daily(self):
         os.environ["COMPUTAI_FAKE_NOW"] = "1790000060"
         self.m.sample_machines(self.db)

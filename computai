@@ -6297,6 +6297,7 @@ UI = {
         "l_foot": "value at %s API prices; Ollama counts need computai --proxy in front of it",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
         "tab_spend": "SPEND", "tab_attention": "ATTENTION", "more_in_tab": "more in tab 5",
+        "scroll_keys": "j/k scroll · f/b page · g/G ends · q quit",
         "hud_keys": ["1-6 switch tabs", "Tab next", "q quit", "computai --web for the browser"],
         "local_tip": "computai --bench measures tokens/s and electricity per 1M tokens for each model",
         "t_gen": "generating %s tok/s", "b_linking": "linking logs and machines...", "b_ready": "SYSTEM READY",
@@ -6552,6 +6553,7 @@ UI = {
         "l_foot": "價值照 %s 的 API 價格算；Ollama 要在前面接 computai --proxy 才數得到",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
         "tab_spend": "花費", "tab_attention": "注意", "more_in_tab": "其他在分頁 5",
+        "scroll_keys": "j/k 捲動 · f/b 翻頁 · g/G 首尾 · q 離開",
         "hud_keys": ["1-6 切換分頁", "Tab 下一頁", "q 離開", "computai --web 開網頁版"],
         "local_tip": "computai --bench 會量每個模型的速度和每百萬 token 電費",
         "t_gen": "推論中 %s tok/s", "b_linking": "正在連線 log 和機器…", "b_ready": "系統就緒",
@@ -6695,7 +6697,7 @@ def _num(v, fmt, none="-"):
 
 def machine_compact(m, width):
     """精簡版：一台機器一列（終端機高度不夠放完整面板時用）。"""
-    gpus = m.get("gpus") or []
+    gpus = [] if m.get("stale") else m.get("gpus") or []
     load = (m["gpu_util"] if m["gpu_util"] is not None else m["cpu_pct"]) or 0.0
     dot = rgb(heat(load), led())
     gu = m["gpu_util"]
@@ -6717,13 +6719,14 @@ def machine_panel(m, width, energy=None, error=None):
     lines = []
     dot = led()
     if error and not m:
-        title = "%s %s" % (bold(rgb(CYAN, error["machine"])), rgb(RED, dot))
-        return panel(title, "", ["  " + rgb(RED, error["message"].split(": ", 1)[-1])], width, 100)
-    gpus = m.get("gpus") or []
+        title = "%s %s" % (bold(rgb(CYAN, error["machine"])), rgb(RED, T("h_down")))
+        return panel(title, "", [rgb(RED, x) for x in wrap(error["message"].split(": ", 1)[-1], width - 4)],
+                     width, 100, level="fail")
+    gpus = [] if m.get("stale") else m.get("gpus") or []
     load = (m["gpu_util"] if m["gpu_util"] is not None else m["cpu_pct"]) or 0.0
     where = T("local") if m.get("host") == "local" else T("ssh")
     ai = " " + rgb(GREEN, spinner() + " " + T("busy")) if m["ai_active"] else ""
-    stale = (" " + rgb(AMBER, T("ago") % fmt_dur(m["age"]))) if m["age"] > 300 else ""
+    stale = (" " + rgb(AMBER, T("w_stale") + " · " + T("ago") % fmt_dur(m["age"]))) if m["age"] > SAMPLE_STALE else ""
     if theme().get("flat"):  # cyber：標題只放名字和狀態字，來源（SSH／本機、多久前取樣）放在下框線
         left = "%s%s%s" % (bold(m["machine"]), ai, stale)
         foot = dim("%s %s %s" % (where, sym("\u00b7", "|"), T("sampled") % fmt_dur(m["age"])))
@@ -6976,16 +6979,26 @@ def local_panel(st, width):
             state = rgb(AMBER, cell("! " + T("w_stale"), 10))
         now_ = rgb(GREEN, cell("%.0f tok/s" % r["tok_s"], 11)) if r["tok_s"] else dim(cell("-", 11))
         val = (" " + dim("\u2248 " + fmt_usd(r["api_usd"]))) if r.get("api_usd") else ""
-        lines.append(" %s %s %s %s %s %s%s" % (bold(cell(r["model"], mw)), cell(r["machine"], nw), state, now_,
-                                              cell(fmt_tok(r["today_tokens"]), 9), cell(fmt_tok(r["month_tokens"]), 7), val))
+        line = " %s %s %s %s %s %s%s" % (bold(cell(r["model"], mw)), cell(r["machine"], nw), state, now_,
+                                         cell(fmt_tok(r["today_tokens"]), 9), cell(fmt_tok(r["month_tokens"]), 7), val)
+        if vlen(line.rstrip()) > width - 4:
+            base = line[:-len(val)].rstrip() if val else line.rstrip()
+            lines += wrap_colored(base, width - 4)
+            if val:
+                lines.append("   " + val)
+        else:
+            lines.append(line)
     lines.append("")
     tail = T("l_sum") % (bold(fmt_tok(lo["today_tokens"])), bold(fmt_tok(lo["month_tokens"])))
     if lo.get("api_usd"):
         tail += T("l_worth") % (bold(rgb(GREEN, fmt_usd(lo["api_usd"]))), fmt_usd(lo.get("power_usd") or 0))
-    lines += [" " + x for x in wrap_colored(tail, width - 4)] if "\033" not in tail else [" " + tail]
+    lines += [" " + x for x in wrap_colored(tail, width - 4)] if vlen(tail) > width - 4 else [" " + tail]
     busy = sum(1 for r in rows if r["busy"])
     state = rgb(GREEN, T("h_busy") % busy) if busy else ""
     foot = dim(T("l_foot") % lo["compare"]) if lo.get("compare") else ""
+    if vlen(foot) > width - 4:
+        lines.extend(" " + x for x in wrap_colored(foot, width - 5))
+        foot = ""
     return panel(ptitle(3, T("l_title")), state, lines, width, 0, foot=foot)
 
 
@@ -7051,6 +7064,9 @@ def usage_panel(st, width):
                fmt_usd(f["projected_usd"]) if theme().get("flat") else rgb(CYAN, fmt_usd(f["projected_usd"])))
     lines.append(" " + T("sum_pay") % pay + (("  " + rgb(RED, T("over_budget") % fmt_usd(f["budget_usd"])))
                                             if f.get("over_budget") else ""))
+    room = width - (4 if theme().get("flat") else 2)
+    lines = [part for line in lines for part in
+             ([line] if vlen(line) <= room else wrap_colored(line, room))]
     if not theme().get("flat"):
         return panel(bold(T("usage")) + " " + dim(st["month"]), dim(T("api_equiv")), lines, width, 0)
     # cyber：右上角是狀態字（幾個額度用完／快用完），「金額怎麼算」是來源，放在下框線
@@ -7170,16 +7186,22 @@ def hud_header(st, width, clock, frame=0):
     """標頭（Minerva 的 instrument rail）：左邊品牌和這是什麼、這個月；右邊在線機器數和時間。"""
     left = " " + bold(sym("\u25ce ", "") + "COMPUTAI") + "  " + dim(T("hud_tag")) + rgb(GREY, sym("  \u2502  ", "  |  ")) + \
         dim("Month ") + bold(st["month"])
-    ms = st["machines"]
-    errors = sum(1 for a in st["alerts"] if a["kind"] == "machine_unreachable")
+    online, total = node_counts(st)
     bits = []
-    if ms or errors:
-        total = len(ms) + errors
-        bits.append(rgb(GREEN if not errors else AMBER, sym("\u25cf ", "* ") + T("h_online") % (len(ms), total)))
+    if total:
+        bits.append(rgb(GREEN if online == total else AMBER, sym("\u25cf ", "* ") + T("h_online") % (online, total)))
     bits.append(dim(clock))
     right = "   ".join(bits) + " "
     gap = width - vlen(left) - vlen(right)
     return left + " " * gap + right if gap >= 2 else left
+
+
+def node_counts(st):
+    ms = st["machines"]
+    offline = {a["machine"] for a in st["alerts"] if a["kind"] == "machine_unreachable"}
+    total = len({m["machine"] for m in ms} | offline)
+    online = sum(not m.get("stale") and m["machine"] not in offline for m in ms)
+    return online, total
 
 
 def ticker(st, width, frame=0):
@@ -7436,7 +7458,10 @@ def local_gauges(st, width):
         bars.append("%s %s %s %s" % (lamp, cell(r["model"], 14), seg_meter(100.0 * (r["month_tokens"] or 0) / top, bw,
                                                                             GREEN if r["busy"] else CYAN),
                                      dim(fmt_tok(r["month_tokens"]))))
-    return hud_frame("THROUGHPUT", side_by_side_many([d, big, bars], 3), width)
+    graphs = side_by_side_many([d, big, bars], 3)
+    if max(vlen(x) for x in graphs) > width - 4:
+        graphs = side_by_side_many([d, big], 3)
+    return hud_frame("THROUGHPUT", graphs, width)
 
 
 def render_limits_hud(st, width):
@@ -7452,7 +7477,7 @@ def render_limits_hud(st, width):
                     rgb(AMBER, "NO SIGNAL"), ""] + [dim(ln) for ln in wrap(unlinked_hint(x["source"]), max(20, col - 40))]
             cards.append(side_by_side_many([d, side], 3))
     if not cards:
-        return hud_frame("LIMITS", [dim("-")], width)
+        return hud_frame(T("h_limits"), [dim(x) for x in wrap(T("q_none"), width - 4)], width)
     out = []
     framed = [hud_frame("LIMIT %02d" % (i + 1), c, col) for i, c in enumerate(cards)]
     if col < width:
@@ -7637,6 +7662,10 @@ def render_mission(st, width, height, frame):
     字一律白，顏色只代表狀態；大數字只畫數字，$ 和 % 用小字，才不會看錯。"""
     out = []
     v = verdict(st)
+    if (st.get("ledger_empty") and not any(st.get(k) for k in ("limits", "machines", "cloud", "devices", "team"))
+            and not v["items"]):
+        steps = wrap(T("q_none"), width - 4) + [""] + wrap(T("no_machines"), width - 4)
+        return mpanel(T("w_no_usage"), steps + ["", bold("computai --doctor")], width)
     ms = st["machines"]
     lo = st.get("local") or {}
     f = st["forecast"]
@@ -7645,11 +7674,12 @@ def render_mission(st, width, height, frame):
     limits = sorted(st["limits"], key=lambda r: -(r["used_percent"] or 0))
     have = {r["source"] for r in limits}
     unl = [x for x in st["sources"] if x["source"] in SUBSCRIPTION_SOURCES and x["source"] not in have]
+    compact = height is not None and height < 32
     two = width >= 100 and len(limits) > 1
     cw = (width - 4 - 3) // 2 if two else width - 4
     bw = max([max(vlen(x) for x in big_num("%d%%" % round(shown_pct(r["used_percent"] or 0)),
                                                T("m_left") if _limit_view == "left" else T("m_used"))) for r in limits] + [0])
-    heroes = [limit_hero(r, cw, bw) for r in limits]
+    heroes = [] if compact else [limit_hero(r, cw, bw) for r in limits]
     if not two and len(heroes) > 1 and width < 100:   # 窄的時候只有最吃緊的那個畫大，其他一行
         heroes = heroes[:1] + [[cell(bold("%s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]))), 26) +
                                 limit_gauge(r, max(8, cw - 40)) + " " + bold(pct_word(r["used_percent"] or 0))]
@@ -7660,16 +7690,29 @@ def render_mission(st, width, height, frame):
         if i:
             body.append("")
         body += side_by_side_many([[pad(x, cw) for x in g] for g in grp], 3) if len(grp) > 1 else grp[0]
+    if compact:
+        body = []
+        for r in limits:
+            name = T("src").get(r["source"], r["source"]) + " " + limit_label(r["name"])
+            value = T("used_up") if r["used_percent"] >= LIMIT_FAIL else pct_word(r["used_percent"])
+            reset = T("m_resets") % fmt_dur(r["resets_in"]) if r.get("resets_in") is not None else ""
+            suffix = bold(rgb(tone(limit_level(r["used_percent"])), value)) + "  " + dim(reset)
+            length = max(0, width - 32 - vlen(suffix))
+            body.append(cell(name, 26) + limit_gauge(r, length) + "  " + suffix if length >= 4
+                        else pad(clip(name, width - vlen(suffix) - 5), width - vlen(suffix) - 4) + suffix)
     for x in unl:
-        body.append(("" if not body else "") and "")
-        body.append(dim(cell(T("src").get(x["source"], x["source"]), 14)) + dim(T("m_unlinked") + " \u2014 " + T("h_link_" + x["source"])))
+        if body:
+            body.append("")
+        hint = T("src").get(x["source"], x["source"]) + " · " + T("m_unlinked") + " — " + T("h_link_" + x["source"])
+        body.extend(dim(ln) for ln in wrap(hint, width - 4))
     body = [ln for k, ln in enumerate(body) if not (ln == "" and (k == 0 or body[k - 1] == ""))]
     full = sum(1 for r in limits if (r["used_percent"] or 0) >= LIMIT_FAIL)
     high = sum(1 for r in limits if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
     early = sum(1 for r in limits if r.get("eta_full") and (r["used_percent"] or 0) < LIMIT_FAIL)
     state = rgb(RED, T("n_used_up") % full) if full else rgb(AMBER, T("n_high") % high) if high else \
         rgb(AMBER, T("h_early")) if early else rgb(GREEN, T("m_ok"))
-    out += mpanel(tag(T("h_limits")), body or [dim(T("q_none"))], width, state, level="fail" if full else None)
+    out += mpanel(tag(T("h_limits")), body or [dim(x) for x in wrap(T("q_none"), width - 4)],
+                  width, state if limits else "", level="fail" if full else None)
     # ── 四塊數字卡 ──
     n = 4 if width >= 100 else 2
     tw = (width - (n - 1)) // n
@@ -7678,7 +7721,8 @@ def render_mission(st, width, height, frame):
     days = st.get("daily") or {"sources": {}}
     series = [sum(v_) for v_ in zip(*days["sources"].values())] if days["sources"] else []
     yday = (dim(T("h_yesterday") + " ") + bold(fmt_usd(series[-2]))) if len(series) >= 2 else ""
-    t1 = tile(T("hm_today"), (today, "", None), [dim(T("h_api_value")), yday], tw)
+    value_label = T("h_api_value") if vlen(T("h_api_value")) <= iw else T("w_at_api")
+    t1 = tile(T("hm_today"), (today, "", None), [dim(value_label), yday], tw)
     plans = []
     for x in st["sources"]:
         plan = x.get("plan")
@@ -7691,7 +7735,7 @@ def render_mission(st, width, height, frame):
     if devs:   # 多台電腦合併：幾台、有沒有過時的
         bad = sum(1 for d in devs if d["stale"] or d["error"])
         plans = [dim(T("dev_n") % len(devs)) + (rgb(AMBER, " \u00b7 " + T("dev_n_stale") % bad) if bad else "")] + plans
-    t2 = tile(T("hm_month"), big_num(month), (plans + [dim(T("h_api_value"))])[:2], tw,
+    t2 = tile(T("hm_month"), big_num(month), (plans + [dim(value_label)])[:2], tw,
               dim(T("m_pay") + " ") + bold(fmt_usd(f["projected_usd"]).split(".")[0]) + dim(T("h_per_mo")))
     rate = sum(m["recent"]["tok_s"] or 0 for m in ms)
     gen = [m for m in ms if m["ai_active"] or (m["recent"]["tok_s"] or 0) > 0]
@@ -7710,11 +7754,20 @@ def render_mission(st, width, height, frame):
             for i in range(nn)]
     kwh = sum(e["kwh"] or 0 for e in st["energy"])
     ecost = sum(e.get("energy_cost_usd") or 0 for e in st["energy"])
-    t4 = tile(T("hm_power"), big_num("%d" % round(watts), "W"),
+    energy = T("h_month_kwh") % kwh
+    if vlen(energy + " · " + fmt_usd(ecost)) > iw:
+        energy = "%.2f kWh" % kwh
+    power = big_num("%d" % round(watts), "W") if any(m["power_w"] is not None for m in ms) else [dim("—")]
+    t4 = tile(T("hm_power"), power,
               [line_chart(hist[-iw * 2:], iw, 1)[0] if any(hist) else dim(T("m_nopower")),
-               dim(T("h_month_kwh") % kwh) + dim(" \u00b7 ") + fmt_usd(ecost)], tw,
+               dim(energy) + dim(" \u00b7 ") + fmt_usd(ecost)], tw,
               dim(T("h_machines_n") % len(ms)))
     tiles = [t1, t2, t3, t4] if n == 4 else [t1, t2]   # 窄的時候只留錢；推論和功耗在分頁 3、4
+    if compact:
+        totals = T("hm_today") + " " + bold(today) + "  " + T("hm_month") + " " + bold(fmt_usd(st["total_cost_usd"]))
+        payment = T("m_pay") + " " + bold(fmt_usd(f["projected_usd"])) + T("h_per_mo")
+        out += mpanel(T("h_api_value"), wrap_colored(totals + "  " + payment, width - 4), width)
+        tiles = []
     for i in range(0, len(tiles), n):
         out += side_by_side_many(tiles[i:i + n], 1)
     # ── 機器表＋需要處理（寬的話中間加用量甜甜圈）──
@@ -7758,11 +7811,15 @@ def render_mission(st, width, height, frame):
         vals = [x for x in vals if x is not None]
         load.append(sum(vals) / len(vals) if vals else 0)
     ch = bh - len(rows_) - 2
-    if ch >= 2 and any(load) and not _ascii:
+    if ch >= 2 and len(load) >= 2 and any(load) and not _ascii:
         rows_ += ["", dim(T("h_load"))] + line_chart(load[-(nw - 6) * 2:], nw - 6, min(6, ch - 1), scale=(0, 100))
-    nodes = mpanel(tag(T("h_nodes")), rows_, nw, rgb(GREEN if not down else AMBER, T("hm_online") % (len(ms), len(ms) + down)),
-                   height=bh)
+    online, count = node_counts(st)
+    status = rgb(GREEN if online == count else AMBER, T("hm_online") % (online, count)) if count else ""
+    nodes = mpanel(tag(T("h_nodes")), rows_, nw, status, height=bh)
     att = attention_cards(st, aw - 4, bh if side else max(3, room - bh - 2))
+    if not side and v["items"]:
+        att = [line for level, msg in v["items"] for line in wrap_colored(rgb(tone(level), msg), aw - 4)] + [
+            line for tip in st.get("insights") or [] for line in wrap(tip["text"], aw - 4)]
     total = len(v["items"])
     right_ = rgb(tone(v["level"]), T("h_open") % total) if total else rgb(GREEN, T("m_ok"))
     blocks = [nodes]
@@ -7863,7 +7920,7 @@ def render_hud(st, width, height, frame, view):
     head = [hud_header(st, width, clock, frame), hud_tabs(view, width)] + verdict_line(verdict(st), width).split("\n")
     body = []
     if view == "overview" and not _ascii:
-        body += render_mission(st, width, height, frame)
+        body += render_mission(st, width, height and height - max(0, len(head) - 3), frame)
     elif view == "overview":
         body += hero_panel(st, width, frame)
         if st["machines"]:
@@ -7892,7 +7949,7 @@ def render_hud(st, width, height, frame, view):
         panels = []
         for m in st["machines"]:
             pnl = machine_panel(m, pw, energy.get(m["machine"]))
-            if not _ascii:   # 每台先一排小錶盤，細節在下面
+            if not _ascii and not m.get("stale"):   # 每台先一排小錶盤，細節在下面
                 bar_ = rgb(GREY, sym("\u2502", "|"))
                 pnl[1:1] = [bar_ + " " + pad(clip(x, pw - 4), pw - 4) + " " + bar_ for x in machine_gauges(m)]
             panels.append(pnl)
@@ -7913,7 +7970,7 @@ def render_hud(st, width, height, frame, view):
         body += local_panel(st, width) or panel(ptitle(3, T("l_title")), "", [dim(" " + T("b_none"))], width)
         for ln in local_cost_lines(st.get("local_cost") or {"month": {"local_tokens": 0}, "light": {"requests": 0}}):
             body += ["  " + x for x in wrap(ln, width - 4)]   # 真實成本和分流建議（computai --local-cost 看細節）
-        body += [dim("  " + T("local_tip"))]
+        body += [dim("  " + x) for x in wrap(T("local_tip"), width - 4)]
     elif view == "spend":
         body += usage_panel(st, width) + alerts_panel(st, width) + advice_panel(st, width)
         if st.get("team"):   # 小隊排行榜（只讀本機的 clone，不連網）
@@ -8023,6 +8080,25 @@ def clean_strings(obj):
     return obj
 
 
+def live_viewport(text, cols, rows, offset=0):
+    """保留終端機最後一行給游標。超出高度時固定標頭和按鍵提示，捲動中間的資料。"""
+    lines = text.splitlines()
+    height = max(1, rows - 1)
+    if len(lines) <= height or height < 3:
+        return "\n".join(clip(ln, cols) for ln in lines[:height]), 0
+    fixed = min(2 if theme().get("flat") else 1, height - 2)
+    body = lines[fixed:-1]  # 最後一行是原本的按鍵提示
+    room = height - fixed - 1
+    offset = min(max(offset, 0), max(0, len(body) - room))
+    pos = "%d-%d/%d" % (offset + 1, offset + room, len(body))
+    keys = T("scroll_keys").replace("·", sym("·", "|"))
+    if theme().get("flat") and vlen(keys) + len(pos) + 8 <= cols:
+        keys = "1-6  " + keys
+    footer = bold(pos) + "  " + dim(keys)
+    visible = lines[:fixed] + body[offset:offset + room] + [footer]
+    return "\n".join(clip(ln, cols) for ln in visible), offset
+
+
 def run_live(interval, sample_every, intro=True):
     """終端機 live 畫面：q 或 Ctrl-C 離開。資料照 interval 更新，畫面每 0.25 秒重畫一次讓動畫（旋轉指示、
     跑馬燈）會動；重畫時覆寫每一行而不是清畫面，所以不會閃。cyber 主題先播開機畫面，按任意鍵跳過。"""
@@ -8052,6 +8128,7 @@ def run_live(interval, sample_every, intro=True):
         sys.stdout.write("\033[?1049h\033[?25l\033[2J")  # 換到另一個畫面、藏游標，離開時還原
         frame = 0
         view = "overview"
+        offset = 0
         ascii_ = not can_draw_blocks()
         if intro and config_theme() == "cyber":
             set_style(color, ascii_, "cyber")
@@ -8080,16 +8157,26 @@ def run_live(interval, sample_every, intro=True):
             with lock:
                 st = box["st"]
             cols, rows = shutil.get_terminal_size((100, 40))
-            text = (render_live(clean_strings(st), cols, color, ascii_=ascii_, height=rows, frame=frame, view=view) if st
+            full_timeline = view == "timeline" and theme().get("flat")
+            text = (render_live(clean_strings(st), cols, color, ascii_=ascii_, height=None if full_timeline else max(1, rows - 1),
+                                frame=frame, view=view) if st
                     else "ComputAI: reading logs and machines...")
+            text, offset = live_viewport(text, cols, rows, offset)
             draw(text, rows)
             k = read_key(tick)
             if k in ("q", "Q"):
                 break
             if k and k in "123456":                      # 數字鍵切分頁，Tab 換下一頁
                 view = HUD_VIEWS[int(k) - 1]
+                offset = 0
             elif k == "\t":
                 view = HUD_VIEWS[(HUD_VIEWS.index(view) + 1) % len(HUD_VIEWS)]
+                offset = 0
+            elif k in ("j", "k", "f", "b"):
+                step = 1 if k in ("j", "k") else max(1, rows - 5)
+                offset += step if k in ("j", "f") else -step
+            elif k in ("g", "G"):
+                offset = 0 if k == "g" else sys.maxsize
             frame += 1
     except KeyboardInterrupt:
         pass

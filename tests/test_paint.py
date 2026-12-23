@@ -112,3 +112,27 @@ class HudPrimitives(unittest.TestCase):
         self.assertEqual(self.m.braille([0, 100], 1, 100), ["⢸"])     # 左邊空、右邊滿
         self.assertEqual(self.m.braille([100, 100], 1, 100, rows=2), ["⣿", "⣿"])
         self.assertEqual(self.m.braille([], 3, 100), ["⠀" * 3])
+
+
+class LiveViewport(unittest.TestCase):
+    def test_scroll_preserves_tabs_and_reaches_last_row(self):
+        m = helpers.load()
+        m.set_style(theme="cyber")
+        data = "header\ntabs\n" + "".join("row %s\n" % i for i in range(20)) + "old footer"
+        first, top = m.live_viewport(data, 72, 10)
+        last, end = m.live_viewport(data, 72, 10, 100)
+        self.assertEqual((top, end), (0, 14))
+        self.assertEqual(first.splitlines()[2], "row 0")
+        self.assertEqual(last.splitlines()[:2], ["header", "tabs"])
+        self.assertEqual(last.splitlines()[-2], "row 19")
+        self.assertIn("j/k", last.splitlines()[-1])
+        self.assertEqual(m.live_viewport(data, 72, 40, end), (data, 0))
+
+    def test_classic_scroll_respects_short_and_narrow_terminals(self):
+        m = helpers.load()
+        m.set_style(theme="classic", ascii_=True)
+        data = "long line\n" * 8 + "footer"
+        for height in (2, 3, 4, 8):
+            page, _ = m.live_viewport(data, 6, height, 2)
+            self.assertLessEqual(len(page.splitlines()), height - 1)
+            self.assertTrue(all(m.vlen(line) <= 6 for line in page.splitlines()))
