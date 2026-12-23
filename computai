@@ -5184,7 +5184,7 @@ def pad(s, width):
     return s + " " * max(0, width - vlen(s))
 
 
-def panel(left, right, lines, width, load=0.0, foot="", level=None):
+def panel(left, right, lines, width, load=0.0, foot="", level=None, tight=False):
     """面板＝標題列／主體／來源列：標題在上框線左邊、狀態在右邊，來源寫在下框線上。
     classic 的框線顏色跟著負載（0-100）走；cyber 的框線是安靜的細線，只有 level="fail" 時變紅。"""
     tl, tr, bl, br, h, v = glyphs()[5]
@@ -5196,7 +5196,7 @@ def panel(left, right, lines, width, load=0.0, foot="", level=None):
         right = clip(right, max(0, inner - vlen(left) - 2))
     fill = max(0, inner - vlen(left) - vlen(right) - 2)
     if theme().get("flat") and not _ascii:   # cyber：Minerva 的三段式面板（標題列／主體／來源列）
-        return mpanel(left.strip(), lines, width, right.strip(), foot, level=level)
+        return mpanel(left.strip(), lines, width, right.strip(), foot, level=level, tight=tight)
     if level:
         col = tone(level) if level == "fail" or not theme().get("flat") else GREY
     else:
@@ -5282,20 +5282,36 @@ def fits(m):
     """這台機器現在還放得下多大的模型（十億參數，4-bit）。NVIDIA／AMD 看空的 VRAM；
     Mac 的 GPU 用統一記憶體，看沒在用的記憶體的 75%（macOS 預設只讓 GPU 用掉大約這麼多）。"""
     gpus = m.get("gpus") or []
-    discrete = [g for g in gpus if g.get("vendor") != "apple" and g.get("mem_total")]
+    discrete = [g for g in gpus if g.get("vendor") != "apple" and g.get("mem_total") and g.get("mem_used") is not None]
+    idx = None
     if discrete:
-        free = max((g["mem_total"] - (g.get("mem_used") or 0)) for g in discrete) / 1024.0
-        total = sum(g["mem_total"] - (g.get("mem_used") or 0) for g in discrete) / 1024.0
-    elif m.get("mem_total") and any(g.get("vendor") == "apple" for g in gpus):
-        free = total = max(0.0, (m["mem_total"] - (m.get("mem_used") or 0)) / 1024.0 * 0.75)
+        def available(g):
+            return max(0, g["mem_total"] - g["mem_used"]) / 1024.0
+
+        largest = max(discrete, key=available)
+        idx = largest.get("idx")
+        free = available(largest)
+        total = sum(map(available, discrete))
+    elif m.get("mem_total") and m.get("mem_used") is not None and any(g.get("vendor") == "apple" for g in gpus):
+        free = total = max(0.0, (m["mem_total"] - m["mem_used"]) / 1024.0 * 0.75)
     else:
         return None
     best = None
     for params, need in MODEL_SIZES:
         if need <= free or (len(discrete) > 1 and need <= total * 0.9):
             best = params
-    return {"free_gb": round(free, 1), "params_b": best, "multi_gpu": bool(best and len(discrete) > 1 and
-                                                                         dict(MODEL_SIZES)[best] > free)}
+    multi = bool(best and len(discrete) > 1 and dict(MODEL_SIZES)[best] > free)
+    return {"free_gb": round(free, 1), "params_b": best, "multi_gpu": multi, "gpu_idx": idx,
+            "unified": not discrete, "pooled_gib": round(total * 0.9, 1) if multi else None}
+
+
+def fit_label(f):
+    if f.get("unified"):
+        return T("fits_shared") % f["free_gb"] + (" ~%gB (4-bit)" % f["params_b"] if f["params_b"] else " " + T("fits_small"))
+    if f["multi_gpu"] and f.get("pooled_gib") is not None:
+        return T("fits_pool") % (f["pooled_gib"], "%gB" % f["params_b"])
+    gpu = "G%s " % f["gpu_idx"] if f.get("gpu_idx") is not None else ""
+    return gpu + (T("fits") % (f["free_gb"], "%gB" % f["params_b"]) if f["params_b"] else T("fits_none") % f["free_gb"])
 
 
 SAMPLE_STALE = 300  # 最後取樣超過 5 分鐘，就不能推斷現在仍在推論或閒置
@@ -6065,6 +6081,9 @@ def dashboard_state(db):
             "alerts": machine_alerts() + idle_alerts(db, t) + cloud_alerts(db, t)}
     row = db.execute("SELECT value FROM meta WHERE key = 'codex_reset_credits'").fetchone()
     _reset_credits["codex"] = st["reset_credits"] = _int(row[0]) if row else 0
+    for machine in st["machines"]:
+        if machine.get("fits"):
+            machine["fit_label"] = fit_label(machine["fits"])
     st["verdict"] = verdict(st)
     st["local"] = local_overview(db, st["machines"], energy, t)
     st["ledger_empty"] = not st["sources"] and ledger_empty(db)
@@ -6371,7 +6390,9 @@ UI = {
         "no_machines": "no machines yet: add them under [machines] in config.ini",
         "foot": ["q quit", "-n SEC refresh", "computai --web for the browser", "--analyze for advice"],
         "plan_unset": "monthly fee not set (computai --setup)", "gpus_n": "%d GPUs", "fits": "%.1f GiB free: room for a ~%s model (4-bit)",
-        "fits_none": "%.1f GiB free: not enough for another model", "fits_multi": "across GPUs", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "Local models",
+        "fits_shared": "75%% of free RAM ≈ %.1f GiB ·", "fits_small": "no model fits",
+        "fits_pool": "90%% of free VRAM across GPUs ≈ %.1f GiB · ~%s (4-bit)",
+        "fits_none": "%.1f GiB free: not enough for another model", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "Local models",
                                      "cloud": "Cloud GPUs", "anthropic-api": "Anthropic API",
                                      "openai-api": "OpenAI API"},
         "w_today": "Today's usage worth", "w_month": "Usage worth this month", "w_forecast": "You'll pay this month", "w_days_left": "%d days left",
@@ -6675,7 +6696,9 @@ UI = {
         "no_machines": "還沒有機器：在 config.ini 的 [machines] 加上去",
         "foot": ["q 離開", "-n 秒數 更新間隔", "computai --web 開網頁版", "--analyze 看建議"],
         "plan_unset": "還沒設月費（computai --setup）", "gpus_n": "%d 張 GPU", "fits": "還有 %.1f GiB：放得下約 %s 的模型（4-bit）",
-        "fits_none": "還有 %.1f GiB：放不下別的模型了", "fits_multi": "（要跨卡）", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "本地模型",
+        "fits_shared": "剩餘 RAM 的 75%% 約 %.1f GiB ·", "fits_small": "放不下其他模型",
+        "fits_pool": "跨卡可用 VRAM 的 90%% 約 %.1f GiB · 約 %s（4-bit）",
+        "fits_none": "還有 %.1f GiB：放不下別的模型了", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "本地模型",
                                       "cloud": "雲端 GPU", "anthropic-api": "Anthropic API",
                                       "openai-api": "OpenAI API"},
         "w_today": "今天用量價值", "w_month": "本月用量價值", "w_forecast": "本月實際約要付", "w_days_left": "還有 %d 天",
@@ -7081,7 +7104,7 @@ def month_facts(e):
         ([] if energy_measured(e) else [dim(T("no_energy"))])
 
 
-def machine_panel(m, width, energy=None, error=None):
+def machine_panel(m, width, energy=None, error=None, tight=False):
     """一台機器的面板（版面照 slurmtop 的 node_panel）：標題列有負載燈號和摘要，
     內容是 CPU、記憶體、每張 GPU（長條、走勢、VRAM、溫度、功耗）、功耗走勢、推論服務。"""
     lines = []
@@ -7113,6 +7136,9 @@ def machine_panel(m, width, energy=None, error=None):
     if temps:
         bits.append(rgb(temp_color(max(temps)), "%.0f°C" % max(temps)))
     right = dim(sym(" \u00b7 ", " | ")).join(bits)
+    facts = month_facts(energy) if energy and width >= 100 and theme().get("flat") else []
+    # 先保留數值和本月摘要所需的欄寬，再決定 GPU 走勢能畫多長。
+    gpu_room = width - 4 - (3 + max(map(vlen, facts)) if facts else 0)
     sp_w = 10 if width >= 70 else 6
     known = lambda vals: sum(v is not None for v in vals or [])
     trend = max([known(m["history"][k]) for k in ("cpu", "power")] + [known(g.get("history")) for g in gpus]) > 1
@@ -7124,20 +7150,21 @@ def machine_panel(m, width, energy=None, error=None):
     lines.append(" %s %s %s %s%s" % (label("CPU"), gradbar(cpu or 0), _num(cpu, "%5.1f%%", "    -"),
                                       hist(m["history"]["cpu"], sp_w),
                                       dim(T("load") % ld[0]) if ld else ""))
-    if m.get("mem_total"):
-        mp = 100.0 * (m["mem_used"] or 0) / m["mem_total"]
+    if m.get("mem_total") and m.get("mem_used") is not None:
+        mp = 100.0 * m["mem_used"] / m["mem_total"]
         lines.append(" %s %s %5.1f%% %s" % (label("MEM"), gradbar(mp), mp,
-                                           dim("%.0f/%.0f GiB" % ((m["mem_used"] or 0) / 1024.0, m["mem_total"] / 1024.0))))
+                                           dim("%.2f/%.2f GiB" % (m["mem_used"] / 1024.0, m["mem_total"] / 1024.0))))
     for g in ([] if m.get("stale") else gpus):
         u = g.get("util")
         mem = ""
-        if g.get("mem_total"):
-            mem = "%.1f/%.0f GiB" % ((g.get("mem_used") or 0) / 1024.0, g["mem_total"] / 1024.0)
+        if g.get("mem_total") and g.get("mem_used") is not None:
+            mem = "%.2f/%.2f GiB" % (g["mem_used"] / 1024.0, g["mem_total"] / 1024.0)
         temp = rgb(temp_color(g["temp"]), "%2.0f°" % g["temp"]) if g.get("temp") is not None else dim("  -")
         pw = dim(_num(g.get("power"), "%4.0fW", "    "))
-        lines.append(" %s%s %s %s %s%s %s %s" % (label("G"), label(str(g.get("idx")).ljust(2)), gradbar(u or 0),
-                                                _num(u, "%5.0f%%", "     -"), hist(g.get("history"), sp_w),
-                                                dim(mem), temp, pw))
+        start = " %s%s %s %s " % (label("G"), label(str(g.get("idx")).ljust(2)), gradbar(u or 0), _num(u, "%5.0f%%", "     -"))
+        end = "%s %s %s" % (dim(mem), temp, pw)
+        space = min(sp_w, gpu_room - vlen(start + end) - 1)
+        lines.append(start + (hist(g.get("history"), space) if space > 1 else "") + end)
     ph = [p for p in m["history"]["power"] if p is not None]
     pwr = extra = None
     if ph:
@@ -7170,16 +7197,15 @@ def machine_panel(m, width, energy=None, error=None):
         lines.append(dim(" " + T("no_server")))
     f = m.get("fits")
     if f and not m.get("stale"):
-        lines.append(dim(" " + (T("fits") % (f["free_gb"], "%gB" % f["params_b"]) if f["params_b"]
-                                else T("fits_none") % f["free_gb"]) + (" " + T("fits_multi") if f["multi_gpu"] else "")))
-    facts = month_facts(energy) if energy and width >= 100 and theme().get("flat") else []
+        estimate = fit_label(f).replace("≈", sym("≈", "~")).replace("·", sym("·", "|"))
+        lines.extend(dim(" " + line) for line in wrap(estimate, width - 5))
     at = max(max(vlen(x) for x in lines) + 3, (width - 4) * 5 // 9)
     if facts and at + max(vlen(x) for x in facts) <= width - 4:   # 寬的時候右邊放這個月的數字
         lines += [""] * (len(facts) - len(lines))
         lines = [pad(x, at) + (facts[i] if i < len(facts) else "") for i, x in enumerate(lines)]
     elif pwr is not None:
         lines[pwr] += extra
-    return panel(left, right, lines, width, load, foot=foot)
+    return panel(left, right, lines, width, load, foot=foot, tight=tight)
 
 
 def unlinked_hint(source):
@@ -7867,9 +7893,10 @@ def tag(s, color=None):
     return bold(rgb(color, s)) if color else bold(s)
 
 
-def mpanel(title, lines, width, right="", foot="", foot_right="", level=None, height=None):
+def mpanel(title, lines, width, right="", foot="", foot_right="", level=None, height=None, tight=False):
     """Minerva 的面板：圓角細框；標題列（左邊是什麼、右邊現在怎樣）／主體／來源列（數字從哪來）。
-    level="fail" 時框線變紅。height 給了就把主體補到那麼多列，並排的面板才會等高。"""
+    level="fail" 時框線變紅。height 給了就把主體補到那麼多列，並排的面板才會等高。
+    tight 把來源寫在下框線上，省兩列給資料（矮螢幕用）。"""
     tl, tr, bl, br, h, v = glyphs()[5]
     col = RED if level == "fail" else GREY
     e = lambda x: rgb(col, x)
@@ -7883,6 +7910,8 @@ def mpanel(title, lines, width, right="", foot="", foot_right="", level=None, he
     if height is not None:
         body = body[:height] + [""] * max(0, height - len(body))
     rows += [e(v) + " " + pad(clip(ln, inner - 2), inner - 2) + " " + e(v) for ln in body]
+    if tight and foot and not foot_right and vlen(foot) <= inner - 4:
+        return rows + [e(bl + h) + " " + foot + " " + e(h * (inner - 3 - vlen(foot)) + br)]
     if foot or foot_right:
         l_, r_ = (" " + foot) if foot else "", (foot_right + " ") if foot_right else ""
         rows.append(e(sym("\u251c", "+") + h * inner + sym("\u2524", "+")))
@@ -8627,10 +8656,9 @@ def render_hud(st, width, height, frame, view):
         energy = {r["machine"]: r for r in st["energy"]}
         errors = {a["machine"]: a for a in st["alerts"] if a["kind"] == "machine_unreachable"}
         pw = (width - 2) // 2 if width >= 150 else width
+        n = 2 if width >= 150 else 1
+        rows_of = lambda ps: sum(max(len(p) for p in ps[i:i + n]) for i in range(0, len(ps), n))
         panels, dials = [], []
-        if height and height < 32 and len(st["machines"]) > 1:
-            rows = [machine_compact(m, width - 4) for m in st["machines"]]
-            body += panel(T("machines"), T("h_online") % node_counts(st), rows, width)
         for m in st["machines"]:
             panels.append(machine_panel(m, pw, energy.get(m["machine"])))
             bar_ = rgb(GREY, sym("\u2502", "|"))
@@ -8645,9 +8673,10 @@ def render_hud(st, width, height, frame, view):
         if not panels:
             panels = [panel(bold(T("compute")), "", [dim(" " + T("no_machines"))], width)]
         tall = [p[:1] + d + p[1:] for p, d in zip(panels, dials)] + panels[len(dials):]   # 每台上面加一排小錶盤
-        n = 2 if width >= 150 else 1
-        if len(body) + sum(max(len(p) for p in tall[i:i + n]) for i in range(0, len(tall), n)) <= room:
+        if rows_of(tall) <= room:
             panels = tall   # 全部放得下才加；錶盤的數字下面的長條都有
+        elif rows_of(panels) > room:   # 放不下：來源寫進下框線，讀數和服務一列都不少
+            panels[:len(dials)] = [machine_panel(m, pw, energy.get(m["machine"]), tight=True) for m in st["machines"]]
         if width >= 150:   # 兩欄並排，不要一路往下疊
             for i in range(0, len(panels), 2):
                 body += side_by_side(panels[i], panels[i + 1] if i + 1 < len(panels) else [])
@@ -9441,10 +9470,10 @@ function machineCard(m, energy) {
   card.append(rowBar("CPU", m.cpu_pct, pct(m.cpu_pct)), spark(m.history.cpu, 300, 22));
   if (m.mem_total && m.mem_used != null) {
     const p = 100 * m.mem_used / m.mem_total;
-    card.append(rowBar("MEM", p, `${gib(m.mem_used)}/${gib(m.mem_total)} GiB`));
+    card.append(rowBar("MEM", p, `${gib(m.mem_used, 2)}/${gib(m.mem_total, 2)} GiB`));
   }
   for (const g of m.stale ? [] : m.gpus) {
-    const mem = g.mem_total ? `${gib(g.mem_used || 0, 1)}/${gib(g.mem_total)} GiB` : "";
+    const mem = g.mem_total && g.mem_used != null ? `${gib(g.mem_used, 2)}/${gib(g.mem_total, 2)} GiB` : "";
     card.append(el("div", {class: "gpu"}, el("b", {}, "G" + g.idx),
       bar(g.util),
       el("span", {class: "num"}, pct(g.util)), el("span", {class: "muted"}, mem ? "VRAM " + mem : "VRAM —"),
@@ -9473,8 +9502,7 @@ function machineCard(m, energy) {
         : (s.tok_s ?? m.recent.tok_s) ? el("span", {class: "muted"}, fmt(t.rate_tok, s.tok_s ?? m.recent.tok_s)) : null));
   }
   if (!m.services.length) card.append(el("div", {class: "muted"}, t.no_server));
-  if (!m.stale && m.fits) card.append(el("div", {class: "legend"}, (m.fits.params_b ? fmt(t.fits, m.fits.free_gb, m.fits.params_b + "B")
-                                                       : fmt(t.fits_none, m.fits.free_gb)) + (m.fits.multi_gpu ? " " + t.fits_multi : "")));
+  if (!m.stale && m.fits) card.append(el("div", {class:"legend"}, m.fit_label));
   if (FLAT()) card.append(ft(`${m.host === "local" ? t.local : t.ssh} · ${fmt(t.sampled, dur(m.age) || "0s")}`));
   return card;
 }

@@ -75,6 +75,18 @@ class Golden(unittest.TestCase):
     def test_ascii(self):
         self.check("live-ascii.txt", self.m.render_live(self.st, 90, ascii_=True, theme_name="classic"))
 
+    def test_machine_panel_keeps_watts_and_month_values_with_precise_memory(self):
+        self.m.set_style(color=False, theme="cyber")
+        box = next(x for x in self.st["machines"] if x["machine"] == "gpubox")
+        energy = next(x for x in self.st["energy"] if x["machine"] == "gpubox")
+        for width in (60, 72, 100, 112):
+            lines = self.m.machine_panel(box, width, energy)
+            g0 = next(line for line in lines if "G0 " in line)
+            self.assertIn("29.30/79.65 GiB", g0)
+            self.assertIn("320W", g0)
+            if width >= 100:
+                self.assertIn("2.3 J", "\n".join(lines))
+
     def test_cyber(self):
         self.check("live-cyber.txt", self.m.render_live(self.st, 100, theme_name="cyber"))
 
