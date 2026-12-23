@@ -5746,34 +5746,35 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
     a, b = timeline_window(tl, t)
     # 時刻獨佔一列，活動橫條用滿全寬，右欄的用量不和最後一個刻度共用空間。
     summary = timeline_summary(tl["stats"], today)
-    columns = max(20, (width - 40) // 15)
+    font = min(28, max(16, width // 28))
+    columns = max(20, (width - 40) * 8 // (font * 5))
     title, legend, foot = [wrap(txt, columns) for txt in (summary, T("tl_legend"), T("tl_estimate"))]
     bw, rh = width - 40, 76
-    axis_y = 114 + 31 * (len(title) + len(legend))
-    top = axis_y + 28
+    axis_y = 130 + 36 * (len(title) + len(legend))
+    top = axis_y + 34
     bottom = top + rh * len(rows)
-    h = bottom + 32 * len(foot) + 24
+    h = bottom + 36 * len(foot) + 24
     x = lambda ts: 20 + bw * max(0.0, min(1.0, float(ts - a) / (b - a)))
     o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" '
          'role="img" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">' % (width, h, width, h),
          '<title>%s</title><desc>%s</desc>' % (escape(summary), escape(T("tl_estimate"))),
          '<rect width="100%%" height="100%%" fill="%s" rx="8"/>' % bg]
 
-    def text_at(xx, yy, txt, color=fg, size=22, anchor="start"):
+    def text_at(xx, yy, txt, color=fg, size=font, anchor="start"):
         o.append('<text x="%.1f" y="%d" fill="%s" font-size="%d" text-anchor="%s">%s</text>'
                  % (xx, yy, color, size, anchor, escape(txt)))
 
     hm = lambda ts: time.strftime("%H:%M", time.localtime(ts))
-    text_at(20, 33, time.strftime("%Y-%m-%d", time.localtime(a)) + " · " + T("tl_asof") % hm(min(t, tl["end"])), dimc)
+    text_at(20, 37, time.strftime("%Y-%m-%d", time.localtime(a)) + " · " + T("tl_asof") % hm(min(t, tl["end"])), dimc)
     for i, ln in enumerate(title):
-        text_at(20, 68 + i * 31, ln, fg, 24)
+        text_at(20, 76 + i * 36, ln, fg)
     for i, ln in enumerate(legend):
-        text_at(20, 68 + (len(title) + i) * 31, ln, dimc)
-    text_at(20, axis_y - 31, T("tl_session"), fg)
-    text_at(width - 20, axis_y - 31, T("tl_columns"), fg, 22, "end")
-    ticks = timeline_ticks(a, b, bw, 110)
+        text_at(20, 76 + (len(title) + i) * 36, ln, dimc)
+    text_at(20, axis_y - 37, T("tl_session"), fg)
+    text_at(width - 20, axis_y - 37, T("tl_columns"), fg, font, "end")
+    ticks = timeline_ticks(a, b, bw, 5 * font)
     for col, ts in ticks:
-        text_at(max(56, min(width - 56, 20 + col)), axis_y, hm(ts), dimc, 22, "middle")
+        text_at(max(2 * font, min(width - 2 * font, 20 + col)), axis_y, hm(ts), dimc, font, "middle")
     counts = {}
     for i, r in enumerate(rows):
         y = top + i * rh
@@ -5789,8 +5790,8 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
         duration = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
         totals = "%s · %s token" % (duration, fmt_tok(r["tokens"]))
         span = "  %s–%s" % (hm(first), T("tl_now") if today and first <= t < last else hm(last))
-        text_at(20, y + 14, clip(name, min(19, max(5, bw // 14 - vlen(totals + span) - 2))) + span, color)
-        text_at(width - 20, y + 14, totals, fg, 22, "end")
+        text_at(20, y + 14, clip(name, min(19, max(5, columns - vlen(totals + span) - 3))) + span, color)
+        text_at(width - 20, y + 14, totals, fg, font, "end")
         o.append('<path d="M20 %dh%d" stroke="%s"/>' % (y + 40, bw, line))
         for col, ts in ticks:
             o.append('<path d="M%d %dv16" stroke="%s"/>' % (20 + col, y + 32, dimc))
@@ -5802,7 +5803,7 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
         if tl["start"] <= t < tl["end"] and a <= t <= b:
             o.append('<path d="M%.1f %dv26" stroke="%s" stroke-width="4"/>' % (x(t), y + 27, fg))
     for i, ln in enumerate(foot):
-        text_at(20, bottom + 22 + i * 32, ln, dimc)
+        text_at(20, bottom + 24 + i * 36, ln, dimc)
     o.append("</svg>")
     return "\n".join(o)
 
@@ -10817,7 +10818,7 @@ def persona_short(key):
 
 def render_wrapped_svg(w):
     """1200x630 的分享卡。沒有外部字型、圖片或腳本；只放彙總數字和模型名稱。"""
-    cy, mg, fg, dim = "#67e8f9", "#f472b6", "#e8f1f5", "#8a97a3"
+    cy, mg, fg, dim = "#67e8f9", "#f472b6", "#e8f1f5", "#bcc7d2"
     t = []
     a = t.append
     a('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" '
@@ -10830,15 +10831,16 @@ def render_wrapped_svg(w):
     a('<rect x="14" y="14" width="1172" height="602" rx="18" fill="none" stroke="%s" stroke-opacity="0.55" '
       'stroke-width="2"/>' % cy)
     a('<g font-family="%s">' % svg_escape(SVG_FONT))
-    a(svg_text(60, 84, T("wr_title"), 32, cy, weight="700", spacing=6))
-    a(svg_text(1140, 84, w["label"], 32, mg, anchor="end", weight="700", spacing=4))
+    a(svg_text(60, 84, T("wr_title"), 42, cy, weight="700", spacing=6))
+    a(svg_text(1140, 84, w["label"], 42, mg, anchor="end", weight="700", spacing=4))
     if not w["tokens"]:
-        a(svg_text(60, 330, T("wr_none"), 36, fg))
+        a(svg_text(60, 330, T("wr_none"), 40, fg))
     else:
-        a(svg_text(60, 270, fmt_tok(w["tokens"]), 170, fg, weight="800"))
-        a(svg_text(64, 312, T("wr_tokens_k"), 30, cy, spacing=6))
-        a(svg_text(64, 380, fmt_usd(w["api_equivalent_usd"]), 64, mg, weight="800"))
-        a(svg_text(64, 414, T("wr_value_k"), 29, dim, spacing=2))
+        tokens, amount = fmt_tok(w["tokens"]), fmt_usd(w["api_equivalent_usd"])
+        a(svg_text(60, 244, tokens, min(148, 910 // len(tokens)), fg, weight="800"))
+        a(svg_text(64, 296, T("wr_tokens_k"), 40, cy, spacing=6))
+        a(svg_text(64, 374, amount, min(70, 920 // len(amount)), mg, weight="800"))
+        a(svg_text(64, 419, T("wr_value_k"), 38, dim, spacing=2))
         rows = [(T("wr_days_k"), T("wr_days_card") % (w["active_days"], w["longest_streak"]))]
         if w["peak_hour"] is not None:
             rows.append((T("wr_hour_k"), "%02d:00" % w["peak_hour"]))
@@ -10847,16 +10849,16 @@ def render_wrapped_svg(w):
         pv = w["previous"]
         if pv and pv["tokens_change_pct"] is not None:
             rows.append((T("wr_vs_month" if w["kind"] == "month" else "wr_vs_year"), _sign(pv["tokens_change_pct"])))
-        y = 190
+        y = 154
         for label, val in rows:
-            a(svg_text(1140, y, val, 36, fg, anchor="end", weight="700"))
-            a(svg_text(1140, y + 35, label, 31, "#b7c2cc", anchor="end", spacing=2))
-            y += 82
+            a(svg_text(1140, y, val, min(44, 810 // max(1, vlen(val))), fg, anchor="end", weight="700"))
+            a(svg_text(1140, y + 40, label, 37, "#b7c2cc", anchor="end", spacing=2))
+            y += 96
         if w["persona"]:
-            a(svg_text(60, 478, persona_short(w["persona"]), 30, cy, weight="700"))
-        a(svg_bars(wrapped_bars(w), 60, 500, 1080, 70, cy))
-    a(svg_text(60, 600, "computai", 18, cy, weight="700", spacing=3))
-    a(svg_text(1140, 600, T("wr_tagline"), 18, dim, anchor="end", spacing=2))
+            a(svg_text(60, 478, persona_short(w["persona"]), 39, cy, weight="700"))
+        a(svg_bars(wrapped_bars(w), 60, 505, 1080, 47, cy))
+    a(svg_text(60, 595, "computai", 30, cy, weight="700", spacing=3))
+    a(svg_text(1140, 595, T("wr_tagline"), 30, dim, anchor="end", spacing=2))
     a("</g></svg>\n")
     return "".join(t)
 
