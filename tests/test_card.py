@@ -69,6 +69,14 @@ class Card(unittest.TestCase):
         self.assertIn("prefers-reduced-motion", dark)                    # 動畫可以被系統設定關掉
         self.assertNotEqual(dark, light)
 
+    def test_small_positive_share_in_full_and_compact_cards(self):
+        c = self.card()
+        self.assertEqual(c["models"][-1]["share_pct"], 0)
+        self.assertGreater(c["models"][-1]["tokens"], 0)
+        svg = self.m.render_card_svg(c)
+        self.assertGreaterEqual(svg.count("&lt;1%"), 2)
+        self.assertNotIn(">0%</text>", svg)
+
     def test_escapes_model_and_zh(self):
         self.m.add_usage(self.db, [dict(source="claude", uid="evil", ts=self.m.calendar_ts(2026, 9, 11, 3),
                                         model='<b>"&', output=10 ** 11)])

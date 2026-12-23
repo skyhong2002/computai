@@ -304,6 +304,9 @@ class WrappedSvg(unittest.TestCase):
     def test_share_card(self):
         import xml.etree.ElementTree as ET
         svg = self.m.render_wrapped_svg(self.wrapped())
+        self.assertIn("API value by day", svg)
+        year = dict(self.wrapped(), kind="year", label="2026")
+        self.assertIn("API value by month", self.m.render_wrapped_svg(year))
         root = ET.fromstring(svg)                              # 要是合法的 XML
         self.assertEqual((root.get("width"), root.get("height"), root.get("viewBox")), ("1200", "630", "0 0 1200 630"))
         for bad in ("<script", "<image", "<foreignObject", "href", "@font-face", "@import", "url(http"):
