@@ -2535,7 +2535,7 @@ def device_line(devs):
         elif d["stale"]:
             txt += " (%s)" % (T("dev_stale") % (fmt_dur(d["age"]) if d["age"] is not None else "?"))
         parts.append(rgb(AMBER, txt) if d["error"] or d["stale"] else txt)
-    return " \u00b7 ".join(parts)
+    return sym(" \u00b7 ", " | ").join(parts)
 
 
 def render_devices(devs):
@@ -6499,7 +6499,6 @@ UI = {
         "spent": "spent %s", "local_free": "%s tokens \u00b7 free apart from electricity",
         "win": {"5h": "5-hour limit", "week": "weekly limit"}, "used_up": "used up", "used_pct": "%d%% used",
         "today_worth": "today %s worth", "today_spent": "today %s",
-        "sum_value": "Usage value: %s this month, %s today (at API prices)",
         "wr_team_k": "YOUR TEAM", "wr_team_p": "Your place this week among %d friends, by tokens.",
         "tm_title": "Team this week (totals only)", "tm_empty": "No team totals yet: computai --team publish",
         "tm_who": "who", "tm_change": "vs last", "tm_hours": "agent h", "tm_peak": "at once", "tm_streak": "streak",
@@ -6540,6 +6539,11 @@ UI = {
         "pk_none": "nothing to pick: the limits are used up and no local model is loaded",
         "dev_title": "Devices", "dev_n": "%d devices", "dev_n_stale": "%d stale", "dev_stale": "%s ago, stale", "dev_error": "its file is broken",
         "sum_pay": "Est. month-end bill %s (known charges)",
+        "sp_bill": "EST. BILL · FULL MONTH %s", "sp_subs": "Subscriptions %s", "sp_paid": "%s so far", "sp_power": "Electricity",
+        "sp_rest": "about %s more by month end", "sp_no_power": "Energy unmeasured: electricity not included",
+        "sp_part_power": "Some electricity not included: energy or price unknown", "sp_no_fee": "%s fee not set: not included",
+        "sp_value": "API VALUE · MONTH TO DATE", "sp_incl": "includes %s actually spent",
+        "sp_ratio": "%(pct)s of full %(fee)s/mo fee", "sp_ratios": "API value so far vs full-month fee: %s",
         "over_budget": "over the %s budget",
         "hdr_limit": "%s %s %d%% used", "hdr_left": "%s %s %d%% left", "pct_left": "%d%% left",
         "line_left": "%s %d%% left", "w_left": "LEFT", "w_used": "USED",
@@ -6803,7 +6807,6 @@ UI = {
         "spent": "花了 %s", "local_free": "%s token \u00b7 只花電費",
         "win": {"5h": "5 小時額度", "week": "每週額度"}, "used_up": "已用完", "used_pct": "已用 %d%%",
         "today_worth": "今天價值 %s", "today_spent": "今天 %s",
-        "sum_value": "用量價值：本月 %s、今天 %s（照 API 價格算）",
         "wr_team_k": "小隊", "wr_team_p": "這週在 %d 個朋友裡的名次（照 token）。",
         "tm_title": "小隊這週（只有總數）", "tm_empty": "小隊還沒有資料：computai --team publish",
         "tm_who": "誰", "tm_change": "比上週", "tm_hours": "agent 時", "tm_peak": "最多同時", "tm_streak": "連續天",
@@ -6844,6 +6847,11 @@ UI = {
         "pk_none": "沒有可以選的：額度都用完了，也沒有載入的本地模型",
         "dev_title": "裝置", "dev_n": "%d 台裝置", "dev_n_stale": "%d 台過時", "dev_stale": "%s 前，過時", "dev_error": "匯出檔壞了",
         "sum_pay": "預估月底實付 %s（已知費用）",
+        "sp_bill": "預估實付 · %s 整月", "sp_subs": "訂閱月費 %s", "sp_paid": "已產生：%s", "sp_power": "電費",
+        "sp_rest": "到月底估計再加 %s", "sp_no_power": "尚未量測耗電：電費未計入",
+        "sp_part_power": "部分電費未計入：缺耗電或電價資料", "sp_no_fee": "%s 還沒設月費：未計入",
+        "sp_value": "API 等值 · 本月至今", "sp_incl": "含實際花費 %s",
+        "sp_ratio": "整月月費 %(fee)s 的 %(pct)s", "sp_ratios": "本月至今 API 等值佔整月月費：%s",
         "over_budget": "超過 %s 的預算",
         "hdr_limit": "%s %s已用 %d%%", "hdr_left": "%s %s剩 %d%%", "pct_left": "剩 %d%%",
         "line_left": "%s 剩%d%%", "w_left": "剩下", "w_used": "已用",
@@ -7473,45 +7481,103 @@ def local_panel(st, width):
     return panel(ptitle(3, T("l_title")), state, lines, width, 0, foot=foot)
 
 
-def usage_panel(st, width):
-    """AI 訂閱與花費。金額分兩種，寫清楚：訂閱的是「照 API 價格算的價值」，雲端和 API 是真的花掉的錢。"""
-    lines = []
+def fee_pct(plan):
+    """本月至今的 API 等值佔整月月費幾 %；沒有月費就是 None。"""
+    ratio = plan.get("value_ratio")
+    return None if ratio is None else "<1%" if 0 < ratio < 0.01 else "%d%%" % round(100 * ratio)
+
+
+def bill_lines(st, width, big=False):
+    """整個月預估要付多少，由哪些錢組成、還缺什麼沒算進去。big 用大數字（放不下就寫一般粗體字）。"""
+    f = st["forecast"]
+    usd, amount = f["projected_usd"], fmt_usd(f["projected_usd"])
+    dot = lambda x: x.replace("·", sym("·", "|"))
+    sep = dim(sym(" · ", " | "))
+    title = bold(dot(T("sp_bill") % st["month"]))
+    parts, notes = [], []
+    subs = f.get("subscriptions_usd")
+    if subs:
+        parts.append(dim(T("sp_subs") % fmt_usd(subs)))
+    paid = [(k, v) for k, v in sorted((f.get("variable_by_source") or {}).items()) if v >= 0.005]
+    if paid:
+        names = dict(T("src"), electricity=T("sp_power"))
+        parts.append(dim(T("sp_paid") % " + ".join("%s %s" % (names.get(k, k), fmt_usd(v)) for k, v in paid)))
+    rest = usd - subs - (f.get("variable_so_far_usd") or 0) if subs is not None else 0
+    if rest > 0.015:      # 三個四捨五入過的數相減，一分錢的差不是花費
+        parts.append(dim(T("sp_rest") % fmt_usd(rest)))
+    if st["machines"] and energy_missing(st):
+        notes.append(T("sp_no_power"))
+    elif f.get("missing_electricity"):
+        notes.append(T("sp_part_power"))
+    unset = [T("src").get(x["source"], x["source"]) for x in st["sources"] if x.get("plan_missing")]
+    if unset:
+        notes.append(T("sp_no_fee") % ", ".join(unset))
+    over = rgb(RED, T("over_budget") % fmt_usd(f["budget_usd"])) if f.get("over_budget") and f.get("budget_usd") else ""
+    digits = big_num(amount, color=RED if f.get("over_budget") else None) if big and not _ascii else []
+    room = width - max([vlen(x) for x in digits] + [0]) - 5
+    if digits and room >= 40:
+        side = [title] + [over] * bool(over) + [ln for x in ([sep.join(parts)] if parts else []) + notes for ln in wrap_colored(x, room)]
+        return [" " + ln for ln in side_by_side_many([digits, side], 4)]
+    col = RED if f.get("over_budget") else None if theme().get("flat") else CYAN
+    return [" " + title + "  " + bold(rgb(col, amount) if col else amount) + ("  " + over if over else "")] + \
+        [" " + ln for ln in (wrap_colored(sep.join(parts + notes), width - 1) if parts or notes else [])]
+
+
+def value_line(st):
+    """本月至今照 API 價格值多少；裡面有真的花掉的錢（雲端、API）就說多少。"""
+    sep = dim(sym(" · ", " | "))
+    spent = sum(x["cost_usd"] or 0 for x in st["sources"] if x["source"] not in SUBSCRIPTION_SOURCES and x["source"] != "local")
+    return " " + T("sp_value").replace("·", sym("·", "|")) + "  " + bold(fmt_usd(st["total_cost_usd"])) + sep + \
+        T("today_x") % bold(fmt_usd(st["today_usd"])) + (sep + dim(T("sp_incl") % fmt_usd(spent)) if spent >= 0.005 else "")
+
+
+def usage_panel(st, width, big=False, tight=False):
+    """AI 訂閱與花費。先寫整個月要付多少，再寫本月至今的用量照 API 價格值多少（只供比較，不是帳單）。
+    方案的比例是「本月至今的等值 ÷ 整月月費」，只是比較，不是警示，所以不上狀態色。"""
+    room = width - (4 if theme().get("flat") else 2)
+    lines = bill_lines(st, room, big) + ([] if tight else [""]) + [value_line(st)]
+    lead = len(lines)
     lim = {}
     for r in st["limits"]:
         lim.setdefault(r["source"], []).append(r)
     daily = st.get("daily") or {"days": [], "sources": {}}
+    # 每個來源的走勢都從零到同一個峰值，和網頁花費分頁一致。
+    top = max((v for x in st["sources"] if x["source"] != "local"
+               for v in daily["sources"].get(x["source"], [])), default=0)
     bar_w = 16 if width >= 70 else 10
+    money = max([vlen(fmt_usd(x["cost_usd"])) for x in st["sources"] if x["source"] in SUBSCRIPTION_SOURCES] + [0])
     for x in st["sources"]:
         src = x["source"]
         name = T("src").get(src, src)
         plan = x.get("plan")
         if src == "local":
             val = (st.get("local") or {}).get("api_usd") if local_valued(st) else None
-            lines.append(" %s %s%s" % (bold(cell(name, 14)), T("local_free") % fmt_tok(x["tokens"]),
-                                       dim(sym(" · ≈ ", " | ~ ") + fmt_usd(val) + " " + T("w_at_api")) if val else ""))
+            row = " %s %s" % (bold(cell(name, 14)), T("local_free").replace("·", sym("·", "|")) % fmt_tok(x["tokens"]))
+            worth = dim(sym("≈ ", "~ ") + fmt_usd(val) + " " + T("w_at_api")) if val else ""
+            joined = row + (dim(sym(" · ", " | ")) + worth if worth else "")
+            lines.extend([joined] if vlen(joined) <= room or not worth else [row, " " * 16 + worth])   # 金額和單位不拆開
             continue
+        sep = dim(sym(" \u00b7 ", " | "))
         if src in SUBSCRIPTION_SOURCES:
-            bits = [bold(T("worth") % fmt_usd(x["cost_usd"])) if theme().get("flat")
-                    else rgb(CYAN, T("worth") % fmt_usd(x["cost_usd"]))]
-            if plan:
-                ratio = plan["value_ratio"] or 0
+            bits = [" " * (money - vlen(fmt_usd(x["cost_usd"]))) + bold(fmt_usd(x["cost_usd"]))]
+            pct = fee_pct(plan) if plan else None
+            if pct:
+                bits.append(T("sp_ratio") % {"pct": bold(pct), "fee": fmt_usd(plan["fee_in_range"])} + dim(" (%s)" % plan["name"]))
+            elif plan:
                 bits.append(dim(T("plan_fee") % (fmt_usd(plan["fee_in_range"]), plan["name"])))
-                bits.append((roi_meter(ratio, 12) + " " if theme().get("flat") and not _ascii else "")
-                            + rgb(GREEN if ratio >= 1 else AMBER, T("value_x") % ratio))
             elif x.get("plan_missing"):
-                bits.append(rgb(AMBER, T("plan_unset")))
+                bits.append(T("plan_unset"))
+            if pct and width >= 100 and theme().get("flat") and not _ascii:   # 滿格就是一個月的月費
+                meter = [bits[0], rail(100.0 * plan["value_ratio"], 12) + "  " + bits[1]]
+                bits = meter if 16 + vlen(sep.join(meter)) <= room else bits
         else:
             bits = [rgb(MAG, T("spent") % fmt_usd(x["cost_usd"]))]
-        sep = dim(sym(" \u00b7 ", " | "))
         row = " %s %s" % (bold(cell(name, 14)), sep.join(bits))
-        if vlen(row) <= width - 2:
+        if vlen(row) <= room:
             lines.append(row)
-        else:  # 放不下就把月費、回本換到下一行，對齊在名字後面，不要被框線切掉
+        else:  # 放不下就把月費的比例換到下一行，對齊在名字後面，不要被框線切掉
             lines.append(" %s %s" % (bold(cell(name, 14)), bits[0]))
-            if len(bits) > 2 and vlen(sep.join(bits[1:])) > width - 20:
-                lines.extend(" " * 16 + part for part in bits[1:])
-            elif len(bits) > 1:
-                lines.append(" " * 16 + sep.join(bits[1:]))
+            lines.extend(" " * 16 + part for bit in bits[1:] for part in wrap_colored(bit, room - 16))
         for r in sorted(lim.pop(src, []), key=lambda r: r["window_minutes"] or 0) if not QUOTA_PANEL else []:
             used = r["used_percent"]
             lv = limit_level(used)
@@ -7522,41 +7588,41 @@ def usage_panel(st, width):
                                             gradbar(used, bar_w, lv if theme().get("flat") else None), state, when))
         series = daily["sources"].get(src)
         if series and any(series):
-            lines.append("   %s %s %s" % (dim(cell(T("d14"), 12)), spark(series, len(series), top=max(series), color=CYAN),
-                                           dim(T("today_worth" if src in SUBSCRIPTION_SOURCES else "today_spent")
-                                               % fmt_usd(series[-1]))))
+            chart = "   %s %s %s" % (dim(cell(T("d14"), 12)), spark(series, len(series), top=top, color=CYAN),
+                                       dim("$0-" + fmt_usd(top)))
+            today = T("today_worth" if src in SUBSCRIPTION_SOURCES else "today_spent") % fmt_usd(series[-1])
+            if daily["days"] and len(daily["days"]) == len(series):
+                peak = max(series)
+                detail = T("w_peak") % (fmt_usd(peak), daily["days"][series.index(peak)][-5:]) + sym(" · ", " | ") + today
+                if vlen(chart) + 2 + vlen(detail) <= room:
+                    today = detail
+            if vlen(chart) + 2 + vlen(today) > room:
+                today = T("today_x") % fmt_usd(series[-1])
+            lines.append(chart + "  " + dim(today))
     for src, rows in (lim.items() if not QUOTA_PANEL else []):  # 有額度但這個月還沒有用量的來源
         for r in rows:
             lines.append(" %s %s %s %s" % (bold(cell(T("src").get(src, src), 14)), dim(limit_label(r["name"])),
                                           gradbar(r["used_percent"], bar_w), T("used_pct") % r["used_percent"]))
-    if not lines:
+    if len(lines) == lead:
         lines.append(dim(" " + (T("no_logs") % log_places() if st.get("ledger_empty") else T("no_usage"))))
-    f = st["forecast"]
-    lines.append("")
     if st.get("devices"):   # 多台電腦：每台這個月用了多少、多久前回報
-        lines.append(" " + dim(T("dev_title")) + "  " + device_line(st["devices"]))
-    value = " " + T("sum_value") % (bold(fmt_usd(st["total_cost_usd"])), bold(fmt_usd(st["today_usd"])))
-    if not theme().get("flat"):
-        lines.append(value)
-    pay = bold(rgb(RED, fmt_usd(f["projected_usd"])) if f.get("over_budget") else
-               fmt_usd(f["projected_usd"]) if theme().get("flat") else rgb(CYAN, fmt_usd(f["projected_usd"])))
-    lines.append(" " + T("sum_pay") % pay + (("  " + rgb(RED, T("over_budget") % fmt_usd(f["budget_usd"])))
-                                            if f.get("over_budget") else "")
-                 + (dim("  " + T("no_energy")) if st["machines"] and energy_missing(st) else ""))
-    if theme().get("flat"):   # 真的要付的錢在前；等值價值緊鄰下框線的「照 API 價格算」
-        lines.append(value)
+        row = margin = " " + dim(T("dev_title")) + "  "
+        for dev in st["devices"]:
+            item = device_line([dev])
+            joined = row + (sym(" · ", " | ") if row != margin else "") + item
+            if row != margin and vlen(joined) > room:
+                lines.append(row)
+                row = " " * vlen(margin) + item
+            else:
+                row = joined
+        lines.append(row)
     if source_rounding(st):
         lines.append(" " + dim(T("round_note")))
-    room = width - (4 if theme().get("flat") else 2)
     lines = [part for line in lines for part in
              ([line] if vlen(line) <= room else wrap_colored(line, room, "   "))]
     if not theme().get("flat"):
         return panel(bold(T("usage")) + " " + dim(st["month"]), dim(T("api_equiv")), lines, width, 0)
-    # cyber：右上角是狀態字（幾個額度用完／快用完），「金額怎麼算」是來源，放在下框線
-    full = sum(1 for r in st["limits"] if (r["used_percent"] or 0) >= LIMIT_FAIL)
-    high = sum(1 for r in st["limits"] if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
-    state = rgb(RED, T("n_used_up") % full) if full else rgb(AMBER, T("n_high") % high) if high else ""
-    return panel(ptitle(4, T("usage")) + " " + dim(st["month"]), "", lines, width, 0, foot=dim(T("api_equiv")))
+    return panel(ptitle(4, T("usage")) + " " + dim(st["month"]), "", lines, width, 0, foot=dim(T("api_equiv")), tight=tight)
 
 
 def daily_panel(st, width):
@@ -7923,19 +7989,6 @@ def mpanel(title, lines, width, right="", foot="", foot_right="", level=None, he
 
 def hud_frame(title, lines, width, right=""):
     return mpanel(tag(title), lines, width, right)
-
-
-def roi_meter(ratio, width=16):
-    """回本表：一倍的地方有刻度，滿格是三倍。"""
-    filled = int(round(min(1.0, (ratio or 0) / 3.0) * width))
-    one = width // 3
-    out = ""
-    for i in range(width):
-        on = i < filled
-        ch = sym("\u2501", "#" if on else ".")
-        col = (GREEN if (ratio or 0) >= 1 else AMBER) if on else GREY
-        out += rgb(MAG if i == one and not on else col, sym("\u2503", "|") if i == one and not on else ch)
-    return out
 
 
 def seg_meter(pct, width=24, color=None, mark=None):
@@ -8446,11 +8499,10 @@ def render_mission(st, width, height, frame):
         if devs:
             bad = sum(1 for d in devs if d["stale"] or d["error"])
             info.append(dim(T("dev_n") % len(devs)) + (rgb(AMBER, " · " + T("dev_n_stale") % bad) if bad else ""))
-        for item in st["sources"]:
-            if item.get("plan"):
-                ratio = item["plan"]["value_ratio"] or 0
-                info.append(T("src").get(item["source"], item["source"]) + " " + roi_meter(ratio, 10) +
-                            " " + rgb(GREEN if ratio >= 1 else AMBER, "%.1fx" % ratio))
+        ratios = [T("src").get(x["source"], x["source"]) + " " + bold(fee_pct(x["plan"]))
+                  for x in st["sources"] if x.get("plan") and fee_pct(x["plan"])]
+        if ratios:   # 兩個數字的意思寫在前面，不畫沒有刻度說明的量表
+            info.append(dim(T("sp_ratios") % "") + dim(" · ").join(ratios))
         row = ""
         for part in info:
             if row and vlen(row + part) + 3 > width:
@@ -8458,7 +8510,7 @@ def render_mission(st, width, height, frame):
                 row = ""
             row += ("   " if row else " ") + part
         if row:
-            out.append(row)
+            out.extend(wrap_colored(row, width))
     # ── 機器表＋需要處理（寬的話中間加用量甜甜圈）──
     side = width >= 100
     aw = max(36, width // 3) if side else width
@@ -8576,25 +8628,19 @@ def machine_row(m, width):
 
 
 def spend_lines(st, width):
-    """花費摘要：每個訂閱值多少、回本幾倍，本地模型的價值，這個月實際要付多少。"""
-    out = []
-    f = st["forecast"]
-    pay = fmt_usd(f["projected_usd"])
-    for ln in wrap(T("sum_pay") % pay, max(20, width - 1)):   # 真的要付的錢排第一；太長就折行，不要被框線切掉
-        out.append(" " + (ln.replace(pay, bold(rgb(RED, pay) if f.get("over_budget") else pay), 1) if pay in ln else ln))
-    if st["machines"] and energy_missing(st):
-        out.append(" " + dim(T("no_energy")))
+    """花費摘要：整個月要付多少，再來是每個訂閱本月至今值多少、佔整月月費幾 %，本地模型的價值。"""
+    out = bill_lines(st, width) + [value_line(st)]
     for x in st["sources"]:
         name = T("src").get(x["source"], x["source"])
         plan = x.get("plan")
         if x["source"] == "local":
             lo = st.get("local") or {}
             val = (sym(" \u2248 ", " ~ ") + fmt_usd(lo["api_usd"]) + " " + T("w_at_api")) if lo.get("api_usd") else ""
-            out.append(" %s %s%s" % (bold(cell(name, 13)), T("local_free") % fmt_tok(x["tokens"]), dim(val)))
+            out.append(" %s %s%s" % (bold(cell(name, 13)), T("local_free").replace("·", sym("·", "|")) % fmt_tok(x["tokens"]), dim(val)))
         elif plan:
-            ratio = plan["value_ratio"] or 0
-            out.append(" %s %s %s" % (bold(cell(name, 13)), T("worth") % fmt_usd(x["cost_usd"]),
-                                      rgb(GREEN if ratio >= 1 else AMBER, sym("\u00b7 ", "| ") + T("value_x") % ratio)))
+            pct, fee = fee_pct(plan), fmt_usd(plan["fee_in_range"])
+            out.append(" %s %s%s" % (bold(cell(name, 13)), fmt_usd(x["cost_usd"]), dim(sym(" \u00b7 ", " | ")) + (
+                T("sp_ratio") % {"pct": bold(pct), "fee": fee} if pct else T("plan_fee") % (fee, plan["name"]))))
         else:
             out.append(" %s %s" % (bold(cell(name, 13)), T("worth" if x["source"] in SUBSCRIPTION_SOURCES else "spent")
                                    % fmt_usd(x["cost_usd"])))
@@ -8696,9 +8742,16 @@ def render_hud(st, width, height, frame, view):
         if len(top) + len(body) <= room:   # 錶盤的數字表格裡都有，放不下就不畫
             body = top + body
     elif view == "spend":
-        usage, rest = usage_panel(st, width), alerts_panel(st, width) + advice_panel(st, width)
+        rest = alerts_panel(st, width) + advice_panel(st, width)
         chart = daily_panel(st, width) if width >= 100 else []
-        body += usage + (chart if len(usage) + len(chart) + len(rest) <= room else []) + rest
+        charts = [chart, []] if chart else [[]]
+        # 放不下時依序讓出：來源列併進框線、大數字、耗電說明，最後才是每日歷史
+        for chart, hint_, big, tight in ((c, h, b, t) for c in charts for h in (len(energy_hint(st, width - 2)), 0)
+                                         for b in (width >= 100, False) for t in (False, True)):
+            usage = usage_panel(st, width, big, tight)
+            if len(usage) + len(chart) + len(rest) + hint_ <= room:
+                break
+        body += usage + chart + rest
         if st.get("team"):   # 小隊排行榜（只讀本機的 clone，不連網）
             body += panel(ptitle(5, T("tm_title")), "", [" " + clip(ln, width - 6) for ln in render_team(st["team"]).splitlines()[1:]], width, 0)
     elif view == "timeline":
@@ -8823,9 +8876,13 @@ def live_viewport(text, cols, rows, offset=0):
     room = height - fixed - 1
     offset = min(max(offset, 0), max(0, len(body) - room))
     pos = "%d-%d/%d" % (offset + 1, offset + room, len(body))
-    keys = T("scroll_keys").replace("·", sym("·", "|"))
-    if theme().get("flat") and vlen(keys) + len(pos) + 8 <= cols:
-        keys = "1-6  " + keys
+    dot = sym(" · ", " | ")
+    keys = T("scroll_keys").split(" · ")
+    if theme().get("flat"):    # 放不下先拿掉 g/G、再拿掉 f/b；怎麼換分頁、捲動和離開留到最後
+        full = [T("hud_keys")[0]] + keys
+        keys = next((k for k in (full, full[:3] + full[4:], full[:2] + full[4:])
+                     if vlen(dot.join(k)) + len(pos) + 2 <= cols), keys)
+    keys = dot.join(keys)
     footer = bold(pos) + "  " + dim(keys)
     visible = lines[:fixed] + body[offset:offset + room] + [footer]
     return "\n".join(clip(ln, cols) for ln in visible), offset

@@ -247,7 +247,9 @@ class Dashboard(unittest.TestCase):
                 for ascii_, theme in ((False, "cyber"), (True, "cyber"), (False, "classic")):
                     page = self.m.render_live(st, width, height=23, ascii_=ascii_, theme_name=theme, view="overview")
                     self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()), (lang, width, theme))
-                    flat = re.sub(r"[\s\u2502|]+", "", page)
+                    squash = lambda x: re.sub(r"[\s\u2502|]+", "", x)
+                    flat = squash(page) + (squash("".join(ln[(width - 2) // 2 + 2:] for ln in page.splitlines()))
+                                           if width >= 110 else "")       # ASCII 寬版左右並排：右欄自己接起來看
                     for cmd, key in (("--doctor", "em_doctor"), ("--sync", "em_sync")):
                         self.assertIn(cmd, page)
                         self.assertIn(re.sub(r"\s+", "", self.m.T(key)), flat, (lang, width, theme))
@@ -521,6 +523,145 @@ class Dashboard(unittest.TestCase):
         page = self.m.render_live(self.st, 72, height=23, color=True, theme_name="cyber", view="overview")
         self.assertIn("38;2;248;113;113m$299.99", page)            # 超過預算：紅字
 
+    def plans(self, **forecast):
+        """兩個訂閱、一個雲端：本月至今用了多少、整月月費多少。"""
+        plan = lambda name, fee, ratio: {"name": name, "usd": fee, "fee_in_range": fee, "value_ratio": ratio}
+        src = lambda s, usd, **kw: dict(dict(source=s, cost_usd=usd, tokens=1000, requests=1, plan=None, plan_missing=False), **kw)
+        days = ["2026-09-%02d" % d for d in range(8, 22)]
+        f = dict({"projected_usd": 300.0, "subscriptions_usd": 300.0, "variable_so_far_usd": 0.0, "variable_by_source": {},
+                  "missing_electricity": True}, **forecast)
+        return dict(self.st, limits=[], alerts=[], energy=[], forecast=f, total_cost_usd=323.66, today_usd=9.38,
+                    sources=[src("claude", 77.66, plan=plan("Claude Max 5x", 100.0, 0.78)),
+                             src("codex", 246.0, plan=plan("ChatGPT Pro", 200.0, 1.23))],
+                    daily={"days": days, "sources": {"claude": [2.0] * 14, "codex": [3.0] * 14}})
+
+    def test_spend_reads_the_full_month_bill_before_any_api_value(self):
+        self.addCleanup(self.m.set_lang, "en")
+        st = self.plans()
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for ascii_ in (False, True):
+                bill, value = (self.m.T(k).replace("\u00b7", "|" if ascii_ else "\u00b7") for k in ("sp_bill", "sp_value"))
+                for width, height in ((60, 60), (72, 23), (112, 37), (112, 60), (160, 40)):
+                    page = self.m.render_live(st, width, height=height, ascii_=ascii_, theme_name="cyber", view="spend")
+                    where = (lang, ascii_, width, height)
+                    self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()), where)
+                    top = page.index(bill % "2026-09")
+                    self.assertLess(top, page.index(value), where)
+                    first = page.index("$ \u2580") if width >= 100 and not ascii_ else page.index("$")
+                    self.assertLess(first, page.index(value), where)
+                    self.assertLess(page.index("$300.00"), page.index("$323.66"), where)
+                    self.assertLess(page.index("$323.66"), page.index("$77.66"), where)
+                    squash = lambda x: re.sub(r"[\s\u2502|]", "", x)
+                    for word in ("Claude Max 5x", "78%", "123%", self.m.T("d14"), "$9.38"):   # 來源、比例、歷史都在
+                        self.assertIn(squash(word), squash(page), where)
+                    if width < 100 or ascii_:
+                        self.assertIn(squash(self.m.T("sp_no_power")), squash(page), where)
+                    else:
+                        self.assertIn(self.m.T("sp_no_power"), page, where)
+
+    def test_terminal_sparks_share_the_visible_sources_peak(self):
+        self.m.set_lang("en")
+        st = self.plans()
+        st["daily"]["sources"]["hidden"] = [999.0] * 14
+        for width in (60, 72, 112):
+            page = self.m.render_live(st, width, height=37, theme_name="cyber", view="spend")
+            trends = [line for line in page.splitlines() if "last 14 days" in line and "$0-" in line]
+            self.assertEqual(len(trends), 2)
+            for line, amount in zip(trends, ("$2.00", "$3.00")):
+                self.assertIn("$0-$3.00", line)
+                self.assertIn("today " + amount, line)
+                if width >= 100:
+                    self.assertIn("Peak " + amount, line)
+            self.assertNotEqual(*(line.split("days ")[1].split(" $0-")[0] for line in trends))
+
+    def test_plan_ratios_are_neutral_and_name_both_amounts(self):
+        self.m.set_lang("en")
+        self.addCleanup(self.m.set_style)
+        st = self.plans()
+        colours = ("38;2;251;191;36m", "38;2;74;222;128m", "38;2;248;113;113m")      # 琥珀、綠、紅
+        for width in (72, 112):
+            for ln in self.m.render_live(st, width, color=True, height=60, theme_name="cyber", view="spend").splitlines():
+                if "/mo fee" in ln:
+                    self.assertFalse([c for c in colours if c in ln], ln)
+            page = self.m.ANSI.sub("", self.m.render_live(st, width, color=True, height=60, theme_name="cyber", view="spend"))
+            self.assertIn("78% of full $100.00/mo fee (Claude Max 5x)", page)
+            self.assertIn("123% of full $200.00/mo fee (ChatGPT Pro)", page)
+        for width in (100, 112):
+            page = self.m.render_live(st, width, color=True, height=60, theme_name="cyber", view="overview")
+            line = next(ln for ln in page.splitlines() if "78%" in self.m.ANSI.sub("", ln))
+            self.assertFalse([c for c in colours if c in line])
+            self.assertIn("API value so far vs full-month fee: Claude Code 78% \u00b7 Codex 123%", self.m.ANSI.sub("", line))
+            self.assertNotRegex(self.m.ANSI.sub("", page), r"\d\.\dx")
+        self.assertEqual([self.m.fee_pct({"value_ratio": v}) for v in (None, 0, 0.004, 0.78, 24.5)],
+                         [None, "0%", "<1%", "78%", "2450%"])
+
+    def test_bill_lists_what_it_contains_and_what_is_missing(self):
+        self.m.set_lang("en")
+        self.m.set_style(color=False, theme="cyber")
+        st = self.plans(projected_usd=325.5, variable_so_far_usd=15.25, variable_by_source={"electricity": 1.25, "runpod": 14.0})
+        measured = {"machine": "mac", "energy_measured": True, "kwh": 5.0, "energy_cost_usd": 1.25}
+        text = " ".join(self.m.bill_lines(dict(st, energy=[measured]), 200))
+        for word in ("$325.50", "Subscriptions $300.00", "Electricity $1.25", "$14.00 so far", "about $10.25 more by month end",
+                     "Some electricity not included"):
+            self.assertIn(word, text)
+        st["forecast"]["missing_electricity"] = False
+        self.assertNotIn("not included", " ".join(self.m.bill_lines(dict(st, energy=[measured]), 200)))
+        st["sources"][0].update(plan=None, plan_missing=True)
+        self.assertIn("Claude Code fee not set: not included", " ".join(self.m.bill_lines(st, 200)))
+        st["forecast"].update(over_budget=True, budget_usd=200.0)
+        for big in (False, True):
+            self.assertIn("over the $200.00 budget", "\n".join(self.m.bill_lines(st, 108, big)))
+        st["sources"].append(dict(source="runpod", cost_usd=14.0, tokens=0, plan=None))
+        self.assertIn("includes $14.00 actually spent", self.m.value_line(st))      # 合計裡有真的花掉的錢
+
+    def test_short_machines_tab_shows_every_reading_once(self):
+        self.addCleanup(self.m.set_lang, "en")
+        mac = self.st["machines"][0]
+        gpu = dict(vendor="nvidia", model="RTX", util=90, mem_used=30000, mem_total=81920, temp=70, power=320, history=[90], idx=0)
+        box = dict(mac, machine="gpubox", gpus=[gpu, dict(gpu, idx=1)], ai_active=True)
+        st = dict(self.st, machines=[box, mac], energy=[],
+                  limits=[dict(self.quotas()[0], eta_full=42600, resets_in=259200)], alerts=[])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            page = self.m.render_live(st, 72, height=23, theme_name="cyber", view="machines")
+            visible, _ = self.m.live_viewport(page, 72, 24)
+            self.assertEqual(visible.splitlines(), page.splitlines())                 # 不用捲動
+            for name in ("gpubox", "mac"):
+                self.assertEqual(sum(ln.startswith("\u256d\u2500 " + name) for ln in page.splitlines()), 1)
+            for word, count in (("ollama:11434", 2), ("CPU", 2), ("MEM", 2), ("G0", 2), ("G1", 1), ("PWR", 2), (" SSH ", 2),
+                                ("\u25cf mac", 0), ("\u25cf gpubox", 0)):
+                self.assertEqual(page.count(word), count, (lang, word))
+        self.m.set_lang("en")
+        tall = self.m.render_live(st, 72, height=60, theme_name="cyber", view="machines")
+        self.assertIn("\u251c", tall)                                                 # 有空間就保留原本的來源列
+
+    def test_ascii_stale_sample_retains_hardware_without_live_estimates(self):
+        m = self.m
+        m.set_lang("en")
+        m.set_style(ascii_=True, theme="classic")
+        machine = m.latest_samples(self.db, 1790000400)[0]
+        compact = m.machine_compact(machine, 72)
+        detail = "\n".join(m.machine_panel(machine, 112))
+        for text in (compact, detail):
+            text.encode("ascii")
+            self.assertIn("stale", text)
+            self.assertIn("Apple M3", text)
+            self.assertNotIn("no GPU", text)
+        self.assertNotIn("0 W", detail)
+        self.assertNotIn("free:", detail)
+
+    def test_short_screen_flags_old_limit_and_keeps_plan_cost_without_activity(self):
+        self.m.set_lang("en")
+        self.st["limits"][0].update(age=25200, used_percent=20)
+        page = self.m.render_live(self.st, 80, height=23, theme_name="cyber", view="overview")
+        self.assertIn("seen 7h00m ago", page)
+        st = dict(self.st, ledger_empty=True, sources=[], machines=[], limits=[], alerts=[], devices=[],
+                  forecast={"projected_usd": 100.0})
+        page = self.m.render_live(st, 80, height=23, theme_name="cyber", view="overview")
+        self.assertIn("$100.00", page)
+        self.assertIn("--doctor", page)
+
     def test_short_screen_keeps_quota_reset_and_machine_readings(self):
         self.m.set_lang("en")
         page = self.m.render_live(self.st, 72, height=23, theme_name="cyber", view="overview")
@@ -675,6 +816,14 @@ class Web(unittest.TestCase):
         r, body = self.get("/metrics")
         self.assertIn("version=0.0.4", r.getheader("Content-Type"))
         self.assertEqual(self.get("/nope")[0].status, 404)
+
+    def test_old_snapshot_is_flagged_until_the_next_update(self):
+        for age, expected in ((3600, "1"), (0, None)):
+            self.state["state"] = {"time": int(self.m.now()) - age}
+            r, body = self.get("/api/state")
+            self.assertEqual(r.status, 200)
+            self.assertIn('"time"', body)
+            self.assertEqual(r.getheader("X-ComputAI-Stale"), expected)
 
     def test_old_snapshot_is_flagged_until_the_next_update(self):
         for age, expected in ((3600, "1"), (0, None)):

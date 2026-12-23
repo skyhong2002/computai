@@ -29,14 +29,15 @@ o ComputAI  2026-09-21 14:13:20
 | 75% of free RAM ~ 1.8 GiB | ~1.5B (4-bit)                                              |
 +----------------------------------------------------------------------------------------+
 +-- AI SUBSCRIPTIONS & SPEND 2026-09 ------------------ API value is for comparison only +
-| Claude Code    used $14.40 worth | monthly fee not set (computai --setup)              |
-|   last 14 days ..........~..# today $10.40 worth                                       |
-| Codex          used $1.10 worth | monthly fee not set (computai --setup)               |
-|   last 14 days .............# today $1.10 worth                                        |
-| Local models   438k tokens · free apart from electricity | ~ $0.67 at API prices       |
+| EST. BILL | FULL MONTH 2026-09  $0.01                                                  |
+| Electricity $0.01 so far | Claude Code, Codex fee not set: not included                |
 |                                                                                        |
-| Usage value: $15.50 this month, $11.50 today (at API prices)                           |
-| Est. month-end bill $0.01 (known charges)                                              |
+| API VALUE | MONTH TO DATE  $15.50 | today $11.50                                       |
+| Claude Code    $14.40 | monthly fee not set (computai --setup)                         |
+|   last 14 days ..........~..# $0-$10.40  Peak $10.40 on 09-21 | today $10.40 worth     |
+| Codex           $1.10 | monthly fee not set (computai --setup)                         |
+|   last 14 days ............._ $0-$10.40  Peak $1.10 on 09-21 | today $1.10 worth       |
+| Local models   438k tokens | free apart from electricity | ~ $0.67 at API prices       |
 +----------------------------------------------------------------------------------------+
 +-- ALERTS --------------------------------------------------------------------------- 1 +
 | ! Codex weekly limit has only 7% left - resets in 8h20m                                |

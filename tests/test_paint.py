@@ -177,6 +177,40 @@ class LiveViewport(unittest.TestCase):
         self.assertIn("j/k", last.splitlines()[-1])
         self.assertEqual(m.live_viewport(data, 72, 40, end), (data, 0))
 
+    def test_scrolling_footer_says_what_the_digits_do(self):
+        m = helpers.load()
+        self.addCleanup(m.set_lang, "en")
+        self.addCleanup(m.set_style)
+        data = "header\ntabs\n" + "".join("row %s\n" % i for i in range(130)) + "old footer"
+        for lang, tabs, quit_ in (("en", "1-6 switch tabs", "q quit"), ("zh", "1-6 切換分頁", "q 離開")):
+            m.set_lang(lang)
+            for ascii_ in (False, True):
+                m.set_style(theme="cyber", ascii_=ascii_)
+                for cols in (60, 72, 112):
+                    for offset in (0, 100):
+                        foot = m.live_viewport(data, cols, 24, offset)[0].splitlines()[-1]
+                        for word in (tabs, "j/k", quit_):
+                            self.assertIn(word, foot, (lang, cols))
+                        self.assertLessEqual(m.vlen(foot), cols)
+                        if cols >= 72:
+                            self.assertIn("g/G", foot)
+                        if ascii_ and lang == "en":
+                            foot.encode("ascii")
+        m.set_lang("en")
+        m.set_style(theme="classic")                    # classic 沒有分頁，不提數字鍵
+        self.assertNotIn("1-6", m.live_viewport(data, 112, 24)[0].splitlines()[-1])
+
+    def test_tight_panel_moves_the_source_into_the_border(self):
+        m = helpers.load()
+        self.addCleanup(m.set_style)
+        m.set_style(theme="cyber")
+        full, tight = (m.mpanel("T", ["a"], 30, foot="SSH", tight=x) for x in (False, True))
+        self.assertEqual(len(full) - len(tight), 2)
+        self.assertIn(" SSH ", tight[-1])
+        self.assertTrue(tight[-1].startswith("\u2570") and tight[-1].endswith("\u256f"))
+        self.assertEqual({m.vlen(x) for x in tight}, {30})
+        self.assertIn("x" * 40, "\n".join(m.mpanel("T", ["a"], 44, foot="x" * 40, tight=True)))   # 太長就用原本的來源列
+
     def test_classic_scroll_respects_short_and_narrow_terminals(self):
         m = helpers.load()
         m.set_style(theme="classic", ascii_=True)
