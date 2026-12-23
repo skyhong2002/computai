@@ -7748,9 +7748,13 @@ def render_mission(st, width, height, frame):
                                                T("m_left") if _limit_view == "left" else T("m_used"))) for r in limits] + [0])
     heroes = [] if compact else [limit_hero(r, cw, bw) for r in limits]
     if not two and len(heroes) > 1 and width < 100:   # 窄的時候只有最吃緊的那個畫大，其他一行
-        heroes = heroes[:1] + [[cell(bold("%s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]))), 26) +
-                                limit_gauge(r, max(8, cw - 40)) + " " + bold(pct_word(r["used_percent"] or 0))]
-                               for r in limits[1:]]
+        heroes = heroes[:1]
+        for r in limits[1:]:
+            name = "%s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]))
+            note = bold(pct_word(r["used_percent"] or 0))
+            if (r.get("age") or 0) > LIMIT_STALE:
+                note += "  " + limit_note(r)
+            heroes.append([cell(bold(name), 26) + limit_gauge(r, max(4, cw - 27 - vlen(note))) + " " + note])
     body = []
     for i in range(0, len(heroes), 2 if two else 1):
         grp = heroes[i:i + (2 if two else 1)]
@@ -8992,7 +8996,7 @@ function render(st) {
   $("#start").hidden = !empty;
   for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = empty;
   if (empty) $("#start").replaceChildren(el("h2", {}, t.w_no_usage),
-    st.forecast.projected_usd ? el("p", {}, fmt(t.sum_pay, usd(st.forecast.projected_usd))) : null,
+    ...(st.forecast.projected_usd ? [el("p", {}, fmt(t.sum_pay, usd(st.forecast.projected_usd)))] : []),
     el("p", {}, t.w_start, el("code", {}, "computai --doctor")),
     el("p", {}, t.w_sync, el("code", {}, "computai --sync")), el("p", {class:"muted"}, t.w_no_machines));
   const labels = [t.tab_overview, t.w_compute, t.tab_spend];

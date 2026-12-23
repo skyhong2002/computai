@@ -68,6 +68,14 @@ class Dashboard(unittest.TestCase):
         self.assertIn("$100.00", page)
         self.assertIn("--doctor", page)
 
+    def test_narrow_second_quota_shows_its_own_age(self):
+        self.m.set_lang("en")
+        old = dict(self.st["limits"][0], source="claude", age=7 * 3600, used_percent=70)
+        self.st["limits"].append(old)
+        for height in (23, 38):
+            page = self.m.render_live(self.st, 72, height=height, theme_name="cyber", view="overview")
+            self.assertIn("seen 7h00m ago", page)
+
     def test_overview_labels_full_month_value_and_estimated_bill(self):
         self.m.set_lang("en")
         self.st.update(total_cost_usd=111.27, forecast={"projected_usd": 300})
