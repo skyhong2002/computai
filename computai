@@ -6138,6 +6138,10 @@ UI = {
         "w_today": "Today's usage worth", "w_month": "Usage worth this month", "w_forecast": "You'll pay this month", "w_days_left": "%d days left",
         "w_at_api": "at API prices", "w_power": "Power", "w_compute": "Compute", "w_usage": "AI subscriptions & spend", "w_last14": "last 14 days",
         "w_no_machines": "No machines yet. Add them under [machines] in config.ini.",
+        "w_start": "Check which sources ComputAI can detect on the host.",
+        "w_sync": "After using a supported tool, import usage on the host. This page refreshes automatically.",
+        "w_updated": "Updated", "w_retry": "Retry", "w_loading": "Waiting for the first sample…",
+        "w_offline": "Cannot refresh. Retrying automatically.", "w_stored": "Showing the last sample.",
         "w_no_usage": "No usage yet.", "w_requests": "requests", "w_tokens": "tokens",
         "w_kwh_month": "kWh this month", "w_cloud": "Cloud GPUs", "w_cols": ["Instance", "GPU", "Status", "GPU use", "Price"],
         "w_prices": "prices from prices.ini", "w_tagline": "where your compute and AI money goes",
@@ -6390,6 +6394,10 @@ UI = {
         "w_today": "今天用量價值", "w_month": "本月用量價值", "w_forecast": "本月實際約要付", "w_days_left": "還有 %d 天",
         "w_at_api": "照 API 價格算", "w_power": "功耗", "w_compute": "算力", "w_usage": "AI 訂閱與花費", "w_last14": "近 14 天",
         "w_no_machines": "還沒有機器。在 config.ini 的 [machines] 加上去。",
+        "w_start": "在執行 ComputAI 的主機上檢查可偵測的資料來源。",
+        "w_sync": "使用支援的工具後，在主機匯入用量。這個頁面會自動更新。",
+        "w_updated": "更新於", "w_retry": "重試", "w_loading": "正在等待第一筆資料…",
+        "w_offline": "無法更新，將自動重試。", "w_stored": "目前顯示上次的資料。",
         "w_no_usage": "還沒有用量。", "w_requests": "個請求", "w_tokens": "token",
         "w_kwh_month": "本月度數", "w_cloud": "雲端 GPU", "w_cols": ["機器", "GPU", "狀態", "GPU 使用率", "價格"],
         "w_prices": "價格取自 prices.ini", "w_tagline": "一眼看完你的算力和 AI 花費",
@@ -8134,8 +8142,14 @@ WEB_HTML = """<!doctype html>
 <header>
   <div class="brand"><b>COMPUTAI</b><span id="tagline">where your compute and AI money goes</span></div>
   <div id="clock"></div>
+  <nav hidden>
+    <a href="#verdict"></a><a href="#h-compute"></a><a href="#h-usage"></a>
+  </nav>
 </header>
-<main>
+<div id="connection" role="status"><span>Loading ComputAI…</span><button type="button" hidden>Retry</button></div>
+<noscript>Enable JavaScript to refresh the dashboard, or run <code>computai --once</code>.</noscript>
+<main hidden>
+  <section id="start" class="card" hidden></section>
   <section id="verdict" class="verdict" aria-live="polite"></section>
   <section id="quota" class="card quota"></section>
   <div id="line"></div>
@@ -8175,6 +8189,30 @@ header { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding
 .brand span { color:var(--dim); margin-left:10px; letter-spacing:0; font-weight:400; font-size:12px; }
 #line { flex:1; color:var(--text); min-width:0; overflow-wrap:anywhere; }
 #clock { color:var(--dim); }
+[hidden] { display:none !important; }
+header { position:sticky; top:0; z-index:2; background:var(--bg); }
+header, main, footer { max-width:1520px; margin:auto; }
+#clock { margin-left:auto; font-variant-numeric:tabular-nums; }
+nav { display:flex; gap:4px; text-transform:uppercase; letter-spacing:.06em; }
+a, button { color:var(--text); padding:10px 12px; font:inherit; line-height:22px; text-decoration:none;
+  background:var(--panel); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+a:hover, button:hover { border-color:var(--dim); }
+#connection, noscript, #start { display:block; margin:10vh auto; max-width:560px; padding:24px; line-height:1.6; }
+#connection { display:flex; align-items:center; gap:16px; justify-content:center; }
+#connection.warn { position:sticky; top:0; z-index:3; background:var(--panel); color:var(--warn); margin:0 auto; padding:12px; max-width:100%; }
+#start h2 { font-size:20px; margin:0; }
+#start code { display:block; padding:10px 0; color:var(--accent); font-size:16px; }
+#start p { margin:12px 0; }
+#start p:last-child { margin-bottom:0; }
+#verdict, .sec { scroll-margin-top:88px; }
+@media (max-width:900px) {
+  .brand span { display:none; }
+  nav { width:100%; }
+  nav a { text-align:center; flex:1; padding:10px 2px; font-size:13px; }
+  #verdict, .sec { scroll-margin-top:115px; }
+}
+@media (max-height:440px) { header { position:static; } #verdict, .sec { scroll-margin-top:8px; } }
 main { padding:12px 16px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; }
 .tile { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
@@ -8428,7 +8466,7 @@ function verdictBand(v) {
   if (v.items.length) kids.push(el("span", {class: "head"}, v.items[0][1]));
   if (v.items.length > 1) kids.push(el("div", {class: "more"},
     ...v.items.slice(1).map(([lv, txt]) => el("span", {class: "lv-" + lv}, "· " + txt))));
-  box.replaceChildren(...kids);
+  if (box.textContent !== kids.map(k => k.textContent).join("")) box.replaceChildren(...kids);
 }
 let t = {src: {}};
 const fmtn = (s, o) => s.replace(/%%|%\((\w+)\)[sd]/g, (m, k) => m === "%%" ? "%" : String(o[k]));
@@ -8660,12 +8698,23 @@ function render(st) {
   t = st.ui || t;
   document.documentElement.dataset.theme = st.theme || "classic";
   document.documentElement.lang = st.lang === "zh" ? "zh-Hant" : "en";
+  const empty = st.ledger_empty && !st.limits.length && !st.machines.length && !st.cloud.length &&
+    !st.verdict?.items.length && !st.devices?.length && !st.team?.length;
+  $("main").hidden = false;
+  $("nav").hidden = empty;
+  $("#start").hidden = !empty;
+  for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = empty;
+  if (empty) $("#start").replaceChildren(el("h2", {}, t.w_no_usage),
+    el("p", {}, t.w_start, el("code", {}, "computai --doctor")),
+    el("p", {}, t.w_sync, el("code", {}, "computai --sync")), el("p", {class:"muted"}, t.w_no_machines));
+  const labels = [t.tab_overview, t.w_compute, t.tab_spend];
+  document.querySelectorAll("nav a").forEach((a, i) => { a.textContent = labels[i]; });
   $("#h-compute").textContent = t.w_compute; $("#h-usage").textContent = t.w_usage;
   $("#tagline").textContent = t.w_tagline;
   $("#line").textContent = "";   // 額度和今天的用量已經在總結列、額度區和小卡片上
   if (st.verdict) verdictBand(st.verdict);
   $("#quota").replaceChildren(...quotaCard(st));
-  $("#clock").textContent = new Date(st.time * 1000).toLocaleTimeString(st.lang === "zh" ? "zh-TW" : "en-US");
+  $("#clock").textContent = t.w_updated + " " + new Date(st.time * 1000).toLocaleTimeString(st.lang === "zh" ? "zh-TW" : "en-US");
   $("#tiles").replaceChildren(...homeTiles(st));
   $("#home").replaceChildren(machineTable(st), mixCard(st), attentionCard(st));   // 警示和建議都在「需要處理」裡
   const energy = Object.fromEntries(st.energy.map((e) => [e.machine, e]));
@@ -8678,12 +8727,35 @@ function render(st) {
   $("#foot").textContent = `ComputAI ${st.version} · ${st.month} · ${t.w_prices}`;
   document.title = `${st.line_text} · ComputAI`;
 }
-async function tick() {
-  try {
-    const r = await fetch("/api/state", {cache: "no-store"});
-    if (r.ok) render(await r.json());
-  } catch (e) { $("#clock").textContent = "offline"; }
+const connection = $("#connection"), retry = $("#connection button");
+let pending = false;
+function connectionStatus(waiting) {
+  const zh = (t.w_retry ? document.documentElement.lang : navigator.language).startsWith("zh");
+  const first = $("main").hidden;
+  const message = waiting && first ? t.w_loading || (zh ? "正在等待第一筆資料…" : "Waiting for the first sample…")
+    : (t.w_offline || (zh ? "無法更新，將自動重試。" : "Cannot refresh. Retrying automatically.")) +
+      (first ? "" : " " + t.w_stored);
+  connection.hidden = false;
+  connection.classList.toggle("warn", !first || !waiting);
+  if (connection.firstChild.textContent !== message) connection.firstChild.textContent = message;
+  retry.textContent = t.w_retry || (zh ? "重試" : "Retry");
+  retry.hidden = false;
 }
+async function tick() {
+  if (pending) return;
+  pending = true;
+  retry.disabled = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const r = await fetch("/api/state", {cache: "no-store", signal:controller.signal});
+    if (!r.ok) { connectionStatus(r.status === 503); return; }
+    render(await r.json());
+    connection.hidden = true;
+  } catch (e) { connectionStatus(false); }
+  finally { clearTimeout(timeout); pending = false; retry.disabled = false; }
+}
+retry.addEventListener("click", tick);
 tick();
 setInterval(tick, REFRESH_MS);
 """

@@ -182,6 +182,15 @@ class Web(unittest.TestCase):
         self.assertIn("version=0.0.4", r.getheader("Content-Type"))
         self.assertEqual(self.get("/nope")[0].status, 404)
 
+    def test_first_sample_pending(self):
+        self.state["state"] = None
+        r, body = self.get("/api/state")
+        self.assertEqual((r.status, body), (503, '{"message": "loading"}'))
+        _, page = self.get("/")
+        self.assertIn('id="connection" role="status"', page)
+        self.assertIn("<main hidden>", page)
+        self.assertIn("computai --once", page)
+
     def test_calm_cyber_style(self):
         # docs/DESIGN.md：沒有掃描線、glitch、切角、霓虹光暈；總結列在最上面
         css, html = self.m.WEB_CSS, self.m.WEB_HTML
