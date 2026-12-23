@@ -3619,6 +3619,7 @@ def machine_report(db, start, end, ps=None):
             "loaded": [{k: x.get(k) for k in ("service", "port", "name", "vram_mb")}
                        for x in json.loads(last["loaded"] or "[]")] if last else [], "covered_hours": round(covered / 3600, 2),
             "power_unknown_hours": round(unknown_power / 3600, 2),
+            "power_readings": sum(1 for r in rows if r["ts"] >= start and r["power_w"] is not None),
             "energy_measured": covered > unknown_power,
             "kwh": round(kwh, 4), "ai_kwh": round(ai_energy / 3.6e6, 4),
             "ai_share": round(ai_secs / covered, 3) if covered else None,
@@ -3669,6 +3670,13 @@ def energy_measured(row):
     return row.get("energy_measured", bool(row.get("kwh")))
 
 
+def energy_gaps(report):
+    """沒有度數的機器分兩種：(有功率讀數、等第二次讀數的名字, 沒有功率讀數的名字)。"""
+    gaps = [r for r in report if not energy_measured(r)]
+    wait = [r["machine"] for r in gaps if r.get("power_readings") and not r.get("power_unknown_hours")]
+    return wait, [r["machine"] for r in gaps if r["machine"] not in wait]
+
+
 def render_machines(report, alerts=None):
     lines = ["%-16s %7s %8s %8s %9s %9s %10s" % ("Machines", "hours", "kWh", "AI share", "power $",
                                                   "tokens", "J/token")]
@@ -3688,10 +3696,11 @@ def render_machines(report, alerts=None):
         if r.get("offpeak_saving"):
             lines.append("  %.2f kWh of AI work ran at peak price; off-peak would save %.2f %s"
                          % (r["ai_peak_kwh"], r["offpeak_saving"], r["currency"]))
-        if not measured:
-            lines.append("  " + T("no_energy"))
-        if r["power_unknown_hours"] and not measured:
-            lines.append("  power unknown: set idle_watts/max_watts in [machine.%s]" % r["machine"])
+    wait, none = energy_gaps(report)      # 每種原因一句，把機器列在一起
+    if wait:
+        lines.append(T("kwh_wait_note") % (", ".join(wait), MAX_GAP // 60))
+    if none:
+        lines.append(T("kwh_none_note") % ", ".join(none))
     for a in alerts or []:
         lines.append("! " + a["message"])
     return "\n".join(lines)
@@ -4494,17 +4503,24 @@ def forecast(db, t=None, ps=None, month_machines=None):
 
 
 def render_forecast(f):
-    lines = ["Month-end forecast (%s, %.0f days left): %s" % (f["month"], f["days_left"], fmt_usd(f["projected_usd"])),
-             "  subscriptions %s + spent so far %s + %s/day from here" % (
-                 fmt_usd(f["subscriptions_usd"]), fmt_usd(f["variable_so_far_usd"]), fmt_usd(f["daily_rate_usd"]))]
-    if f.get("missing_electricity"):
-        lines.append("  Missing electricity costs excluded.")
+    """月底預估的算式；總額和預算已經寫在最前面的結論。"""
+    lines = ["Month-end forecast: how it was worked out",
+             "  subscriptions %s + spent so far %s + %s/day for %.0f days = %s" % (
+                 fmt_usd(f["subscriptions_usd"]), fmt_usd(f["variable_so_far_usd"]), fmt_usd(f["daily_rate_usd"]),
+                 f["days_left"], fmt_usd(f["projected_usd"]))]
     for src, v in sorted(f["subscription_value_projected"].items()):
         lines.append("  at this pace %s usage would be worth %s at API prices this month" % (src, fmt_usd(v)))
-    if f["budget_usd"]:
-        lines.append(("! over the %s budget" if f["over_budget"] else "  within the %s budget")
-                     % fmt_usd(f["budget_usd"]))
     return "\n".join(lines)
+
+
+def forecast_conclusion(f):
+    """整個月大概要付多少、有沒有超過預算、有沒有漏算電費。"""
+    text = "%s expected for %s (%s)" % (fmt_usd(f["projected_usd"]), f["month"],
+                                        "%.0f days left" % f["days_left"] if f["days_left"] else "month complete")
+    lines = ["  %-10s %s" % ("bill", text + (", electricity not included" if f.get("missing_electricity") else ""))]
+    if f["budget_usd"]:
+        lines.append("  %-10s %s the %s budget" % ("", "! over" if f["over_budget"] else "within", fmt_usd(f["budget_usd"])))
+    return lines
 
 
 def plan_options(cp=None):
@@ -4523,7 +4539,22 @@ def plan_options(cp=None):
     return out
 
 
-def simulate_plans(db, t=None, days=30):
+PLAN_DAYS = 30        # 方案檢查往回看幾天的額度讀數
+
+
+def plan_basis_full(r):
+    """讀數夠不夠叫「30 天最高」：前後至少跨 27 天，而且平均每天至少一筆。"""
+    return r.get("reading_seconds", 0) >= 0.9 * PLAN_DAYS * 86400 and r["readings"] >= PLAN_DAYS
+
+
+def readings_text(n, seconds):
+    """實際有幾筆讀數、前後跨多久：「12 readings over 1h30m」。"""
+    if n == 1:
+        return T("rd_one")
+    return T("rd_n") % (n, fmt_dur(seconds)) if seconds >= 60 else T("rd_same") % n
+
+
+def simulate_plans(db, t=None, days=PLAN_DAYS):
     """換方案會怎樣：用過去 30 天額度視窗的最高使用率，按方案倍數換算到其他方案；
     最便宜、而且推估最高使用率還在 90% 以下的就是建議。另外比較同期的等值 API 花費，
     用得很少時直接付 API 可能比較便宜。"""
@@ -4552,6 +4583,7 @@ def simulate_plans(db, t=None, days=30):
                "peak_percent": peak, "peak_window": window, "api_equivalent_usd": round(api_cost, 2),
                "options": [], "recommend": None, "reason": "", "readings": sum(r["n"] for r in rows),
                "reading_days": round((max(r["last"] for r in rows) - min(r["first"] for r in rows)) / 86400.0, 1) if rows else 0,
+               "reading_seconds": int(max(r["last"] for r in rows) - min(r["first"] for r in rows)) if rows else 0,
                "early": None}
         soon = [x for x in limits if x["source"] == src and x["ts"] <= t and limit_priority(x)[0] == 1]
         if soon:      # 照目前速度會在重置前用完：這時候不能說可以降
@@ -4602,7 +4634,7 @@ def plan_verdict(r):
     cur = "%s (%s/month)" % (r["current"], fmt_usd(r["current_usd"]))
     if best["name"] == r["current"]:
         return "keep", "KEEP %s%s" % (cur, ": near its limit, but no bigger plan is listed" if not best["fits"] else
-                                      ", but slow down: a limit may run out early" if r.get("early") else
+                                      ", but slow down" if r.get("early") else
                                       ", though pay-as-you-go may cost less" if r.get("api_cheaper") else "")
     to = "%s (%s/month)" % (best["name"], fmt_usd(best["usd"]))
     if best["usd"] < r["current_usd"]:
@@ -4612,26 +4644,50 @@ def plan_verdict(r):
     return "up", "UPGRADE to %s%s" % (to, "" if best["fits"] else ": the biggest plan listed, still above the target")
 
 
-def render_plans(sims):
-    """每個訂閱先講結論，再列現在的方案、算式和結論成立的條件。"""
-    lines = ["Plan check (last 30 days)"]
+def smaller_plan(r):
+    """比現在小一級、而且照目前最高點換算會超過目標的方案；沒有就是 None。"""
+    names = [o["name"] for o in r["options"]]
+    at = names.index(r["current"]) if r["current"] in names else 0
+    return r["options"][at - 1] if at and not r["options"][at - 1]["fits"] else None
+
+
+def plan_evidence(r):
+    """結論的依據：幾筆讀數、跨多久；不滿 30 天就明講。這份報表一律是英文。"""
+    n, sec = r["readings"], r.get("reading_seconds", 0)
+    text = "1 limit reading" if n == 1 else "%d limit readings %s" % (
+        n, "over " + fmt_dur(sec) if sec >= 60 else "within a minute")
+    return text + ("" if plan_basis_full(r) else ", not a full %d days" % PLAN_DAYS)
+
+
+def plan_conclusions(sims):
+    """報表最前面的結論：每個訂閱留著、升級還是降級，降級會不會超量，哪個額度快用完，依據有多少。"""
+    lines = []
     for r in sims:
         kind, text = plan_verdict(r)
-        lines.append("  %-7s %s" % (r["source"], text))
-        lines.append("    on %s (%s): API-equivalent %s" % (
-            r["current"] or "?", fmt_usd(r["current_usd"]), fmt_usd(r["api_equivalent_usd"])))
-        if r["reason"]:
-            lines.append("    %s" % r["reason"])
-        if r.get("early"):
-            e = r["early"]
-            lines.append("    At the current pace the %s limit may run out in %s (reset in %s)." % (
-                e["window"], fmt_dur(e["eta"]), fmt_dur(e["resets_in"])))
+        rows, small, e = [text], smaller_plan(r) if kind == "keep" else None, r.get("early")
+        if small:
+            rows.append("Downgrading to %s would go over: about %.0f%% of its %s limit" % (
+                small["name"], small["projected_peak"], r["peak_window"]))
+        if e:
+            rows.append("The %s limit may run out in %s (reset in %s)" % (e["window"], fmt_dur(e["eta"]), fmt_dur(e["resets_in"])))
         if kind != "unknown":
-            days = r["reading_days"]
-            lines.append("    Based on %d limit reading%s covering %s. Holds only if future peaks stay similar." % (
-                r["readings"], "" if r["readings"] == 1 else "s",
-                "less than a day" if days < 1 else "%g day%s" % (days, "" if days == 1 else "s")))
-    return "\n".join(lines)
+            rows.append("Based on " + plan_evidence(r))
+        lines += ["  %-10s %s" % ("" if i else r["source"], row) for i, row in enumerate(rows)]
+    return lines
+
+
+def render_plans(sims):
+    """結論（plan_conclusions）背後的算式和它用的讀數。"""
+    lines = []
+    for r in sims:
+        rows = [r["reason"]] if r["reason"] else []
+        if r["options"]:
+            rows.append("Peak from " + plan_evidence(r))
+        rows.append("API-equivalent %s, looking back up to %d days%s" % (
+            fmt_usd(r["api_equivalent_usd"]), PLAN_DAYS,
+            ", on %s (%s/month)" % (r["current"], fmt_usd(r["current_usd"])) if r["current"] else ""))
+        lines += ["  %-10s %s" % ("" if i else r["source"], row) for i, row in enumerate(rows)]
+    return "\n".join(["Plan check: how it was worked out"] + lines) if lines else ""
 
 
 def average_kwh_price(ps, hours_per_day):
@@ -4717,11 +4773,28 @@ def analyze(db, start, end, label=""):
             "plans": simulate_plans(db, t=t), "machines": machine_report(db, start, end)}
 
 
+def analysis_conclusions(a, extra=()):
+    """最前面那一段：要付多少、方案該不該換。extra 是月報多寫的幾行。"""
+    return "\n".join(["Conclusions"] + forecast_conclusion(a["forecast"]) + list(extra) + plan_conclusions(a["plans"]))
+
+
+def analysis_details(a):
+    """結論後面的部分：算式、快取和用電，最後是假設和資料限制。"""
+    limits = ["  Daily spend is the average of the last 7 days."]
+    if any(r["options"] for r in a["plans"]):
+        short = not all(plan_basis_full(r) for r in a["plans"] if r["options"])
+        limits += ["  Other plans are scaled by the capacity multipliers in [plan_options].",
+                   "  Plan conclusions hold only if future peaks stay similar%s." % (
+                       "; peaks before the first reading are unknown" if short else "")]
+    if a["forecast"].get("missing_electricity"):
+        limits.append("  Some electricity is unmeasured or unpriced, so the bill leaves it out.")
+    parts = [render_plans(a["plans"]), render_forecast(a["forecast"]), render_cache(a["cache"]), render_energy(a["machines"]),
+             "\n".join(["Assumptions and data limits"] + limits)]
+    return "\n\n".join(p for p in parts if p)
+
+
 def render_analysis(a):
-    parts = ["ComputAI analysis  %s" % a["range"]["label"], render_forecast(a["forecast"]),
-             render_plans(a["plans"]), render_cache(a["cache"]), render_energy(a["machines"])]
-    parts = [p for p in parts if p]
-    return "\n\n".join(parts)
+    return "\n\n".join(["ComputAI analysis  %s" % a["range"]["label"], analysis_conclusions(a), analysis_details(a)])
 
 
 # ---------------------------------------------------------------- 一行顯示
@@ -6265,7 +6338,14 @@ def insights(db, t=None):
         if r["recommend"] and r["options"]:
             best = [o for o in r["options"] if o["name"] == r["recommend"]][0]
             args = {"src": src, "peak": r["peak_percent"] or 0, "win": limit_label(r["peak_window"] or "?"),
-                    "plan": best["name"], "usd": best["usd"], "proj": best["projected_peak"], "reset": "", "alt": ""}
+                    "plan": best["name"], "usd": best["usd"], "proj": best["projected_peak"], "reset": "", "alt": "",
+                    "cur": r["current"], "small": ""}
+            full = plan_basis_full(r)      # 不滿 30 天就不能寫成「30 天最高」，每一句都帶實際筆數和跨度
+            args["basis"] = "" if full else T("i_basis") % readings_text(r["readings"], r["reading_seconds"])
+            args["best_of"] = T("i_peak_full" if full else "i_peak") % args
+            small = smaller_plan(r)
+            if small:
+                args["small"] = T("i_small") % (small["name"], round(small["projected_peak"]))
             if not best["fits"]:
                 cur = [x for x in current_limits(db, t) if x["source"] == r["source"]]
                 hot = max(cur, key=lambda x: x["used_percent"]) if cur else None
@@ -6279,9 +6359,9 @@ def insights(db, t=None):
                     o, left = max(spare.items(), key=lambda kv: kv[1])
                     if left >= 10:
                         args["alt"] = T("i_alt") % (names.get(o, o), round(left))
-            if best["fits"] and r["source"] in urgent:
+            if best["fits"] and r["source"] in urgent and best["usd"] <= (r["current_usd"] or 0):
                 current = urgent[r["source"]]
-                args.update(risk=limit_label(current["name"]), eta=fmt_dur(current["eta_full"]))
+                args.update(risk=limit_label(current["name"]))      # 幾點用完由警示和額度那邊說，這裡講該怎麼做
                 out.append({"kind": "plan", "text": T("i_plan_risk") % args})
             elif best["name"] == r["current"]:
                 key = "i_plan_ok"
@@ -6588,7 +6668,12 @@ UI = {
         "nt_test": "Notifications work. You will hear from ComputAI when a limit runs low, runs out or resets.",
         "l_title": "LOCAL MODELS", "l_state": "state", "l_now": "now", "l_today": "today", "l_month": "month",
         "no_energy": "Energy unmeasured",
-        "energy_hint": "Energy unmeasured: kWh starts at the second reading. Keep computai or computai --web running.",
+        "kwh_wait": "kWh pending", "kwh_no_power": "Energy unmeasured: no power reading",
+        "energy_hint": "kWh pending%s: totals start at the second reading. Keep computai or computai --web running.",
+        "kwh_wait_note": "kWh pending: %s. Needs two power readings within %d minutes.",
+        "kwh_none_note": "Energy unmeasured: %s. No power reading; set idle_watts/max_watts in [machine.NAME] or run computai --doctor.",
+        "sp_wait_power": "kWh pending: electricity not included",
+        "h_also": "ALSO NEEDS ATTENTION",
         "l_sum": "Local tokens today %s, this month %s", "l_worth": " - worth %s at API prices, electricity about %s",
         "l_foot": "Actual input and output at %s prices. Ollama needs computai --proxy.",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
@@ -6665,10 +6750,14 @@ UI = {
         "wk_title": "ComputAI weekly report · trailing 168 hours (%s to %s)", "wk_src": "%s: %s (%s tokens out%s)",
         "wk_local_fee": "%s in API fees", "wk_none": "no AI usage recorded", "wk_peaks": "limit peaks: ", "wk_machines": "machines: ",
         "wk_pct": "%g%% used", "wk_total": "total at API prices: %s",
-        "i_plan_down": "%(src)s: you never used more than %(peak)g%% of the %(win)s - %(plan)s ($%(usd)d/month) would probably be enough",
-        "i_plan_up": "%(src)s: you hit %(peak)g%% of the %(win)s - %(plan)s ($%(usd)d/month) would give you room (about %(proj)d%%)",
-        "i_plan_risk": "%(src)s: 30-day peak %(peak)g%% (%(win)s). At current pace the %(risk)s may run out in %(eta)s.",
-        "i_plan_ok": "%(src)s: 30-day peak %(peak)g%% of the %(win)s. Current plan fits that peak.",
+        "i_plan_down": "%(src)s: you never used more than %(peak)g%% of the %(win)s%(basis)s - %(plan)s ($%(usd)d/month) would probably be enough",
+        "i_plan_up": "%(src)s: you hit %(peak)g%% of the %(win)s%(basis)s - %(plan)s ($%(usd)d/month) would give you room (about %(proj)d%%)",
+        "i_plan_risk": "%(src)s: keep %(cur)s, but slow down: the %(risk)s may run out early. %(small)s%(best_of)s.",
+        "i_plan_ok": "%(src)s: keep %(cur)s. %(small)s%(best_of)s, and the current plan fits that peak.",
+        "i_small": "%s would go over (about %d%%). ", "i_peak": "Peak %(peak)g%% of the %(win)s%(basis)s",
+        "i_peak_full": "30-day peak %(peak)g%% of the %(win)s", "i_basis": " (%s, not a full 30 days)",
+        "rd_one": "1 reading", "rd_n": "%d readings over %s", "rd_same": "%d readings within a minute",
+        "wk_basis": " (%s)", "wk_basis_short": " (%s, not a full 7 days)",
         "i_plan_max": "%(src)s: the %(win)s is used up%(reset)s, and you are already on the biggest plan listed%(alt)s",
         "i_plan_max_past": "%(src)s: you ran the %(win)s down to 0 this month and are already on the biggest plan listed - pace yourself near the reset, or add another subscription",
         "i_api": "%(src)s: paying per use would have cost only %(cost)s over the last 30 days - less than the plan",
@@ -6909,7 +6998,12 @@ UI = {
         "nt_test": "通知可以用了。額度快用完、用完、重置的時候，ComputAI 會告訴你。",
         "l_title": "本地模型", "l_state": "狀態", "l_now": "現在", "l_today": "今天", "l_month": "本月",
         "no_energy": "尚未量測耗電",
-        "energy_hint": "尚未量測耗電：第二次讀數後開始累計度數，請讓 computai 或 computai --web 保持執行。",
+        "kwh_wait": "等待累計度數", "kwh_no_power": "尚未量測耗電：沒有功率讀數",
+        "energy_hint": "等待累計度數%s：第二次讀數後開始累計，請讓 computai 或 computai --web 保持執行。",
+        "kwh_wait_note": "等待累計度數：%s。需要兩次間隔不超過 %d 分鐘的功率讀數。",
+        "kwh_none_note": "尚未量測耗電：%s。沒有功率讀數；在 [machine.名稱] 設 idle_watts/max_watts，或執行 computai --doctor。",
+        "sp_wait_power": "等待累計度數：電費未計入",
+        "h_also": "其他需要處理",
         "l_sum": "本地今天 %s token、本月 %s", "l_worth": "，照 API 價格值 %s，電費約 %s",
         "l_foot": "依實際輸入和輸出量換算 %s API 價值；Ollama 要在前面接 computai --proxy 才數得到",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
@@ -6986,10 +7080,14 @@ UI = {
         "wk_title": "ComputAI 週報 · 過去 168 小時（%s ～ %s）", "wk_src": "%s：%s（輸出 %s token%s）",
         "wk_local_fee": "API 費用 %s", "wk_none": "這週沒有 AI 用量", "wk_peaks": "額度最高：", "wk_machines": "機器耗電：",
         "wk_pct": "已用 %g%%", "wk_total": "等值 API 花費合計：%s",
-        "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)g%%，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
-        "i_plan_up": "%(src)s：%(win)s用到 %(peak)g%%，改用 %(plan)s（每月 $%(usd)d）會比較寬裕（約 %(proj)d%%）",
-        "i_plan_risk": "%(src)s：近 30 天%(win)s最高用到 %(peak)g%%。照目前速度，%(risk)s可能在 %(eta)s 後用完。",
-        "i_plan_ok": "%(src)s：近 30 天的%(win)s用量最高為 %(peak)g%%，目前方案能容納這個歷史峰值。",
+        "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)g%%%(basis)s，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
+        "i_plan_up": "%(src)s：%(win)s用到 %(peak)g%%%(basis)s，改用 %(plan)s（每月 $%(usd)d）會比較寬裕（約 %(proj)d%%）",
+        "i_plan_risk": "%(src)s：留在 %(cur)s，但要放慢，%(risk)s可能提早用完。%(small)s%(best_of)s。",
+        "i_plan_ok": "%(src)s：留在 %(cur)s。%(small)s%(best_of)s，目前方案能容納這個峰值。",
+        "i_small": "改用 %s 會超量（約 %d%%）。", "i_peak": "%(win)s最高用到 %(peak)g%%%(basis)s",
+        "i_peak_full": "近 30 天%(win)s最高用到 %(peak)g%%", "i_basis": "（%s，不滿 30 天）",
+        "rd_one": "1 筆讀數", "rd_n": "%d 筆讀數、跨 %s", "rd_same": "%d 筆讀數、都在一分鐘內",
+        "wk_basis": "（%s）", "wk_basis_short": "（只有 %s，不滿 7 天）",
         "i_plan_max": "%(src)s：%(win)s已經用完%(reset)s，而且已經是最大的方案%(alt)s",
         "i_plan_max_past": "%(src)s：這個月%(win)s曾經用光，你已經是最大的方案了；接近重置時放慢一點，或再補一個訂閱",
         "i_api": "%(src)s：過去 30 天如果改成用多少付多少，只要 %(cost)s，比月費便宜",
@@ -10483,12 +10581,19 @@ def local_models(db, start, end):
 def render_report_text(r):
     s = r["summary"]
     summary_text = render_summary(s)
+    title, _, tables = summary_text.partition("\n\n")
+    worth = ["  %-10s %s at API prices in this range" % ("usage", fmt_usd(s["total_cost_usd"]))]
+    for x in s["sources"]:
+        pct = fee_pct(x["plan"]) if x.get("plan") else None
+        if pct:
+            worth.append("  %-10s %s %s, %s of the %s fee" % ("", x["source"], fmt_usd(x["cost_usd"]), pct,
+                                                               fmt_usd(x["plan"]["fee_in_range"])))
     projects = render_breakdown(r["projects"], "project", 15, explain_requests=LOCAL_REQUEST_NOTE not in summary_text)
-    parts = [summary_text, projects]
+    parts = [title, analysis_conclusions(r["analysis"], worth), tables, projects]
     if r["machines"]:
         parts.append(render_machines(r["machines"]))
-    parts.append(render_analysis(r["analysis"]))
-    return "\n\n".join(parts)
+    parts.append(analysis_details(r["analysis"]))
+    return "\n\n".join(p for p in parts if p)
 
 
 def _svg_days(days, width=720, height=220):
@@ -10742,7 +10847,10 @@ def weekly(db, t=None):
     def stamp(ts):
         return time.strftime("%Y-%m-%d %H:%M:%S %z", time.localtime(ts)).rstrip()
 
-    lines = [T("wk_title") % (stamp(start), stamp(t)), ""]
+    lines = [T("wk_title") % (stamp(start), stamp(t)), "", "- " + T("wk_total") % fmt_usd(s["total_cost_usd"])]
+    lines += ["! " + msg for _lv, msg in verdict({"limits": current_limits(db, t)})["items"]]
+    lines += ["! " + a["message"] for a in idle_alerts(db, t) + cloud_alerts(db, t)]
+    lines += ["> " + x["text"] for x in insights(db, t)] + [""]
     for src in s["sources"]:
         top = ", ".join(m["model"] for m in src["models"][:2])
         fee = fmt_usd(src["cost_usd"])
@@ -10752,23 +10860,22 @@ def weekly(db, t=None):
                                                    fmt_tok(src["totals"]["output"]), ("; " + top) if top else ""))
     if not s["sources"]:
         lines.append("- " + T("wk_none"))
-    peaks = db.execute("SELECT source, name, MAX(used_percent) AS p FROM limits WHERE ts >= ? AND ts < ? GROUP BY source, name "
+    peaks = db.execute("SELECT source, name, MAX(used_percent) AS p, COUNT(*) AS n, MIN(ts) AS a, MAX(ts) AS b FROM limits WHERE ts >= ? AND ts < ? GROUP BY source, name "
                        "ORDER BY p DESC", (start, end)).fetchall()
     if peaks:
-        lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("wk_pct") % r["p"]) for r in peaks))
+        span = max(r["b"] for r in peaks) - min(r["a"] for r in peaks)
+        lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("wk_pct") % r["p"]) for r in peaks) +
+                     T("wk_basis" if span >= 0.9 * 7 * 86400 else "wk_basis_short") % readings_text(
+                         sum(r["n"] for r in peaks), span))
     energy = machine_report(db, start, end)
     if energy:
         readings = ["%s %.2f kWh" % (r["machine"], r["kwh"]) for r in energy if energy_measured(r)]
-        if len(readings) < len(energy):
-            readings.append(T("no_energy") + " × %d" % (len(energy) - len(readings)))
+        for word, names in zip(("kwh_wait", "no_energy"), energy_gaps(energy)):
+            if names:
+                readings.append("%s (%s)" % (T(word), ", ".join(names)))
         lines.append("- " + T("wk_machines") + ", ".join(readings))
-    lines.append("- " + T("wk_total") % fmt_usd(s["total_cost_usd"]))
     if source_rounding(s):
         lines.append("  " + T("round_note"))
-    for a in idle_alerts(db, t) + cloud_alerts(db, t):
-        lines.append("! " + a["message"])
-    for x in insights(db, t):
-        lines.append("> " + x["text"])
     return "\n".join(lines)
 
 

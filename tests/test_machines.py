@@ -126,7 +126,7 @@ class Sampling(unittest.TestCase):
         self.sample_at(1000, ["gpubox"])
         sample = self.m.machine_report(self.db, 900, 1500)
         self.assertFalse(sample[0]["energy_measured"])
-        self.assertIn("Energy unmeasured", self.m.render_machines(sample))
+        self.assertIn("kWh pending: gpubox. Needs two power readings within 10 minutes.", self.m.render_machines(sample))
         self.assertIsNone(self.m.local_overview(self.db, [], sample)["power_usd"])
         self.sample_at(1060, ["gpubox"])
         self.db.execute("UPDATE samples SET power_w = 0")
@@ -134,7 +134,13 @@ class Sampling(unittest.TestCase):
         self.assertTrue(zero[0]["energy_measured"])
         self.assertEqual(self.m.local_overview(self.db, [], zero)["power_usd"], 0)
         self.db.execute("UPDATE samples SET power_w = NULL")
-        self.assertFalse(self.m.machine_report(self.db, 900, 1500)[0]["energy_measured"])
+        blind = self.m.machine_report(self.db, 900, 1500)
+        self.assertFalse(blind[0]["energy_measured"])
+        self.assertIn("Energy unmeasured: gpubox. No power reading", self.m.render_machines(blind))
+        both = self.m.render_machines(sample + [dict(sample[0], machine="mac"), dict(blind[0], machine="nas")])
+        self.assertEqual((both.count("kWh pending"), both.count("Energy unmeasured")), (1, 1))      # 每種原因只講一次
+        self.assertIn("kWh pending: gpubox, mac.", both)
+        self.assertIn("Energy unmeasured: nas.", both)
 
     def test_vllm_counters_become_usage_and_energy(self):
         self.sample_at(1000, ["gpubox"])
