@@ -5711,13 +5711,18 @@ def render_timeline(tl, width, height=None, t=None):
                 bar.append(" ")
         dur = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
         meta = (dur.rjust(8) + " " + fmt_tok(r["tokens"]).rjust(7)) if mw == 16 else fmt_tok(r["tokens"]).rjust(mw)
-        lines.append(" %s %s %s" % (cell(label, lw), "".join(bar), meta))
+        short, extra = label, ""
+        if detailed and vlen(label) > lw:
+            short, sep, extra = label.partition(" · ")
+            if not sep:
+                short, _, extra = label.partition(" ")
+        lines.append(" %s %s %s" % (cell(short, lw), "".join(bar), meta))
         if detailed:
             detail = hm(first) + "–" + hm(last)
             if mw != 16:
                 detail += " · " + dur
-            if vlen(label) > lw:
-                detail = label + " · " + detail
+            if extra:
+                detail = extra + " · " + detail
             lines.append("   " + dim(clip(detail, width - 4)))
     if keep < len(rows):
         lines.append(" " + dim(T("tl_more") % (len(rows) - keep)))
@@ -6143,6 +6148,7 @@ UI = {
                                      "cloud": "Cloud GPUs", "anthropic-api": "Anthropic API",
                                      "openai-api": "OpenAI API"},
         "w_today": "Today's usage worth", "w_month": "Usage worth this month", "w_forecast": "You'll pay this month", "w_days_left": "%d days left",
+        "no_data": "Waiting for usage or machine data", "bill": "Est. bill", "api_short": "API value", "io_value": "Actual I/O at API prices",
         "w_at_api": "at API prices", "w_power": "Power", "w_compute": "Compute", "w_usage": "AI subscriptions & spend", "w_last14": "last 14 days",
         "w_no_machines": "No machines yet. Add them under [machines] in config.ini.",
         "w_start": "Check which sources ComputAI can detect on the host.",
@@ -6377,6 +6383,7 @@ UI = {
         "wr_hint": "Swipe or use the arrow keys", "wr_replay": "Replay",
         "wr_prev": "Previous", "wr_next": "Next",
         "wr_tagline": "where your compute and AI money goes",
+        "wr_daily": "API value by day", "wr_monthly": "API value by month",
         "wr_days_card": "%d days, streak %d",
         "cd_30d": "last 30 days", "cd_month": "this month", "cd_year": "this year", "cd_all": "all time",
         "cd_tokens": "Tokens", "cd_value": "API value", "cd_model": "Top model", "cd_days": "Active days",
@@ -6401,6 +6408,7 @@ UI = {
                                       "cloud": "雲端 GPU", "anthropic-api": "Anthropic API",
                                       "openai-api": "OpenAI API"},
         "w_today": "今天用量價值", "w_month": "本月用量價值", "w_forecast": "本月實際約要付", "w_days_left": "還有 %d 天",
+        "no_data": "尚無用量或機器資料", "bill": "預估實付", "api_short": "API 等值", "io_value": "實際輸入輸出換算 API 價值",
         "w_at_api": "照 API 價格算", "w_power": "功耗", "w_compute": "算力", "w_usage": "AI 訂閱與花費", "w_last14": "近 14 天",
         "w_no_machines": "還沒有機器。在 config.ini 的 [machines] 加上去。",
         "w_start": "在執行 ComputAI 的主機上檢查可偵測的資料來源。",
@@ -6632,6 +6640,7 @@ UI = {
         "wr_vs_value": "價值：%s。", "wr_card_k": "你的回顧",
         "wr_hint": "左右滑動或用方向鍵翻頁", "wr_replay": "重播", "wr_prev": "上一張", "wr_next": "下一張",
         "wr_tagline": "一眼看完你的算力和 AI 花費",
+        "wr_daily": "每日 API 等值", "wr_monthly": "每月 API 等值",
         "wr_days_card": "%d 天，連續 %d 天",
         "cd_30d": "近 30 天", "cd_month": "本月", "cd_year": "今年", "cd_all": "全部期間",
         "cd_tokens": "Token", "cd_value": "API 價值", "cd_model": "最常用模型", "cd_days": "活躍天數",
@@ -7002,7 +7011,7 @@ def local_panel(st, width):
             base = line[:-len(val)].rstrip() if val else line.rstrip()
             lines += wrap_colored(base, width - 4)
             if val:
-                lines.append("   " + val)
+                lines.append("   " + dim(T("io_value")) + val)
         else:
             lines.append(line)
     lines.append("")
@@ -7052,7 +7061,10 @@ def usage_panel(st, width):
             lines.append(row)
         else:  # 放不下就把月費、回本換到下一行，對齊在名字後面，不要被框線切掉
             lines.append(" %s %s" % (bold(cell(name, 14)), bits[0]))
-            lines.append(" " * 16 + sep.join(bits[1:]))
+            if len(bits) > 2 and vlen(sep.join(bits[1:])) > width - 20:
+                lines.extend(" " * 16 + part for part in bits[1:])
+            elif len(bits) > 1:
+                lines.append(" " * 16 + sep.join(bits[1:]))
         for r in sorted(lim.pop(src, []), key=lambda r: r["window_minutes"] or 0) if not QUOTA_PANEL else []:
             used = r["used_percent"]
             lv = limit_level(used)
@@ -7114,6 +7126,8 @@ def alerts_panel(st, width):
         worst = worst or lv
         for i, ln in enumerate(wrap(message, max(20, width - 6))):
             lines.append(" %s %s" % (rgb(tone(lv) if theme().get("flat") else RED, warn_) if i == 0 else " ", ln))
+    if not lines and no_readings(st):
+        lines = [" " + dim(T("w_no_usage"))]
     if not lines:
         lines = [" " + rgb(GREEN, sym("\u25cf ", "* ") + T("clear"))] if theme().get("flat") else [dim(" " + T("clear"))]
     count = str(len(items)) if items else ""
@@ -7330,6 +7344,17 @@ def render_boot(st, width, height, shown, frame=0):
     return "\n".join(rows)
 
 
+def no_readings(st):
+    return st.get("ledger_empty") and not any(st.get(k) for k in ("limits", "machines", "cloud", "devices", "team", "alerts", "sources"))
+
+
+def dashboard_status(st, width):
+    v = verdict(st)
+    if no_readings(st) and not v["items"]:
+        return " " + dim(T("no_data"))
+    return verdict_line(v, width)
+
+
 def verdict_line(v, width):
     """總結列：等級（正常是綠字；注意、警告是整個畫面唯一的反白色塊）＋最嚴重那件事＋還有幾件。"""
     if v["level"] == "ok":
@@ -7485,7 +7510,7 @@ def local_gauges(st, width):
     d = dial(min(1.0, rate / 300.0), 20, 8, GREEN, GREY, "%d" % round(rate), "TOK/S")
     tokens = fmt_tok(lo["month_tokens"])
     big = ["", dim("MONTH TOKENS")] + big_value(tokens.rstrip("kMB"), tokens[len(tokens.rstrip("kMB")):], CYAN) + \
-          ["", dim(T("w_at_api") + " ") + bold(fmt_usd(lo.get("api_usd")))]
+          ["", dim(T("io_value")), bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "—")]
     top = max([r["month_tokens"] or 0 for r in rows] + [1])
     bw = max(8, min(30, width - 80))
     bars = [""]
@@ -7700,8 +7725,7 @@ def render_mission(st, width, height, frame):
     字一律白，顏色只代表狀態；大數字只畫數字，$ 和 % 用小字，才不會看錯。"""
     out = []
     v = verdict(st)
-    if (st.get("ledger_empty") and not any(st.get(k) for k in ("limits", "machines", "cloud", "devices", "team"))
-            and not v["items"]):
+    if no_readings(st) and not v["items"]:
         steps = wrap(T("q_none"), width - 4) + [""] + wrap(T("no_machines"), width - 4)
         if st["forecast"].get("projected_usd"):
             steps.extend([""] + wrap(T("sum_pay") % fmt_usd(st["forecast"]["projected_usd"]), width - 4))
@@ -7766,20 +7790,14 @@ def render_mission(st, width, height, frame):
     yday = (dim(T("h_yesterday") + " ") + bold(fmt_usd(series[-2]))) if len(series) >= 2 else ""
     value_label = T("h_api_value") if vlen(T("h_api_value")) <= iw else T("w_at_api")
     t1 = tile(T("hm_today"), (today, "", None), [dim(value_label), yday], tw)
-    plans = []
-    for x in st["sources"]:
-        plan = x.get("plan")
-        if plan:
-            ratio = plan["value_ratio"] or 0
-            plans.append(cell(T("src").get(x["source"], x["source"]).split()[0], 7) + roi_meter(ratio, max(4, iw - 14)) +
-                         " " + bold(rgb(GREEN if ratio >= 1 else AMBER, "%.1fx" % ratio)))
-    month = fmt_usd(st["total_cost_usd"]).split(".")[0]
-    devs = st.get("devices") or []
-    if devs:   # 多台電腦合併：幾台、有沒有過時的
-        bad = sum(1 for d in devs if d["stale"] or d["error"])
-        plans = [dim(T("dev_n") % len(devs)) + (rgb(AMBER, " \u00b7 " + T("dev_n_stale") % bad) if bad else "")] + plans
-    t2 = tile(T("hm_month"), big_num(month), (plans + [dim(value_label)])[:2], tw,
-              dim(T("m_pay") + " ") + bold(fmt_usd(f["projected_usd"]).split(".")[0]) + dim(T("h_per_mo")))
+    month = fmt_usd(st["total_cost_usd"])
+    bill = fmt_usd(f["projected_usd"])
+    bill_line = dim(T("bill") + " ") + bold(rgb(RED, bill) if f.get("over_budget") else bill)
+    month_big = big_num(month)
+    if max(vlen(x) for x in month_big) > iw:
+        month_big = big_num(month.split(".")[0])
+    value_line = dim(T("api_short") + " ") + bold(month)
+    t2 = tile(T("hm_month"), month_big, [value_line, bill_line], tw, dim(T("api_short")))
     rate = sum(m["recent"]["tok_s"] or 0 for m in ms)
     gen = [m for m in ms if m["ai_active"] or (m["recent"]["tok_s"] or 0) > 0]
     if gen:
@@ -7808,11 +7826,30 @@ def render_mission(st, width, height, frame):
     tiles = [t1, t2, t3, t4] if n == 4 else [t1, t2]   # 窄的時候只留錢；推論和功耗在分頁 3、4
     if compact:
         totals = T("hm_today") + " " + bold(today) + "  " + T("hm_month") + " " + bold(fmt_usd(st["total_cost_usd"]))
-        payment = T("m_pay") + " " + bold(fmt_usd(f["projected_usd"])) + T("h_per_mo")
+        payment = bill_line
         out += mpanel(T("h_api_value"), wrap_colored(totals + "  " + payment, width - 4), width)
         tiles = []
     for i in range(0, len(tiles), n):
         out += side_by_side_many(tiles[i:i + n], 1)
+    if not compact:
+        info = []
+        devs = st.get("devices") or []
+        if devs:
+            bad = sum(1 for d in devs if d["stale"] or d["error"])
+            info.append(dim(T("dev_n") % len(devs)) + (rgb(AMBER, " · " + T("dev_n_stale") % bad) if bad else ""))
+        for item in st["sources"]:
+            if item.get("plan"):
+                ratio = item["plan"]["value_ratio"] or 0
+                info.append(T("src").get(item["source"], item["source"]) + " " + roi_meter(ratio, 10) +
+                            " " + rgb(GREEN if ratio >= 1 else AMBER, "%.1fx" % ratio))
+        row = ""
+        for part in info:
+            if row and vlen(row + part) + 3 > width:
+                out.append(row)
+                row = ""
+            row += ("   " if row else " ") + part
+        if row:
+            out.append(row)
     # ── 機器表＋需要處理（寬的話中間加用量甜甜圈）──
     side = width >= 100
     aw = max(36, width // 3) if side else width
@@ -7954,13 +7991,15 @@ def attention_lines(st, width):
     for x in (st.get("insights") or [])[:3]:
         for i, ln in enumerate(wrap(x["text"], max(20, width - 4))):
             out.append(" %s %s" % (rgb(CYAN, sym("\u2192", ">")) if i == 0 else " ", ln))
+    if not out and no_readings(st):
+        return [" " + dim(T("w_no_usage"))]
     return out or [" " + rgb(GREEN, sym("\u25cf ", "* ") + T("clear"))]
 
 
 def render_hud(st, width, height, frame, view):
     """cyber 主題的分頁畫面。總覽一定放得進一個畫面；細節在其他分頁。"""
     clock = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st["time"]))
-    head = [hud_header(st, width, clock, frame), hud_tabs(view, width)] + verdict_line(verdict(st), width).split("\n")
+    head = [hud_header(st, width, clock, frame), hud_tabs(view, width)] + dashboard_status(st, width).split("\n")
     body = []
     if view == "overview" and not _ascii:
         body += render_mission(st, width, height and height - max(0, len(head) - 3), frame)
@@ -7992,6 +8031,9 @@ def render_hud(st, width, height, frame, view):
         errors = {a["machine"]: a for a in st["alerts"] if a["kind"] == "machine_unreachable"}
         pw = (width - 2) // 2 if width >= 150 else width
         panels = []
+        if height and height < 32 and len(st["machines"]) > 1:
+            rows = [machine_compact(m, width - 4) for m in st["machines"]]
+            body += panel(T("machines"), T("h_online") % node_counts(st), rows, width)
         for m in st["machines"]:
             pnl = machine_panel(m, pw, energy.get(m["machine"]))
             if not _ascii and not m.get("stale"):   # 每台先一排小錶盤，細節在下面
@@ -8038,10 +8080,10 @@ def render_live(st, width=100, color=False, ascii_=False, height=None, theme_nam
         return render_hud(st, width, height, frame, view)
     clock = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st["time"]))
     if theme().get("flat"):
-        head = hud_header(st, width, clock, frame) + "\n" + verdict_line(verdict(st), width)
+        head = hud_header(st, width, clock, frame) + "\n" + dashboard_status(st, width)
     else:
         # 標頭三段：品牌和時間／總結列（現在有沒有事）／每個額度和今天的用量價值（在「·」之間換行）
-        head = "%s %s  %s\n%s" % (rgb(CYAN, led()), bold("ComputAI"), dim(clock), verdict_line(verdict(st), width))
+        head = "%s %s  %s\n%s" % (rgb(CYAN, led()), bold("ComputAI"), dim(clock), dashboard_status(st, width))
     sep, rows = dim(sym(" \u00b7 ", " | ")), [""]
     for part in header_parts(st) if not theme().get("flat") else []:  # cyber 的大字讀數已經講了這些
         if rows[-1] and vlen(rows[-1] + sep + part) > width - 1:
@@ -8453,6 +8495,8 @@ html[data-theme="cyber"] .card, html[data-theme="cyber"] .tile { border-radius:6
 html[data-theme="cyber"] .card .hd .t { font-size:11px; text-transform:uppercase; letter-spacing:.14em; }
 html[data-theme="cyber"] .card .hd .t .name { font-size:14px; text-transform:none; letter-spacing:0; }
 html[data-theme="cyber"] .tile .k { font-size:11px; text-transform:uppercase; letter-spacing:.14em; }
+.tile .bill { font-size:13px; }
+.tile .bill b { font-size:16px; }
 .tile .s { color:var(--dim); font-size:12px; margin-top:2px; overflow-wrap:anywhere; }
 .tile svg { margin-top:4px; }
 /* 首頁下半：機器表、用量組成、需要處理（跟 TUI 總覽一樣三塊；手機上疊起來） */
@@ -8515,6 +8559,7 @@ table.mt .node-name { white-space:normal; }
   .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   html[data-theme="cyber"] .tile .v { font-size:22px; }
   .tile { padding:10px; }
+  html[data-theme="cyber"] .tile .k { letter-spacing:.05em; }
   .verdict { gap:6px; padding:8px 12px; }
   .verdict .head { order:1; flex-basis:100%; }
   .verdict a { padding:10px; }
@@ -8853,9 +8898,10 @@ function homeTiles(st) {   // 跟 TUI 總覽一樣的四塊：今天、本月、
   const length = Math.max(0, ...history.map(h => h.length));
   const hist = Array.from({length}, (_, i) => history.reduce((sum, h) => sum + (h[h.length - length + i] || 0), 0));
   if (hist.length > 1 && hist.some(x => x > 0)) pw.insertBefore(spark(hist, 200, 26, {relative:true}), pw.lastChild);
-  return [tile(t.hm_today, usd(st.today_usd), [t.w_at_api, yday !== t.h_api_value ? yday : ""].filter(Boolean).join(" · ")),
-          tile(t.hm_month, usd(st.total_cost_usd), [t.w_at_api, `${t.m_pay} ${usd(f.projected_usd)}${t.h_per_mo}`, plans.join(" · ")].filter(Boolean).join(" · "),
-               f.over_budget ? "fail" : null),
+  const month = tile(t.hm_month + " · " + t.api_short, usd(st.total_cost_usd), plans.join(" · "));
+  month.children[1].after(el("div", {class: "bill" + (f.over_budget ? " lv-fail" : "")}, t.bill + " ", el("b", {}, usd(f.projected_usd))));
+  if (ms.length) pw.lastChild.append(el("div", {}, fmt(t.h_online, ms.filter(m => !m.stale).length, ms.length)));
+  return [tile(t.hm_today + " · " + t.api_short, usd(st.today_usd), yday), month,
           ...(ms.length ? [tile(t.h_local, ms.every(m => m.stale) ? "—" : String(Math.round(rate)),
             ms.every(m => m.stale) ? t.w_stale : `tok/s · ${who}`, gen.length ? "ok" : null), pw] : [])];
 }
@@ -8974,9 +9020,12 @@ function connectionStatus(waiting) {
   const message = waiting && first ? t.w_loading || (zh ? "正在等待第一筆資料…" : "Waiting for the first sample…")
     : (t.w_offline || (zh ? "無法更新，將自動重試。" : "Cannot refresh. Retrying automatically.")) +
       (first ? (zh ? " 尚未取得任何讀數。" : " No readings yet.") : " " + t.w_stored + " " + $("#clock").textContent);
+  const seconds = Math.ceil(REFRESH_MS / 1000);
+  const help = first && !waiting ? (zh ? " 請確認 computai --web 仍在執行。" : " Check that computai --web is running.") : "";
+  const status = message + (zh ? ` 每 ${seconds} 秒重試。` : ` Retry interval ${seconds}s.`) + help;
   connection.hidden = false;
   connection.classList.toggle("warn", !first || !waiting);
-  if (connection.firstChild.textContent !== message) connection.firstChild.textContent = message;
+  if (connection.firstChild.textContent !== status) connection.firstChild.textContent = status;
   retry.textContent = t.w_retry || (zh ? "重試" : "Retry");
   retry.hidden = false;
 }
@@ -9294,7 +9343,7 @@ def _svg_days(days, width=720, height=220):
         unit = unit * step[1] if str(unit)[0] == "1" else unit * 2.5 if str(unit)[0] == "2" else unit * 2
     ymax = unit * (int(top / unit) + 1)
     bw = plot_w / len(days)
-    out = ['<svg viewBox="0 0 %d %d" role="img" aria-label="Daily cost by source" class="chart">' % (width, height)]
+    out = ['<svg viewBox="0 0 %d %d" role="img" aria-label="Daily usage value by source" class="chart">' % (width, height)]
     for i in range(0, int(ymax / unit) + 1):
         y = pad_t + plot_h - plot_h * (i * unit) / ymax
         out.append('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" class="grid"/>' % (pad_l, width - 8, y, y))
@@ -9399,9 +9448,11 @@ def render_report_html(r, theme_name=None):
     rng = s["range"]
     f = r["analysis"]["forecast"]
     tiles = [("API-equivalent", fmt_usd(s["total_cost_usd"]))]
+    if f.get("month") == rng["label"]:
+        tiles.append(("Est. month-end bill", fmt_usd(f["projected_usd"])))
     for src in s["sources"]:
         tiles.append((src["source"], fmt_usd(src["cost_usd"])))
-    tiles = tiles[:5]
+    tiles = tiles[:6]
     h = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1">',
          '<meta name="color-scheme" content="light dark">',
@@ -9415,12 +9466,12 @@ def render_report_html(r, theme_name=None):
     if r["days"]:
         names = {"claude": "Claude Code", "codex": "Codex", "cloud": "Cloud GPUs", "other": "Other"}
         used = [k for k in REPORT_SERIES if any(d[k] for d in r["days"])]
-        h.append("<h2>Daily cost</h2>")
+        h.append("<h2>Daily usage value</h2>")
         h.append('<div class="legend">' + "".join('<span><i class="s-%s" style="background:var(--s%d)"></i>%s</span>'
                                                   % (k, REPORT_SERIES.index(k) + 1, names[k]) for k in used) + "</div>")
         h.append(_svg_days(r["days"]))
         h.append('<details><summary>Daily breakdown</summary><div class="wrap" tabindex="0" role="region" '
-                 'aria-label="Daily cost"><table><tr><th>Day</th>%s<th>Total</th></tr>'
+                 'aria-label="Daily usage value"><table><tr><th>Day</th>%s<th>Total</th></tr>'
                  % "".join("<th>%s</th>" % names[k] for k in used))
         for d in r["days"]:
             h.append("<tr><td>%s</td>%s<td>%s</td></tr>" % (
@@ -10455,6 +10506,7 @@ WRAPPED_JS = r"""
       data.bars.forEach(function (v) {
         var b = el("i"); b.style.height = Math.max(4, Math.round(100 * v / max)) + "%"; sp.appendChild(b);
       });
+      card.appendChild(el("div", "tag", data.axis));
       card.appendChild(sp);
       card.appendChild(el("div", "punch", s.punch));
       card.appendChild(el("div", "tag", "computai · " + data.tagline));
@@ -10513,7 +10565,8 @@ def render_wrapped_html(w):
     """全螢幕、像限時動態的回顧頁。一個檔案，不連網。所有文字都是 textContent 或 html.escape 過。"""
     import html
     slides = wrapped_slides(w)
-    data = {"slides": slides, "bars": wrapped_bars(w), "hint": T("wr_hint"), "replay": T("wr_replay"),
+    data = {"axis": T("wr_monthly" if w["kind"] == "year" else "wr_daily"),
+            "slides": slides, "bars": wrapped_bars(w), "hint": T("wr_hint"), "replay": T("wr_replay"),
             "prev": T("wr_prev"), "next": T("wr_next"), "timeline": T("tab_timeline"), "tagline": T("wr_tagline")}
     plain = "".join("<li><b>%s</b> %s<br>%s</li>" % (html.escape(s["kicker"]), html.escape(s["big"]),
                                                     html.escape(s["punch"])) for s in slides)
@@ -10603,7 +10656,7 @@ def render_wrapped_svg(w):
         y = 190
         for label, val in rows:
             a(svg_text(1140, y, val, 36, fg, anchor="end", weight="700"))
-            a(svg_text(1140, y + 32, label, 26, dim, anchor="end", spacing=2))
+            a(svg_text(1140, y + 35, label, 31, "#b7c2cc", anchor="end", spacing=2))
             y += 82
         if w["persona"]:
             a(svg_text(60, 478, persona_short(w["persona"]), 30, cy, weight="700"))

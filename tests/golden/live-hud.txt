@@ -8,13 +8,13 @@
 │  █                   ~2% left at reset in 8h20m            ▄   █ █   █          ● on pace · ~26% left at reset in    │
 │  ▀    % LEFT                                                ▀▀▀   ▀▀▀  % LEFT   2h10m                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ TODAY ───────────────────╮ ╭─ THIS MONTH ─── pay $0/mo ╮ ╭─ LOCAL INFERENCE ─── busy ╮ ╭─ POWER ─────── 2 machines ╮
+╭─ TODAY ───────────────────╮ ╭─ THIS MONTH ─── API value ╮ ╭─ LOCAL INFERENCE ─── busy ╮ ╭─ POWER ─────── 2 machines ╮
 │ $ ▄█    ▄█                │ │ $ ▄█   █▀▀▀▀              │ │ ▄▀▀▀▄                     │ │   ▄█  ▀▀▀▀▄  ▄█           │
 │    █     █                │ │    █   ▀▀▀▀▄              │ │ █ ▄▀█                     │ │ ▄▀ █   ▄▄▄▀   █           │
 │    █     █                │ │    █   ▄   █              │ │ █▀  █                     │ │ ▀▀▀█▀     █   █           │
 │   ▀▀▀   ▀▀▀               │ │   ▀▀▀   ▀▀▀               │ │  ▀▀▀  tok/s               │ │    ▀  ▀▀▀▀   ▀▀▀ W        │
-│ usage value at API prices │ │ usage value at API prices │ │ ⠋ gpubox · Qwen/Qwen3-32B │ │ ⠉⠒⠢⠤⢄⣀⠤⠤⠒⠊⠉⠒⠢⠤⣀⡠⠤⠔⠒⠉⠑⠒⠤⠤⣀ │
-│ yesterday $0.00           │ │                           │ │ today 438k token          │ │ 0.04 kWh · $0.01          │
+│ usage value at API prices │ │ API value $15.50          │ │ ⠋ gpubox · Qwen/Qwen3-32B │ │ ⠉⠒⠢⠤⢄⣀⠤⠤⠒⠊⠉⠒⠢⠤⣀⡠⠤⠔⠒⠉⠑⠒⠤⠤⣀ │
+│ yesterday $0.00           │ │ Est. bill $0.01           │ │ today 438k token          │ │ 0.04 kWh · $0.01          │
 ╰───────────────────────────╯ ╰───────────────────────────╯ ╰───────────────────────────╯ ╰───────────────────────────╯
 ╭─ MACHINES ────────────────────────────────────────────────────── 2/2 ONLINE ╮ ╭─ NEEDS ATTENTION ──────────── 1 OPEN ╮
 │ STATE    MACHINE  CPU   GPU   MEM    W  MODEL                               │ │ WARNING                              │

@@ -63,8 +63,17 @@ class Dashboard(unittest.TestCase):
         st = dict(self.st, ledger_empty=True, sources=[], machines=[], limits=[], alerts=[], devices=[],
                   forecast={"projected_usd": 100.0})
         page = self.m.render_live(st, 80, height=23, theme_name="cyber", view="overview")
+        self.assertNotIn("ALL CLEAR", page)
+        self.assertIn("Waiting for usage or machine data", page)
         self.assertIn("$100.00", page)
         self.assertIn("--doctor", page)
+
+    def test_overview_labels_full_month_value_and_estimated_bill(self):
+        self.m.set_lang("en")
+        self.st.update(total_cost_usd=111.27, forecast={"projected_usd": 300})
+        page = self.m.render_live(self.st, 112, height=38, theme_name="cyber", view="overview")
+        self.assertIn("API value $111.27", page)
+        self.assertIn("Est. bill $300.00", page)
 
     def test_short_screen_keeps_quota_reset_and_machine_readings(self):
         self.m.set_lang("en")
@@ -269,6 +278,8 @@ class Report(unittest.TestCase):
         self.assertIn("<h1>ComputAI report 2026-09</h1>", html)
         # 9/9 codex、9/10 claude+codex、9/11 claude、9/12 claude：每一段長條都有 hover 提示
         self.assertEqual(html.count("<title>2026-09-"), 5)
+        self.assertIn("Est. month-end bill", html)
+        self.assertIn("Daily usage value", html)
         self.assertIn("<td>2026-09-01</td>", html)                # 沒用量的日子也在表格裡
         self.assertIn("demo/alpha", html)
         self.assertNotIn("FAKE", html)
