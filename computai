@@ -6412,6 +6412,7 @@ UI = {
         "no_data": "Waiting for usage or machine data", "bill": "Est. bill", "api_short": "API value", "io_value": "Actual I/O at API prices",
         "w_at_api": "at API prices", "w_power": "Power", "w_compute": "Compute", "w_usage": "AI subscriptions & spend", "w_last14": "last 14 days",
         "w_no_machines": "No machines yet. Add them under [machines] in config.ini.",
+        "w_copy": "Copy", "w_copied": "Copied", "w_selected": "Command selected. Copy it manually.",
         "w_start": "Check which sources ComputAI can detect on the host.",
         "w_sync": "After using a supported tool, import usage on the host. This page refreshes automatically.",
         "w_updated": "Updated", "w_retry": "Retry", "w_loading": "Waiting for the first sample…",
@@ -6613,7 +6614,7 @@ UI = {
         "w_partial": "Usage may be partial", "w_bad_data": "File error", "w_more": "+%d more",
         "q_time_left": "time left", "q_time_used": "time elapsed",
         "q_due": "May run out in %s", "q_due_reset": "Reset in %s", "q_by_reset": "~%s at reset",
-        "w_snapshot": "Last sample", "w_last_seen": "Last seen", "w_retrying": "Retry every %ss",
+        "w_snapshot": "Last sample", "w_last_seen": "Last seen", "w_retrying": "Retrying every %ss",
         "w_now_power": "Instant power · kWh pending", "w_pw_wait": "Keep monitoring for another sample to calculate kWh.",
         "w_pw_none": "Power unavailable. Run computai --doctor to check sensors.",
         "round_note": "Source amounts and totals are rounded separately.",
@@ -6732,6 +6733,7 @@ UI = {
         "no_data": "尚無用量或機器資料", "bill": "預估實付", "api_short": "API 等值", "io_value": "實際輸入輸出換算 API 價值",
         "w_at_api": "照 API 價格算", "w_power": "功耗", "w_compute": "算力", "w_usage": "AI 訂閱與花費", "w_last14": "近 14 天",
         "w_no_machines": "還沒有機器。在 config.ini 的 [machines] 加上去。",
+        "w_copy": "複製", "w_copied": "已複製", "w_selected": "已選取指令，請手動複製。",
         "w_start": "在執行 ComputAI 的主機上檢查可偵測的資料來源。",
         "w_sync": "使用支援的工具後，在主機匯入用量。這個頁面會自動更新。",
         "w_updated": "更新於", "w_retry": "重試", "w_loading": "正在等待第一筆資料…",
@@ -9232,7 +9234,11 @@ nav a[aria-current] { color:var(--bg); background:var(--text); font-weight:700; 
 body:has(#connection.warn:not([hidden],.initial)) header { position:static; }
 #connection.warn:not(.initial) { position:sticky; top:0; z-index:3; background:var(--panel); color:var(--warn); margin:0 auto; padding:12px; max-width:100%; }
 #start h2 { font-size:20px; margin:0; }
-#start code { display:block; padding:10px 0; color:var(--accent); font-size:16px; }
+#start .command { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;
+  background:var(--bg); padding:6px 6px 6px 12px; border:1px solid var(--line); border-radius:6px; }
+#start code { color:var(--text); font:inherit; font-weight:700; user-select:all; }
+#start [role=status]:not(:empty) { display:block; margin-top:4px; }
+@media (max-width:420px) { #start { margin:4vh auto; padding:12px; } }
 #start p { margin:12px 0; }
 #start p:last-child { margin-bottom:0; }
 @media (max-width:900px) {
@@ -10024,6 +10030,34 @@ document.addEventListener("click", event => {
   }
 });
 
+function commandBox(command) {
+  const code = el("code", {}, command);
+  const button = el("button", {type:"button", "aria-label":t.w_copy + " " + command}, t.w_copy);
+  const status = el("span", {role:"status"});
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      status.textContent = t.w_copied + " " + command;
+    } catch {
+      if (!code.isConnected || $("#start").hidden) return;
+      window.getSelection().selectAllChildren(code);
+      status.textContent = t.w_selected;
+    }
+  });
+  return el("div", {}, el("div", {class:"command"}, code, button), status);
+}
+function showStart(st) {
+  const start = $("#start"), fee = st.forecast.projected_usd;
+  // Keep the button focus and any manual selection through background refreshes.
+  if (start.lang === document.documentElement.lang && start.dataset.fee === String(fee)) return;
+  start.lang = document.documentElement.lang;
+  start.dataset.fee = String(fee);
+  start.replaceChildren(el("h2", {}, t.w_no_usage),
+    ...(fee ? [el("p", {}, fmt(t.sum_pay, usd(fee)))] : []),
+    el("p", {}, t.w_start), commandBox("computai --doctor"),
+    el("p", {}, t.w_sync), commandBox("computai --sync"), el("p", {class:"muted"}, t.w_no_machines));
+}
+
 function render(st) {
   t = st.ui || t;
   $("main").classList.remove("snapshot");
@@ -10035,11 +10069,13 @@ function render(st) {
   const entering = $("nav").hidden && !empty;
   $("nav").hidden = empty;
   $("#start").hidden = !empty;
-  if (empty) for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = true;
-  if (empty) $("#start").replaceChildren(el("h2", {}, t.w_no_usage),
-    ...(st.forecast.projected_usd ? [el("p", {}, fmt(t.sum_pay, usd(st.forecast.projected_usd)))] : []),
-    el("p", {}, t.w_start, el("code", {}, "computai --doctor")),
-    el("p", {}, t.w_sync, el("code", {}, "computai --sync")), el("p", {class:"muted"}, t.w_no_machines));
+  if (empty) {
+    for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = true;
+    showStart(st);
+  } else if ($("#start").hasChildNodes()) {
+    $("#start").replaceChildren();
+    delete $("#start").dataset.fee;
+  }
   const labels = [t.tab_overview, t.w_compute, t.tab_spend];
   document.querySelectorAll("nav a").forEach((a, i) => { a.textContent = labels[i]; });
   $("#h-compute").textContent = t.w_compute; $("#h-usage").textContent = t.w_usage;
@@ -10113,7 +10149,7 @@ function connectionStatus(waiting) {
     : first ? (zh ? "無法連線，尚未取得任何讀數。" : "Cannot connect. No readings yet.")
     : `${t.w_offline} ${t.w_snapshot} ${sampleDate} ${sampleTime} · ${fmt(t.w_asof, sampleShort)} ·`;
   const seconds = Math.ceil(REFRESH_MS / 1000);
-  const interval = fmt(t.w_retrying || (zh ? "每 %s 秒重試" : "Retry every %ss"), seconds);
+  const interval = fmt(t.w_retrying || (zh ? "每 %s 秒重試" : "Retrying every %ss"), seconds);
   const hint = first && !waiting ? el("span", {class:"hint"}, zh ? "請確認 " : "Check that ",
     el("code", {}, "computai --web"), zh ? " 仍在執行。" : " is running.") : null;
   const status = el("span", {}, message, " ", el("span", {class:"interval"}, interval), hint);
