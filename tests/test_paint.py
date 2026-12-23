@@ -96,6 +96,20 @@ class Wrap(unittest.TestCase):
         self.assertEqual(m.wrap("", 5), [""])
 
 
+class WrapColored(unittest.TestCase):
+    def test_colors_stay_on_their_words_across_lines(self):
+        m = helpers.load()
+        m.set_style(color=True, theme="cyber")
+        self.addCleanup(m.set_style)
+        text = "pay about " + m.bold("$300.00 total") + " this month"
+        rows = m.wrap_colored(text, 18, "  ")
+        self.assertEqual([m.ANSI.sub("", r) for r in rows], m.wrap(m.ANSI.sub("", text), 18, "  "))
+        self.assertIn("\033[1m$300.00", rows[0])
+        self.assertTrue(rows[0].endswith("\033[0m"))
+        self.assertTrue(rows[1].startswith("  \033[1mtotal\033[0m"))
+        self.assertEqual(m.wrap_colored("", 10), [""])
+
+
 class HudPrimitives(unittest.TestCase):
     def setUp(self):
         self.m = helpers.load()

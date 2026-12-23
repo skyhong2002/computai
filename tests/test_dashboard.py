@@ -76,6 +76,74 @@ class Dashboard(unittest.TestCase):
             page = self.m.render_live(self.st, 72, height=height, theme_name="cyber", view="overview")
             self.assertIn("seen 7h00m ago", page)
 
+    def quotas(self):
+        base = dict(self.st["limits"][0], age=60, used_percent=40, resets_in=7200, elapsed_pct=57.0,
+                    eta_full=None, projected_pct=70)
+        return [dict(base, source=s, name=n) for s in ("codex", "claude") for n in ("week", "5h")]
+
+    def test_60_columns_keep_old_age_percent_and_reset_of_every_quota(self):
+        limits = self.quotas()
+        for r in limits[1:]:
+            r.update(age=100 * 86400, used_percent=0)
+        for lang, words in (("en", ("100% left", "seen 100d0h ago", "2h00m")), ("zh", ("剩 100%", "100d0h 前看到的", "2h00m"))):
+            self.m.set_lang(lang)
+            for view, height in (("overview", 23), ("overview", 60), ("limits", 23), ("limits", 70)):
+                page = self.m.render_live(dict(self.st, limits=limits), 60, height=height, theme_name="cyber", view=view)
+                self.assertTrue(all(self.m.vlen(ln) <= 60 for ln in page.splitlines()), (lang, view, height))
+                self.assertGreaterEqual(page.count(words[1]), 3, (lang, view, height))
+                self.assertGreaterEqual(page.count(words[2]), 4, (lang, view, height))
+                if height == 23:
+                    self.assertGreaterEqual(page.count(words[0]), 3, (lang, view, height))
+        self.m.set_lang("en")
+
+    def test_limits_tab_shows_whole_dials_or_one_table_never_both(self):
+        self.m.set_lang("en")
+        st = dict(self.st, limits=self.quotas())
+        for width, height, dials in ((72, 23, False), (72, 38, False), (72, 70, True), (112, 37, True), (112, 23, False)):
+            page = self.m.render_live(st, width, height=height, theme_name="cyber", view="limits")
+            self.assertEqual("FUEL" in page, dials, (width, height))
+            self.assertEqual("\u2500 LIMITS " in page, not dials, (width, height))
+            self.assertLessEqual(len(page.splitlines()), height)
+            self.assertEqual(page.count("CYCLE"), 4)
+            self.assertIn("Marker = cycle time", page)
+            visible, _ = self.m.live_viewport(page, width, height + 1)
+            self.assertIn("[2 LIMITS]", visible)
+
+    def test_quota_table_handles_missing_reset_and_marks_the_forecast_source(self):
+        self.m.set_lang("en")
+        self.m.set_style(color=False, theme="cyber")
+        row = self.quotas()[0]
+        unknown = dict(row, resets_in=None, elapsed_pct=None, projected_pct=None)
+        limits = [unknown, dict(row, pace_basis="recent"), dict(row, pace_basis="cycle")]
+        table = "\n".join(self.m.quota_panel(dict(self.st, limits=limits), 72, detail=True))
+        self.assertIn("Recent ", table)
+        self.assertIn("Cycle avg", table)
+        self.assertEqual(table.count("at reset"), 2)
+
+    def test_dials_are_dropped_when_they_do_not_fit(self):
+        self.m.set_lang("en")
+        for view, mark in (("machines", "WATT"), ("local", "TOK/S")):
+            self.assertNotIn(mark, self.m.render_live(self.st, 72, height=14, theme_name="cyber", view=view))
+            self.assertIn(mark, self.m.render_live(self.st, 72, height=90, theme_name="cyber", view=view))
+
+    def test_hypothetical_savings_are_separate_from_actual_value(self):
+        self.m.set_lang("en")
+        row = dict(model="q", machine="mac", busy=False, tok_s=0, today_tokens=10, month_tokens=20, api_usd=0.2)
+        lo = dict(rows=[row], today_tokens=10, month_tokens=20, api_usd=0.2, power_usd=0.01, compare="cloud")
+        cost = {"month": {"local_tokens": 20, "saved_usd": 0.36, "compare": "cloud", "kwh": 0.1, "co2_kg": None},
+                "light": {"requests": 0}}
+        page = self.m.render_live(dict(self.st, local=lo, local_cost=cost), 112, height=60, theme_name="cyber", view="local")
+        actual, guess = page.split("WHAT-IF")
+        self.assertIn("$0.20", actual)
+        self.assertNotIn("$0.36", actual)
+        self.assertIn("$0.36", guess)
+
+    def test_used_up_quota_states_its_reset_once(self):
+        self.m.set_lang("en")
+        self.m.set_style(color=False, theme="cyber")
+        full = dict(self.quotas()[0], used_percent=100)
+        self.assertEqual("\n".join(self.m.limit_hero(full, 70)).count("2h00m"), 1)
+
     def test_overview_labels_full_month_value_and_estimated_bill(self):
         self.m.set_lang("en")
         self.st.update(total_cost_usd=111.27, forecast={"projected_usd": 300})
