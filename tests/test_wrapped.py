@@ -75,6 +75,28 @@ class Wrapped(unittest.TestCase):
         zero, small, more, peak = map(float, re.findall(r'height="([0-9.]+)"', svg))
         self.assertTrue(future <= zero < small < more < peak == 47)
 
+    def test_fee_shares_use_the_amounts_and_distinguish_open_periods(self):
+        w = dict(self.run_wrapped(), subscription_usage_usd=111.27, subscription_fees_usd=300, value_ratio=0.4)
+        self.assertEqual(self.m.fee_pct(w), "37%")
+        self.assertEqual(self.m.fee_pct(dict(w, subscription_usage_usd=0.11)), "<1%")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for date in ("2026-09-23", "2026-10-01"):
+                slides = self.m.wrapped_slides(dict(w, as_of=date))
+                body = next(s for s in slides if s["id"] == "value")["punch"]
+                self.assertIn("37%", body)
+                self.assertEqual(date in body, date.startswith("2026-09"))
+        self.m.set_lang("en")
+        recap = dict(w, year=2026, top_models=[], as_of="2026-09-23")
+        for render in (self.m.render_recap, self.m.render_recap_html):
+            self.assertIn("37%", render(recap))
+            self.assertIn("of fees so far", render(recap))
+            self.assertNotIn("so far", render(dict(recap, as_of="2027-01-01")))
+        c = self.m.card_data(self.db, "month", prices=PRICES, plan_table=PLANS, t=self.m.calendar_ts(2026, 9, 23, 12))
+        card = self.m.render_card_svg(c, lang="en")
+        self.assertIn("114%", card)
+        self.assertIn("OF PLAN FEES TO DATE", card)
+
     def test_cache_is_an_estimate_on_both_exports(self):
         w = self.run_wrapped()
         c = self.m.card_data(self.db, t=self.t, prices=PRICES, plan_table=PLANS)

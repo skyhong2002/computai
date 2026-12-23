@@ -2591,9 +2591,9 @@ def render_summary(s, ledger_empty=False):
                 (" (the logs say %r)" % det) if det else "", src["source"]))
         if src.get("plan"):
             p = src["plan"]
-            lines.append("  plan: %s, %s for this range -> usage worth %sx the fee" % (
-                p["name"], fmt_usd(p["fee_in_range"]),
-                "?" if p["value_ratio"] is None else "%.1f" % p["value_ratio"]))
+            pct = fee_pct(p)
+            detail = " -> API value%s is %s of the fee" % (" so far" if rng["start"] <= now() < rng["end"] else "", pct) if pct else ""
+            lines.append("  plan: %s, %s for this range%s" % (p["name"], fmt_usd(p["fee_in_range"]), detail))
         lines.append("")
     lines.append("Total API-equivalent: %s" % fmt_usd(s["total_cost_usd"]))
     if source_rounding(s):
@@ -6495,7 +6495,7 @@ UI = {
         "su_review": "Review", "su_nothing": "Nothing changed.", "su_removed": "removed", "su_save": "Save these changes?",
         "su_cancel": "Nothing was saved.", "su_saved": "Saved to %s (the old file is config.ini.bak).",
         "su_next": "Next: computai --doctor checks everything; computai opens the dashboard.",
-        "worth": "used %s worth", "plan_fee": "plan %s/mo (%s)", "value_x": "usage worth %.1fx the fee",
+        "worth": "used %s worth", "plan_fee": "plan %s/mo (%s)",
         "spent": "spent %s", "local_free": "%s tokens \u00b7 free apart from electricity",
         "win": {"5h": "5-hour limit", "week": "weekly limit"}, "used_up": "used up", "used_pct": "%d%% used",
         "today_worth": "today %s worth", "today_spent": "today %s",
@@ -6599,8 +6599,8 @@ UI = {
         "w_pw_none": "Power unavailable. Run computai --doctor to check sensors.",
         "round_note": "Source amounts and totals are rounded separately.",
         "w_daily": "Daily amounts at API prices", "w_mtd": "This month · API value", "w_chart": "Charts", "w_day": "Date", "w_peak": "Peak %s on %s",
-        "w_scale": "Shared scale $0–%s", "w_ratio": "Month to date · %.1fx the monthly fee",
-        "w_return": "%sx plan value so far", "w_early": "May run out %s", "w_resets": "Resets %s",
+        "w_scale": "Shared scale $0–%s", "w_ratio": "Month to date · %s of the monthly fee",
+        "w_return": "API value so far · %s of fees", "w_early": "May run out %s", "w_resets": "Resets %s",
         "w_history": "Last known readings", "w_at_time": "As of %s",
         "w_asof": "Countdowns from %s", "w_host": "Host",
         "w_fees": "Plan fees", "w_metered": "Variable charges to date", "w_remaining": "Est. remaining charges",
@@ -6653,7 +6653,8 @@ UI = {
         "wr_intro_year": "Your year with AI, in numbers.", "wr_none": "No usage recorded in this period yet.",
         "wr_tokens_k": "TOKENS", "wr_tokens_p": "tokens went through your AI tools. %s of them were written for you.",
         "wr_value_k": "WORTH AT API PRICES", "wr_value_p": "What it would have cost if you paid per token.",
-        "wr_value_ratio": "Your subscriptions paid back %.1fx (%s used for %s in fees).",
+        "wr_value_ratio": "Subscription usage was worth %s at API prices, %s of %s in fees.",
+        "wr_value_asof": "Through %s, subscription usage was worth %s at API prices, %s of %s in fees.",
         "wr_words_k": "WORDS WRITTEN FOR YOU", "wr_words_big": "%s words",
         "wr_words_p": "About %s copies of The Lord of the Rings, or %s hours of non-stop reading.",
         "wr_days_k": "ACTIVE DAYS", "wr_days_big": "%d days", "wr_days_p": "Longest streak: %d days in a row.",
@@ -6803,7 +6804,7 @@ UI = {
         "su_review": "確認", "su_nothing": "沒有任何變更。", "su_removed": "刪除", "su_save": "要存檔嗎？",
         "su_cancel": "沒有存任何東西。", "su_saved": "已存到 %s（舊的檔案是 config.ini.bak）。",
         "su_next": "接下來：computai --doctor 檢查全部；直接打 computai 開總帳畫面。",
-        "worth": "用了價值 %s 的量", "plan_fee": "月費 %s（%s）", "value_x": "回本 %.1f 倍",
+        "worth": "用了價值 %s 的量", "plan_fee": "月費 %s（%s）",
         "spent": "花了 %s", "local_free": "%s token \u00b7 只花電費",
         "win": {"5h": "5 小時額度", "week": "每週額度"}, "used_up": "已用完", "used_pct": "已用 %d%%",
         "today_worth": "今天價值 %s", "today_spent": "今天 %s",
@@ -6907,8 +6908,8 @@ UI = {
         "w_pw_none": "缺少功率讀數，請用 computai --doctor 檢查感測器。",
         "round_note": "各來源金額及合計分別四捨五入。",
         "w_daily": "每日用量的 API 等值", "w_mtd": "本月至今 · API 等值", "w_chart": "圖表", "w_day": "日期", "w_peak": "最高 %s（%s）",
-        "w_scale": "共用刻度 $0–%s", "w_ratio": "本月至今 · 用量價值為月費 %.1f 倍",
-        "w_return": "本月至今為月費 %s 倍", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
+        "w_scale": "共用刻度 $0–%s", "w_ratio": "本月至今 · 用量價值為月費的 %s",
+        "w_return": "本月至今等值為月費的 %s", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
         "w_history": "上次的讀數", "w_at_time": "取樣 %s",
         "w_asof": "倒數以 %s 為準", "w_host": "整機",
         "w_fees": "方案月費", "w_metered": "已累計的變動費用", "w_remaining": "預估剩餘變動費用",
@@ -6961,7 +6962,8 @@ UI = {
         "wr_intro_year": "你這一年和 AI 一起寫下的數字。", "wr_none": "這段期間還沒有用量紀錄。",
         "wr_tokens_k": "TOKEN", "wr_tokens_p": "token 流過你的 AI 工具，其中 %s 是 AI 寫給你的。",
         "wr_value_k": "照 API 價格算的價值", "wr_value_p": "如果每個 token 都付費，要花這麼多。",
-        "wr_value_ratio": "你的訂閱回本 %.1f 倍（用了 %s，月費共 %s）。",
+        "wr_value_ratio": "訂閱用量的 API 等值為 %s，佔訂閱費的 %s（費用合計 %s）。",
+        "wr_value_asof": "截至 %s，訂閱用量的 API 等值為 %s，佔訂閱費的 %s（費用合計 %s）。",
         "wr_words_k": "AI 為你寫的字數", "wr_words_big": "%s 字",
         "wr_words_p": "大約是 %s 套《魔戒》，或是 %s 小時不間斷的閱讀量。",
         "wr_days_k": "活躍天數", "wr_days_big": "%d 天", "wr_days_p": "最長連續 %d 天。",
@@ -7483,8 +7485,10 @@ def local_panel(st, width):
 
 def fee_pct(plan):
     """本月至今的 API 等值佔整月月費幾 %；沒有月費就是 None。"""
-    ratio = plan.get("value_ratio")
-    return None if ratio is None else "<1%" if 0 < ratio < 0.01 else "%d%%" % round(100 * ratio)
+    # 回顧的 value_ratio 只保留一位小數，顯示百分比時從金額重算。
+    fees = plan.get("subscription_fees_usd")
+    ratio = plan["subscription_usage_usd"] / fees if fees else plan.get("value_ratio")
+    return None if ratio is None else "<1%" if 0 < ratio < 0.01 else "%d%%" % int(100 * ratio + 0.5)
 
 
 def bill_lines(st, width, big=False):
@@ -9415,6 +9419,7 @@ function heat(p) {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 const dash = (v, f) => (v === null || v === undefined) ? "-" : f(v);
+const feePct = ratio => ratio > 0 && ratio < 0.01 ? "<1%" : Math.round(ratio * 100) + "%";
 const pct = (v) => dash(v, (x) => x.toFixed(0) + "%");
 const usd = (v) => dash(v, (x) => "$" + (Math.abs(x) >= 1000 ? Math.round(x).toLocaleString() : x.toFixed(2)));
 function tok(n) {
@@ -9613,7 +9618,7 @@ function usageCard(st) {
     const box = el("div", {class:"src"}, el("div", {class:"top"}, el("b", {}, t.src[s.source] || s.source),
       el("span", {class:"cost"}, what)));
     if (p) box.append(el("div", {class:"plan"}, fmt(t.plan_fee, usd(p.fee_in_range), p.name),
-      p.value_ratio == null ? null : el("span", {class:"muted"}, fmt(t.w_ratio, p.value_ratio))));
+      p.value_ratio == null ? null : el("span", {class:"muted"}, fmt(t.w_ratio, feePct(p.value_ratio)))));
     else if (s.plan_missing) box.append(el("div", {class:"muted"}, t.plan_unset));
     const series = sources[s.source] || [], peak = Math.max(0, ...series);
     if (peak) {
@@ -9759,7 +9764,7 @@ function homeTiles(st) {   // 跟 TUI 總覽一樣的四塊：今天、本月、
   const subs = st.sources.filter(s => s.subscription && s.plan);
   if (f.subscriptions_usd && subs.length) {
     const ratio = subs.reduce((sum, s) => sum + s.cost_usd, 0) / f.subscriptions_usd;
-    month.append(el("div", {class:"s"}, fmt(t.w_return, ratio.toFixed(1))));
+    month.append(el("div", {class:"s"}, fmt(t.w_return, feePct(ratio))));
   }
   if (ms.length) pw.lastChild.append(el("div", {class:"online"}, fmt(t.h_online, ms.filter(m => !m.stale).length, ms.length)));
   return [tile(t.hm_today + " · " + t.api_short, usd(st.today_usd), yday), month,
@@ -10479,8 +10484,9 @@ def render_report_html(r, theme_name=None):
         p = src.get("plan")
         if p:
             plans_.append((p["name"], fmt_usd(p["fee_in_range"]), fmt_usd(src["cost_usd"]),
-                           "—" if p["value_ratio"] is None else "%.1fx" % p["value_ratio"]))
-    records("Subscriptions", ["Plan", "Fee", "Usage at API prices", "Value"], plans_)
+                           fee_pct(p) or "—"))
+    share = "Share of fee so far" if rng["start"] <= now() < rng["end"] else "Share of fee"
+    records("Subscriptions", ["Plan", "Fee", "Usage at API prices", share], plans_)
     records("Top projects", ["Project", "Source", "Requests", "API value / fee"],
             [(short_path(g["project"]), g["source"], request_count(g["source"], g["requests"]), amount(g["source"], g["cost_usd"]))
              for g in r["projects"]])
@@ -11014,7 +11020,7 @@ def recap(db, year):
     subs = sum(src["cost_usd"] for src in s["sources"] if src["source"] in SUBSCRIPTION_SOURCES)
     energy = machine_report(db, start, end)
     busiest = max(days.items(), key=lambda kv: kv[1]) if days else None
-    return {"year": year, "tokens": tokens, "api_equivalent_usd": round(s["total_cost_usd"], 2),
+    return {"year": year, "as_of": day_label(now()), "tokens": tokens, "api_equivalent_usd": round(s["total_cost_usd"], 2),
             "subscription_usage_usd": round(subs, 2), "subscription_fees_usd": round(fees, 2),
             "value_ratio": round(subs / fees, 1) if fees else None, "active_days": len(active),
             "longest_streak": best, "busiest_day": busiest[0] if busiest else None,
@@ -11026,12 +11032,16 @@ def recap(db, year):
             "energy_measured": any(map(energy_measured, energy)), "kwh": round(sum(r["kwh"] for r in energy), 2)}
 
 
+def recap_share_label(r):
+    return "of fees so far" if (r.get("as_of") or day_label(now()))[:4] == str(r["year"]) else "of fees"
+
+
 def render_recap(r):
     lines = ["ComputAI %d recap" % r["year"], "",
              "  %s tokens through AI tools, worth %s at API prices" % (fmt_tok(r["tokens"]), fmt_usd(r["api_equivalent_usd"]))]
     if r["value_ratio"] is not None:
-        lines.append("  subscriptions: paid about %s, used %s worth (%.1fx)" % (
-            fmt_usd(r["subscription_fees_usd"]), fmt_usd(r["subscription_usage_usd"]), r["value_ratio"]))
+        lines.append("  subscriptions: estimated fees %s, API value %s (%s %s)" % (
+            fmt_usd(r["subscription_fees_usd"]), fmt_usd(r["subscription_usage_usd"]), fee_pct(r), recap_share_label(r)))
     lines.append("  %d active days, longest streak %d days" % (r["active_days"], r["longest_streak"]))
     if r["busiest_day"]:
         lines.append("  busiest day: %s (%s)" % (r["busiest_day"], fmt_usd(r["busiest_day_usd"])))
@@ -11058,7 +11068,7 @@ def render_recap_html(r, theme_name=None):
     import html
     e = html.escape
     stats = [("tokens", fmt_tok(r["tokens"])), ("at API prices", fmt_usd(r["api_equivalent_usd"])),
-             ("subscription value", "-" if r["value_ratio"] is None else "%.1fx" % r["value_ratio"]),
+             ("API value as % " + recap_share_label(r), fee_pct(r) or "-"),
              ("active days", str(r["active_days"])), ("longest streak", "%d days" % r["longest_streak"]),
              ("busiest day", r["busiest_day"] or "-")]
     tiles = "".join('<div class="t"><b>%s</b><span>%s</span></div>' % (e(v), e(k)) for k, v in stats)
@@ -11307,8 +11317,10 @@ def wrapped_slides(w):
     add("tokens", T("wr_tokens_k"), fmt_tok(w["tokens"]), T("wr_tokens_p") % fmt_tok(w["output_tokens"]))
     punch = T("wr_value_p")
     if w["value_ratio"] is not None:
-        punch += " " + T("wr_value_ratio") % (w["value_ratio"], fmt_usd(w["subscription_usage_usd"]),
-                                              fmt_usd(w["subscription_fees_usd"]))
+        values = (fmt_usd(w["subscription_usage_usd"]), fee_pct(w), fmt_usd(w["subscription_fees_usd"]))
+        date = w.get("as_of") or day_label(now())
+        current = date[:7 if month else 4] == w["label"]
+        punch += " " + (T("wr_value_asof") % ((date,) + values) if current else T("wr_value_ratio") % values)
     add("value", T("wr_value_k"), fmt_usd(w["api_equivalent_usd"]), punch)
     if eq["words"]:
         add("words", T("wr_words_k"), T("wr_words_big") % fmt_tok(eq["words"]),
@@ -11868,7 +11880,7 @@ def card_extras(db, w, today, start, end):
     return {"heat": heat, "heat_start": first.isoformat(), "pulse": pulse, "streak": streak, "ops": ops,
             "all_tokens": total, "level": lv, "xp_pct": xp, "rank": title, "models": models,
             "persona": w.get("persona"), "peak_hour": w.get("peak_hour"),
-            "cache_savings_usd": w.get("cache_savings_usd") or 0, "value_ratio": w.get("value_ratio"),
+            "cache_savings_usd": w.get("cache_savings_usd") or 0, "value_ratio": w.get("value_ratio"), "fee_pct": fee_pct(w),
             "lotr": (w.get("equivalents") or {}).get("lotr"), "badges": badges[:6]}
 
 
@@ -11914,7 +11926,7 @@ def card_palette(style="netrunner", mode="dark", colors=None):
 
 CARD_TXT = {
     "en": {"usage": "AI_OPS", "kana": "エージェント稼働ログ", "tokens": "TOKENS", "api": "AT API PRICES",
-           "value": "PLAN VALUE", "hours": "AGENT HOURS", "parallel": "PEAK PARALLEL", "run": "LONGEST RUN",
+           "value": "OF PLAN FEES TO DATE", "hours": "AGENT HOURS", "parallel": "PEAK PARALLEL", "run": "LONGEST RUN",
            "cache_hit": "CACHE HIT", "activity": "ACTIVITY // 13W", "less": "LESS", "more": "MORE", "fleet": "FLEET",
            "rank": "RANK", "xp": "XP %d%% > LV.%d", "all": "ALL-TIME %s TOK", "prompts": "PROMPTS", "subagents": "SUBAGENTS",
            "loadout": "LOADOUT", "streak": "STREAK %dD", "rigs": "%d RIGS", "peak": "PEAK %02d:00", "cache": "EST. CACHE SAVINGS %s AT API RATES",
@@ -11922,7 +11934,7 @@ CARD_TXT = {
            "30d": "30D", "month": "MONTH", "year": "YEAR", "all_p": "ALL TIME",
            "src": {"claude": "CLAUDE", "codex": "CODEX", "local": "LOCAL", "anthropic": "ANTHROPIC API", "openai": "OPENAI API"}},
     "zh": {"usage": "AI_OPS", "kana": "エージェント稼働ログ", "tokens": "TOKEN", "api": "照 API 價格",
-           "value": "方案回本", "hours": "AGENT 工時", "parallel": "最多同時", "run": "最長連續",
+           "value": "至今佔方案費用", "hours": "AGENT 工時", "parallel": "最多同時", "run": "最長連續",
            "cache_hit": "快取命中", "activity": "活動 // 13 週", "less": "少", "more": "多", "fleet": "艦隊",
            "rank": "等級", "xp": "XP %d%% > LV.%d", "all": "累計 %s TOK", "prompts": "請求", "subagents": "子代理",
            "loadout": "裝備", "streak": "連續 %d 天", "rigs": "%d 台裝置", "peak": "高峰 %02d:00", "cache": "快取節省 %s（按 API 價格推估）",
@@ -12039,8 +12051,8 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     o.append('<text x="34" y="136" font-size="62" font-weight="800" fill="%s">%s</text>' % (p["text"], big))
     o.append(text(34, 160, fmt_usd(c["api_equivalent_usd"]), 12, p["text"], weight="700", spacing=1))
     o.append(text(34 + 8.4 * vlen(fmt_usd(c["api_equivalent_usd"])) + 10, 160, tx["api"], 12, p["gray"], spacing=.5))
-    if c.get("value_ratio"):
-        vr = "%.1fx" % c["value_ratio"]
+    vr = c.get("fee_pct") or fee_pct(c)
+    if vr:
         o.append(text(34, 177, vr, 12, p["amber"], weight="800", spacing=1))
         o.append(text(34 + 8.4 * len(vr) + 10, 177, tx["value"], 12, p["gray"], spacing=.5))
     stats = [(tx["hours"], "%sh" % ("%.0f" % ops["agent_hours"] if ops.get("agent_hours", 0) >= 10 else ops.get("agent_hours", 0))),
