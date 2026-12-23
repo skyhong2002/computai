@@ -5444,7 +5444,7 @@ def local_cost_report(db, start, end, prices=None, t=None):
         cost = (e.get("energy_cost_usd") or 0.0) * (e.get("ai_kwh") or 0) / (e.get("kwh") or 1) * share if e.get("kwh") else None
         tokens = (r["i"] or 0) + (r["o"] or 0)
         models.append({"machine": r["machine"], "model": r["model"], "tokens": tokens, "output": r["o"] or 0,
-                       "requests": r["n"] or 0, "kwh": round(kwh, 4), "source": "usage",
+                       "requests": r["n"] or 0, "kwh": round(kwh, 4), "source": "usage", "input": r["i"] or 0,
                        "elec_usd_per_mtok": round(cost / tokens * 1e6, 4) if cost and tokens else None})
     # 沒有實際用量（或量不到電）的模型，用最近一次跑分補上
     have = {(x["machine"], normalize_model(x["model"])) for x in models if x["elec_usd_per_mtok"] is not None}
@@ -5504,6 +5504,10 @@ def local_cost_report(db, start, end, prices=None, t=None):
     light_elec = light_tok * best["elec_usd_per_mtok"] / 1e6 if best else None
     local_kwh = sum(e.get("ai_kwh") or 0 for e in energy.values())
     local_value = sum(x["tokens"] * api_usd_per_mtok(compare[0][1]) / 1e6 for x in models) if compare else 0.0
+    # 實際輸入、輸出的 API 等值，跟花費和本地模型分頁同一個比較模型、同一種四捨五入
+    actual_model, actual_price = local_compare(prices)
+    actual = actual_price and round(sum(round((x.get("input", 0) * actual_price["input"] + x["output"] * actual_price["output"])
+                                              / 1e6, 2) for x in models), 2)
     local_elec = sum((e.get("energy_cost_usd") or 0) * (e.get("ai_kwh") or 0) / e["kwh"]
                      for e in energy.values() if e.get("kwh"))
     g = ls["grid_kg_per_kwh"]
@@ -5517,6 +5521,8 @@ def local_cost_report(db, start, end, prices=None, t=None):
             "month": {"local_tokens": total_local, "saved_usd": round(max(0.0, local_value - local_elec), 2),
                       "energy_measured": any(energy_measured(e) and e.get("ai_share", 1) for e in energy.values()),
                       "kwh": round(local_kwh, 3), "co2_kg": round(local_kwh * g, 3) if g else None,
+                      "input_tokens": sum(x.get("input", 0) for x in models), "output_tokens": sum(x["output"] for x in models),
+                      "actual_api_usd": actual, "actual_compare": actual_model,
                       "compare": compare[0][0] if compare else None},
             "grid_kg_per_kwh": g}
 
@@ -5568,6 +5574,10 @@ def render_local_cost(r, label=""):
         if any(x.get("elec_usd_per_mtok") is None for x in r["models"]):
             lines.append("  " + T("lc_unknown"))
     lines.append("")
+    mo = r["month"]
+    if mo["local_tokens"] and mo.get("actual_api_usd") is not None:   # 實際比例的價值排在前面，各半的試算另起一行
+        lines.append("  " + T("lc_actual") % (fmt_usd(mo["actual_api_usd"]), mo["actual_compare"],
+                                              fmt_tok(mo["input_tokens"]), fmt_tok(mo["output_tokens"])))
     lines += ["  " + x for x in local_cost_lines(r)]
     if r["missing_prices"]:
         lines.append("  " + T("lc_missing") % ", ".join(r["missing_prices"]))
@@ -6506,12 +6516,15 @@ UI = {
         "tm_old": "(%s old)", "tm_show": "This is everything that will be written to %s:",
         "tm_ask": "Publish it (git commit and push)? (y/N): ", "tm_done": "published",
         "tm_nothing": "nothing to remove", "tm_leave_ask": "Delete %s and push? (y/N): ", "tm_left": "removed your totals",
+        "lab_title": "API value by person · %s", "lab_note": "USD at API list prices, for comparison only. Not a bill or subscription fees.",
+        "lab_paid": "Actual charges, included in total: %s",
         "lc_title": "Local models vs the cloud %s", "lc_none": "No local model usage or --bench results yet.",
         "lc_model": "model", "lc_power": "power/1M", "lc_hw": "+hw/1M", "lc_x": "%gx cheaper",
-        "lc_bench": "(from --bench)", "lc_per": "per 1M tokens; vs = how many times cheaper than the API model, / = break-even tokens a month with hardware",
+        "lc_bench": "(from --bench)", "lc_per": "per 1M tokens; vs = times cheaper than the API model at a 50/50 split, / = break-even tokens a month with hardware",
         "lc_unknown": "- = cost unavailable. A live watt reading alone cannot give energy per token. Check computai --doctor or run computai --bench.",
-        "lc_unmeasured": "Estimated savings %s at %s prices (50/50 input and output). No measurable AI energy recorded.",
-        "lc_saved": "Estimated savings %s this month (50/50 input and output at %s prices, less electricity). Energy %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
+        "lc_unmeasured": "What-if, 50/50 split:  saves %s at %s prices. No measurable AI energy recorded, so no electricity deducted.",
+        "lc_actual": "Actual input/output:   worth %s at %s API prices (%s in, %s out)",
+        "lc_saved": "What-if, 50/50 split:  saves %s this month at %s prices, less electricity. Energy %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
         "lc_light": "If this month's %(n)d light requests had gone to %(model)s on %(machine)s: %(usd)s at API prices "
                     "and %(quota)s of your subscription usage saved, for %(elec)s of electricity",
         "lc_missing": "no exact price for %s in prices.ini, so it is not compared (add a section for it)",
@@ -6818,12 +6831,15 @@ UI = {
         "tm_old": "（%s 前）", "tm_show": "這就是會寫進 %s 的全部內容：",
         "tm_ask": "要發佈嗎（git commit 並 push）？(y/N)：", "tm_done": "已發佈",
         "tm_nothing": "沒有東西可以撤回", "tm_leave_ask": "刪掉 %s 並 push？(y/N)：", "tm_left": "已撤回你的總數",
+        "lab_title": "每人的 API 等值 · %s", "lab_note": "依 API 定價換算成美元，只供比較，不是帳單，也不是訂閱月費。",
+        "lab_paid": "實際費用，已含在 total：%s",
         "lc_title": "本地模型 vs 雲端 %s", "lc_none": "還沒有本地模型的用量，也沒有 --bench 的紀錄。",
         "lc_model": "模型", "lc_power": "電費/1M", "lc_hw": "+折舊/1M", "lc_x": "便宜 %g 倍",
-        "lc_bench": "（--bench 估的）", "lc_per": "每 100 萬 token；vs = 比那個 API 模型便宜幾倍，/ = 算上硬體時每個月要跑多少 token 才打平",
+        "lc_bench": "（--bench 估的）", "lc_per": "每 100 萬 token；vs = 輸入輸出各半時比那個 API 模型便宜幾倍，/ = 算上硬體時每個月要跑多少 token 才打平",
         "lc_unknown": "- 表示缺少成本資料。瞬間瓦數無法單獨推算每個 token 的耗電量，請用 computai --doctor 檢查或跑 computai --bench。",
-        "lc_unmeasured": "預估節省 %s（依 %s 價格，輸入輸出各半）。尚無可量計的 AI 耗電紀錄。",
-        "lc_saved": "本月預估節省 %s（以 %s 價格、輸入輸出各半扣除電費估算），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
+        "lc_unmeasured": "假設輸入輸出各半：可省 %s（依 %s 價格）。尚無可量計的 AI 耗電紀錄，未扣電費。",
+        "lc_actual": "實際輸入輸出：API 等值 %s（依 %s 價格，輸入 %s、輸出 %s token）",
+        "lc_saved": "假設輸入輸出各半：本月可省 %s（依 %s 價格，已扣電費），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
         "lc_light": "這個月 %(n)d 個輕量請求如果都丟給 %(machine)s 上的 %(model)s：省下 API 價格 %(usd)s、"
                     "訂閱用量的 %(quota)s，只花 %(elec)s 的電",
         "lc_missing": "prices.ini 裡沒有 %s 的價格（要完全同名），所以沒有比較；加一節就會出現",
@@ -12495,9 +12511,13 @@ def lab(folder):
 def render_lab(rows, total, srcs):
     if not rows:
         return "No computai --totals files in that folder."
-    head = "%s %-8s" % (cell("who", 16), "month") + "".join(" %12s" % cell(s, 12) for s in srcs) + " %9s %12s" % (
+    head = "%s %-8s" % (cell("who", 16), "month") + "".join(" %12s" % clip(s, 12) for s in srcs) + " %9s %12s" % (
         "kWh", "total")
-    lines = [head]
+    lines = [T("lab_title") % total["month"], T("lab_note")]
+    paid = [s for s in srcs if s not in SUBSCRIPTION_SOURCES and s != "local"]
+    if paid:
+        lines.append(T("lab_paid") % ", ".join(paid))
+    lines += ["", head]
     for r in rows + [total]:
         lines.append("%s %-8s" % (cell(str(r.get("who")), 16), str(r.get("month"))[:8]) +
                      "".join(" %12s" % fmt_usd(r["sources"].get(s, {}).get("cost_usd", 0)) for s in srcs) +

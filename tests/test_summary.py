@@ -224,7 +224,14 @@ class Lab(unittest.TestCase):
             rows, total, srcs = m.lab(folder)
             self.assertEqual([r["who"] for r in rows], ["alice", "bob"])
             self.assertEqual(total["sources"]["claude"]["cost_usd"], 25.5)
-            self.assertIn("total", m.render_lab(rows, total, srcs))
+            text = m.render_lab(rows, total, srcs)
+            self.assertTrue(text.startswith("API value by person \u00b7 2026-09\n"))
+            self.assertIn("Not a bill", text)
+            self.assertNotIn("Actual charges", text)
+            head, first = text.splitlines()[3:5]
+            self.assertEqual(head.index("claude") + len("claude"), first.index("$20.00") + len("$20.00"))   # 表頭對齊金額
+            self.assertIn("Actual charges, included in total: openai-api", m.render_lab(rows, total, srcs + ["local", "openai-api"]))
+            self.assertIn("total", text)
             self.assertIn(m.T("round_note"), m.render_lab(rows, total, srcs + ["codex"]))
             db.close()
         finally:
