@@ -6715,9 +6715,9 @@ UI = {
         "w_sensors": "No temp or power", "w_temp": "Temp", "w_gpu_power": "Power",
         "w_risk": "%d at risk", "w_old": "%d stale", "w_limits": "Account limits",
         "w_oldest": "Oldest sample %s", "w_read": "Sampled %s",
-        "w_daily": "Daily amounts at API prices", "w_mtd": "This month · API value", "w_chart": "Charts", "w_sum": "Total", "w_day": "Date", "w_peak": "Peak %s on %s",
+        "w_period": "%d-day total", "w_daily": "Daily API value", "w_mtd": "This month · API value", "w_chart": "Charts", "w_sum": "Total", "w_day": "Date", "w_peak": "Peak %s on %s",
         "w_scale": "Shared scale $0–%s", "w_ratio": "Month to date · %s of the monthly fee",
-        "w_return": "%s of fees so far", "w_early": "May run out %s", "w_resets": "Resets %s",
+        "w_return": "%s of full monthly fees", "w_early": "May run out %s", "w_resets": "Resets %s",
         "w_history": "Last known readings", "w_at_time": "As of %s",
         "w_asof": "Countdowns from %s", "w_host": "Host",
         "w_fees": "Plan fees", "w_metered": "Variable charges to date", "w_remaining": "Est. remaining charges",
@@ -7052,9 +7052,9 @@ UI = {
         "w_sensors": "無溫度與功耗讀數", "w_temp": "溫度", "w_gpu_power": "功耗",
         "w_risk": "%d 項有風險", "w_old": "%d 項已過期", "w_limits": "帳戶額度",
         "w_oldest": "最早取樣 %s", "w_read": "取樣於 %s",
-        "w_daily": "每日用量的 API 等值", "w_mtd": "本月至今 · API 等值", "w_chart": "圖表", "w_sum": "合計", "w_day": "日期", "w_peak": "最高 %s（%s）",
+        "w_period": "%d 天合計", "w_daily": "每日 API 等值", "w_mtd": "本月至今 · API 等值", "w_chart": "圖表", "w_sum": "合計", "w_day": "日期", "w_peak": "最高 %s（%s）",
         "w_scale": "共用刻度 $0–%s", "w_ratio": "本月至今 · 用量價值為月費的 %s",
-        "w_return": "本月至今等值為月費的 %s", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
+        "w_return": "至今等值為整月月費的 %s", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
         "w_history": "上次的讀數", "w_at_time": "取樣 %s",
         "w_asof": "倒數以 %s 為準", "w_host": "整機",
         "w_fees": "方案月費", "w_metered": "已累計的變動費用", "w_remaining": "預估剩餘變動費用",
@@ -9467,6 +9467,7 @@ h2.sec { margin:2px 0 12px; font-size:18px; line-height:1.4; }
 #amounts table { width:100%; border-collapse:collapse; }
 #amounts th, #amounts td { padding:6px; text-align:right; border-top:1px solid var(--line); white-space:nowrap; }
 #amounts th { font-weight:400; color:var(--dim); }
+#amounts tfoot :is(th, td) { font-weight:700; color:var(--text); }
 #amounts tr > :first-child { position:sticky; left:0; background:var(--panel); text-align:left; padding-left:0; }
 #amounts tr:hover > * { color:var(--text); background:var(--line); }
 #sources .src { padding:12px 0; }
@@ -9946,23 +9947,32 @@ function dailyTable(st) {
   const title = $("#amounts summary");
   // 首次有資料時，寬螢幕直接並列金額表。往後保留使用者的選擇。
   if (!title.textContent) $("#amounts").open = matchMedia("(min-width:960px)").matches;
-  if (title.textContent !== t.w_daily) title.textContent = t.w_daily;
+  const totals = names.map(() => 0);
+  const money = cents => "$" + (cents / 100).toFixed(2);
   const head = el("tr", {}, el("th", {scope:"col"}, t.w_day),
     ...names.map(name => el("th", {scope:"col"}, t.src[name] || name)));
   if (names.length > 1) head.append(el("th", {scope:"col"}, t.w_sum));
   const rows = days.map((day, i) => {
-    const amounts = names.map(name => sources[name][i].toFixed(2));
-    const row = el("tr", {}, el("th", {scope:"row"}, day), ...amounts.map(v => el("td", {}, "$" + v)));
-    if (amounts.length > 1) {
-      const cents = amounts.reduce((n, v) => n + Math.round(Number(v) * 100), 0);
-      row.append(el("td", {}, el("b", {}, "$" + (cents / 100).toFixed(2))));
-    }
+    const amounts = names.map((name, j) => {
+      const cents = Math.round(Number(sources[name][i].toFixed(2)) * 100);
+      totals[j] += cents;
+      return cents;
+    });
+    const row = el("tr", {}, el("th", {scope:"row"}, day), ...amounts.map(v => el("td", {}, money(v))));
+    if (amounts.length > 1) row.append(el("td", {}, el("b", {}, money(amounts.reduce((a,b) => a+b)))));
     return row;
   });
+  const total = money(totals.reduce((a,b) => a+b));
+  const period = fmt(t.w_period, days.length);
+  const label = t.w_daily + " · " + period + " " + total;
+  if (title.textContent !== label) title.textContent = label;
+  const foot = el("tr", {}, el("th", {scope:"row"}, period), ...totals.map(v => el("td", {}, money(v))));
+  if (names.length > 1) foot.append(el("td", {}, total));
   const region = $("#amounts > div");
   region.setAttribute("role", "region");
   region.setAttribute("aria-label", t.w_daily);
-  region.replaceChildren(el("table", {"aria-label":t.w_daily}, el("thead", {}, head), el("tbody", {}, ...rows)));
+  region.replaceChildren(el("table", {"aria-label":t.w_daily}, el("thead", {}, head), el("tbody", {}, ...rows),
+    el("tfoot", {}, foot)));
 }
 function usageCard(st) {
   const card = el("div", {class:"card"}, hd(t.w_mtd, usd(st.total_cost_usd)));
@@ -11450,7 +11460,7 @@ def recap(db, year):
     energy = machine_report(db, start, end)
     busiest = max(days.items(), key=lambda kv: kv[1]) if days else None
     return {"year": year, "as_of": day_label(now()), "tokens": tokens, "api_equivalent_usd": round(s["total_cost_usd"], 2),
-            "subscription_usage_usd": round(subs, 2), "subscription_fees_usd": round(fees, 2),
+            "subscription_usage_usd": round(subs, 2), "subscription_fees_usd": round(fees, 2), "fee_months": months,
             "value_ratio": round(subs / fees, 1) if fees else None, "active_days": len(active),
             "longest_streak": best, "busiest_day": busiest[0] if busiest else None,
             "busiest_day_usd": round(busiest[1], 2) if busiest else None,
@@ -11462,7 +11472,10 @@ def recap(db, year):
 
 
 def recap_share_label(r):
-    return "of fees so far" if (r.get("as_of") or day_label(now()))[:4] == str(r["year"]) else "of fees"
+    months = r.get("fee_months")
+    if not months:
+        return "of estimated fees"
+    return "of %d full month%s of fees" % (months, "" if months == 1 else "s")
 
 
 def render_recap(r):
@@ -11497,7 +11510,8 @@ def render_recap_html(r, theme_name=None):
     import html
     e = html.escape
     stats = [("tokens", fmt_tok(r["tokens"])), ("at API prices", fmt_usd(r["api_equivalent_usd"])),
-             ("API value as % " + recap_share_label(r), fee_pct(r) or "-"),
+             ("Subscription value " + recap_share_label(r) if r["value_ratio"] is not None else "Subscription fees unavailable",
+              fee_pct(r) or "-"),
              ("active days", str(r["active_days"])), ("longest streak", "%d days" % r["longest_streak"]),
              ("busiest day", r["busiest_day"] or "-")]
     tiles = "".join('<div class="t"><b>%s</b><span>%s</span></div>' % (e(v), e(k)) for k, v in stats)
