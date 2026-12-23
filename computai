@@ -8532,8 +8532,16 @@ a:hover, button:hover { border-color:var(--dim); }
 nav a[aria-current] { color:var(--bg); background:var(--text); font-weight:700; }
 #connection, noscript, #start { display:block; margin:10vh auto; max-width:560px; padding:24px; line-height:1.6; }
 #connection { display:flex; align-items:center; gap:16px; justify-content:center; }
-body:has(#connection.warn:not([hidden])) header { position:static; }
-#connection.warn { position:sticky; top:0; z-index:3; background:var(--panel); color:var(--warn); margin:0 auto; padding:12px; max-width:100%; }
+#connection code { white-space:nowrap; color:var(--text); }
+#connection code, #connection .interval { display:inline-block; }
+#connection .interval { color:var(--dim); }
+#connection .hint { display:block; margin-top:6px; color:var(--text); }
+#connection.initial { position:static; flex-direction:column; align-items:flex-start; margin:10vh auto;
+  max-width:min(480px,94%); padding:20px; border:1px solid var(--line); border-radius:8px; }
+#connection.initial button { min-width:120px; }
+#connection.initial.warn { border-left:4px solid var(--warn); color:var(--warn); }
+body:has(#connection.warn:not([hidden],.initial)) header { position:static; }
+#connection.warn:not(.initial) { position:sticky; top:0; z-index:3; background:var(--panel); color:var(--warn); margin:0 auto; padding:12px; max-width:100%; }
 #start h2 { font-size:20px; margin:0; }
 #start code { display:block; padding:10px 0; color:var(--accent); font-size:16px; }
 #start p { margin:12px 0; }
@@ -8575,6 +8583,7 @@ h2.sec { margin:0 0 8px; font-size:12px; color:var(--dim); text-transform:upperc
 .bar > i { display:block; height:100%; border-radius:5px; }
 .gpu { display:grid; grid-template-columns:28px minmax(0,1fr) 42px 130px 116px; gap:7px; align-items:center;
   padding:4px 0; border-top:1px dashed var(--line); }
+.gpu > svg { grid-column:2/-1; }
 .gpu > span { white-space:normal; } .gpu .model { grid-column:2 / -1; color:var(--dim); font-size:12px;
   margin-top:-2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .svc { display:flex; flex-wrap:wrap; gap:4px 10px; padding:5px 0 0; border-top:1px dashed var(--line);
@@ -8606,8 +8615,8 @@ footer { color:var(--dim); padding:8px 16px 16px; font-size:12px; }
 .quota .n { display:flex; justify-content:space-between; flex-wrap:wrap; gap:2px 8px; }
 .quota .n b { color:var(--text); }
 .sample { display:block; color:var(--warn); font-size:12px; margin:0 0 6px; }
-.snapshot { --ok:var(--dim); }
-.snapshot .tag.ai, .snapshot .led { background:var(--line) !important; color:var(--text); }
+.snapshot .lv-ok, .snapshot .ok, .snapshot .verdict.ok .word { color:var(--dim) !important; }
+.snapshot .tag.ai, .snapshot #machines .led { background:var(--line) !important; color:var(--text); }
 .snapshot .card > .sample { margin:0 -2px 8px; }
 .snapshot .sample + .hd { margin-top:0; }
 @media (max-width:780px) {
@@ -8674,7 +8683,7 @@ html[data-theme="cyber"] .tile .k { font-size:11px; text-transform:uppercase; le
 .home .card { margin-bottom:0; }
 table.mt { width:100%; border-collapse:collapse; font-size:13px; }
 table.mt th { color:var(--dim); font-weight:400; text-transform:uppercase; text-align:right; font-size:11px; letter-spacing:.08em; padding:2px 6px; }
-table.mt th:nth-child(-n+2), table.mt td:nth-child(-n+2) { text-align:left; }
+table.mt th:last-child, table.mt th:nth-child(-n+2), table.mt td:nth-child(-n+2) { text-align:left; }
 table.mt td { text-align:right; padding:4px 6px; border-top:1px solid var(--line); white-space:nowrap; font-variant-numeric:tabular-nums; }
 table.mt td.model { text-align:left; white-space:normal; overflow-wrap:anywhere; color:var(--dim); }
 .mini { display:inline-block; width:34px; height:5px; background:var(--line); border-radius:3px; vertical-align:middle;
@@ -8821,8 +8830,8 @@ function spark(vals, w, h, opts) {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("preserveAspectRatio", "none");
   svg.style.height = h + "px";
-  const v = (vals || []).map((x) => x === null || x === undefined ? 0 : x);
-  if (v.length < 2) return svg;
+  if (!vals || vals.filter(x => x != null).length < 2) return document.createDocumentFragment();
+  const v = vals.map(x => x ?? 0);
   let lo = 0, top = opts.top || 100;
   if (opts.relative) {           // 功耗這類沒有固定上限的量：照這段資料的範圍縮放，平的時候畫在中間
     lo = Math.min(...v); top = Math.max(...v);
@@ -8910,15 +8919,16 @@ function machineCard(m, energy) {
   for (const g of m.stale ? [] : m.gpus) {
     const mem = g.mem_total ? `${((g.mem_used || 0) / 1024).toFixed(1)}/${(g.mem_total / 1024).toFixed(0)}G` : "";
     card.append(el("div", {class: "gpu"}, el("b", {}, "G" + g.idx),
-      el("div", {}, bar(g.util), spark(g.history, 200, 16, {fill: false})),
+      bar(g.util),
       el("span", {class: "num"}, pct(g.util)), el("span", {class: "muted"}, mem ? "VRAM " + mem : "VRAM —"),
       el("span", {class: FLAT() && g.temp >= 90 ? "lv-fail" : FLAT() && g.temp >= 80 ? "lv-warn" : "",
                   style: !FLAT() && g.temp !== null && g.temp !== undefined ? `color:${heat((g.temp - 35) * 2)}` : ""},
-         dash(g.temp, (x) => x.toFixed(0)) + "°C · " + dash(g.power, (x) => x.toFixed(0)) + " W")));
+         (g.temp == null ? "Temp —" : g.temp.toFixed(0) + "°C") + " · " + (g.power == null ? t.w_power + " —" : g.power.toFixed(0) + " W")),
+      spark(g.history, 200, 16, {fill:false})));
   }
   const ph = m.history.power.filter((x) => x !== null);
   if (ph.length && !m.stale) {
-    card.append(el("div", {class: "row"}, el("span", {class: "lab"}, "PWR"),
+    if (ph.length > 1) card.append(el("div", {class: "row"}, el("span", {class: "lab"}, "PWR"),
       spark(ph, 200, 18, {relative: true, color: FLAT() ? "var(--accent)" : "var(--mag)"}),
       el("span", {class: "num"}, dash(m.power_w, x => Math.round(x) + " W"))));
     if (energy && energy.kwh) card.append(el("div", {class: "muted"},
@@ -8972,7 +8982,7 @@ function usageCard(st) {
 function localCard(st) {   // 本地模型：每個模型一列，狀態、現在多快、今天、本月、照 API 價格值多少
   const lo = st.local || {};
   if (!(lo.rows || []).length) return null;
-  const busy = lo.rows.filter((r) => r.busy).length;
+  const busy = new Set(lo.rows.filter(r => !r.stale && r.busy).map(r => r.machine)).size;
   const rows = lo.rows.map((r) => el("tr", {}, el("td", {}, el("b", {}, r.model)), el("td", {}, r.machine),
     el("td", {class: r.stale ? "lv-warn" : r.busy ? "lv-ok" : ""}, r.stale ? "! " + t.w_stale : r.busy ? "● " + t.busy : "○ " + t.idle),
     el("td", {class: r.tok_s ? "lv-ok num" : "muted num"}, r.tok_s ? Math.round(r.tok_s) + " tok/s" : "-"),
@@ -9238,13 +9248,16 @@ function connectionStatus(waiting) {
   markSnapshot();
   const message = waiting && first ? t.w_loading || (zh ? "正在等待第一筆資料…" : "Waiting for the first sample…")
     : first ? (zh ? "無法連線，尚未取得任何讀數。" : "Cannot connect. No readings yet.")
-    : `${t.w_offline} ${t.w_snapshot} ${sampleDate} ${sampleTime}`;
+    : `${t.w_offline} ${t.w_snapshot} ${sampleDate} ${sampleTime} ·`;
   const seconds = Math.ceil(REFRESH_MS / 1000);
-  const help = first && !waiting ? (zh ? " 請確認 computai --web 仍在執行。" : " Check that computai --web is running.") : "";
-  const status = message + " · " + fmt(t.w_retrying || (zh ? "每 %s 秒重試" : "Retry every %ss"), seconds) + help;
+  const interval = fmt(t.w_retrying || (zh ? "每 %s 秒重試" : "Retry every %ss"), seconds);
+  const hint = first && !waiting ? el("span", {class:"hint"}, zh ? "請確認 " : "Check that ",
+    el("code", {}, "computai --web"), zh ? " 仍在執行。" : " is running.") : null;
+  const status = el("span", {}, message, " ", el("span", {class:"interval"}, interval), hint);
   connection.hidden = false;
   connection.classList.toggle("warn", !first || !waiting);
-  if (connection.firstChild.textContent !== status) connection.firstChild.textContent = status;
+  connection.classList.toggle("initial", first);
+  if (connection.firstChild.textContent !== status.textContent) connection.firstChild.replaceWith(status);
   retry.textContent = t.w_retry || (zh ? "重試" : "Retry");
   retry.hidden = false;
 }
