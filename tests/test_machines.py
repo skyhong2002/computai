@@ -102,6 +102,20 @@ class Sampling(unittest.TestCase):
         os.environ["COMPUTAI_FAKE_NOW"] = str(t)
         return self.m.sample_machines(self.db, only=only)
 
+    def test_unmeasured_and_measured_zero_are_distinct(self):
+        self.sample_at(1000, ["gpubox"])
+        sample = self.m.machine_report(self.db, 900, 1500)
+        self.assertFalse(sample[0]["energy_measured"])
+        self.assertIn("Energy unmeasured", self.m.render_machines(sample))
+        self.assertIsNone(self.m.local_overview(self.db, [], sample)["power_usd"])
+        self.sample_at(1060, ["gpubox"])
+        self.db.execute("UPDATE samples SET power_w = 0")
+        zero = self.m.machine_report(self.db, 900, 1500)
+        self.assertTrue(zero[0]["energy_measured"])
+        self.assertEqual(self.m.local_overview(self.db, [], zero)["power_usd"], 0)
+        self.db.execute("UPDATE samples SET power_w = NULL")
+        self.assertFalse(self.m.machine_report(self.db, 900, 1500)[0]["energy_measured"])
+
     def test_vllm_counters_become_usage_and_energy(self):
         self.sample_at(1000, ["gpubox"])
         self.sample_at(1060, ["gpubox"])

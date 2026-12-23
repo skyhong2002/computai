@@ -3586,6 +3586,7 @@ def machine_report(db, start, end, ps=None):
             "loaded": [{k: x.get(k) for k in ("service", "port", "name", "vram_mb")}
                        for x in json.loads(last["loaded"] or "[]")] if last else [], "covered_hours": round(covered / 3600, 2),
             "power_unknown_hours": round(unknown_power / 3600, 2),
+            "energy_measured": covered > unknown_power,
             "kwh": round(kwh, 4), "ai_kwh": round(ai_energy / 3.6e6, 4),
             "ai_share": round(ai_secs / covered, 3) if covered else None,
             "energy_cost": round(cost, 4), "currency": ps["currency"],
@@ -3630,6 +3631,11 @@ def idle_alerts(db, t=None, minutes=None):
     return out
 
 
+def energy_measured(row):
+    """有效積分區段即使讀到零瓦也算有測量；舊版摘要只有 kWh。"""
+    return row.get("energy_measured", bool(row.get("kwh")))
+
+
 def render_machines(report, alerts=None):
     lines = ["%-16s %7s %8s %8s %9s %9s %10s" % ("Machines", "hours", "kWh", "AI share", "power $",
                                                   "tokens", "J/token")]
@@ -3637,9 +3643,10 @@ def render_machines(report, alerts=None):
         cost = r["energy_cost"]
         cost_s = ("$%.2f" % r["energy_cost_usd"]) if r["energy_cost_usd"] is not None else \
             "%.1f %s" % (cost, r["currency"])
-        lines.append("%s %7.1f %8.3f %8s %9s %9s %10s" % (
-            cell(r["machine"], 16), r["covered_hours"], r["kwh"],
-            "-" if r["ai_share"] is None else "%d%%" % round(100 * r["ai_share"]), cost_s,
+        measured = energy_measured(r)
+        lines.append("%s %7.1f %8s %8s %9s %9s %10s" % (
+            cell(r["machine"], 16), r["covered_hours"], "%.3f" % r["kwh"] if measured else "-",
+            "-" if r["ai_share"] is None else "%d%%" % round(100 * r["ai_share"]), cost_s if measured else "-",
             fmt_tok(r["input_tokens"] + r["output_tokens"]),
             "-" if r["j_per_token"] is None else "%.2f" % r["j_per_token"]))
         for x in r.get("loaded") or []:
@@ -3648,7 +3655,9 @@ def render_machines(report, alerts=None):
         if r.get("offpeak_saving"):
             lines.append("  %.2f kWh of AI work ran at peak price; off-peak would save %.2f %s"
                          % (r["ai_peak_kwh"], r["offpeak_saving"], r["currency"]))
-        if r["power_unknown_hours"] and not r["kwh"]:
+        if not measured:
+            lines.append("  " + T("no_energy"))
+        if r["power_unknown_hours"] and not measured:
             lines.append("  power unknown: set idle_watts/max_watts in [machine.%s]" % r["machine"])
     for a in alerts or []:
         lines.append("! " + a["message"])
@@ -5503,10 +5512,11 @@ def local_overview(db, machines_state, energy, t=None):
     for r in out:
         r["month_tokens"] = r["input"] + r["output"]
         r["api_usd"] = round((r["input"] * price["input"] + r["output"] * price["output"]) / 1e6, 2) if price else None
-    power = sum((e.get("energy_cost_usd") or 0) * (e.get("ai_share") or 0) for e in energy)
+    measured = [e for e in energy if energy_measured(e) and e.get("energy_cost_usd") is not None]
+    power = sum(e["energy_cost_usd"] * (e.get("ai_share") or 0) for e in measured)
     return {"rows": out, "compare": name,
             "today_tokens": sum(r["today_tokens"] for r in out), "month_tokens": sum(r["month_tokens"] for r in out),
-            "api_usd": round(sum(r["api_usd"] or 0 for r in out), 2), "power_usd": round(power, 2)}
+            "api_usd": round(sum(r["api_usd"] or 0 for r in out), 2), "power_usd": round(power, 2) if measured else None}
 
 
 # ---- agent 時間軸：今天每個 session 什麼時候在工作（只用時間戳和 token，不碰內容）
@@ -5919,7 +5929,7 @@ def prometheus(st):
            [({"machine": m["machine"]}, m["power_w"]) for m in st["machines"]])
     metric("machine_ai_active", "1 if a fresh sample reports inference",
            [({"machine": m["machine"]}, int(m["ai_active"])) for m in st["machines"]])
-    metric("machine_month_kwh", "energy this month", [({"machine": r["machine"]}, r["kwh"]) for r in st["energy"]])
+    metric("machine_month_kwh", "energy this month", [({"machine": r["machine"]}, r["kwh"]) for r in st["energy"] if energy_measured(r)])
     metric("cloud_usd_per_hour", "cloud instance price while billing",
            [({"provider": c["provider"], "name": c["name"]}, c["usd_per_hour"] if c["billing"] else 0)
             for c in st["cloud"]])
@@ -6339,6 +6349,7 @@ UI = {
         "nt_high": "%s %s is %d%% used.", "nt_pace": "At this pace it runs out in %s.",
         "nt_test": "Notifications work. You will hear from ComputAI when a limit runs low, runs out or resets.",
         "l_title": "LOCAL MODELS", "l_state": "state", "l_now": "now", "l_today": "today", "l_month": "month",
+        "no_energy": "Energy unmeasured",
         "l_sum": "Local tokens today %s, this month %s", "l_worth": " - worth %s at API prices, electricity about %s",
         "l_foot": "Actual input and output at %s prices. Ollama needs computai --proxy.",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
@@ -6616,6 +6627,7 @@ UI = {
         "nt_high": "%s %s已用 %d%%。", "nt_pace": "照目前速度 %s 後用完。",
         "nt_test": "通知可以用了。額度快用完、用完、重置的時候，ComputAI 會告訴你。",
         "l_title": "本地模型", "l_state": "狀態", "l_now": "現在", "l_today": "今天", "l_month": "本月",
+        "no_energy": "尚未量測耗電",
         "l_sum": "本地今天 %s token、本月 %s", "l_worth": "，照 API 價格值 %s，電費約 %s",
         "l_foot": "依實際輸入和輸出量換算 %s API 價值；Ollama 要在前面接 computai --proxy 才數得到",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
@@ -9815,9 +9827,9 @@ def render_report_html(r, theme_name=None):
             [(short_path(g["project"]), g["source"], fmt_tok(g["requests"]), fmt_usd(g["cost_usd"]))
              for g in r["projects"]])
     records("Machines", ["Machine", "Hours", "kWh", "AI share", "Electricity", "J/token"],
-            [(m["machine"], "%.1f" % m["covered_hours"], "%.3f" % m["kwh"],
+            [(m["machine"], "%.1f" % m["covered_hours"], "%.3f" % m["kwh"] if energy_measured(m) else "Unmeasured",
               "-" if m["ai_share"] is None else "%d%%" % round(100 * m["ai_share"]),
-              "%.2f %s" % (m["energy_cost"], m["currency"]),
+              "%.2f %s" % (m["energy_cost"], m["currency"]) if energy_measured(m) else "—",
               "-" if m["j_per_token"] is None else "%.2f" % m["j_per_token"]) for m in r["machines"]])
     records("Local models", ["Model", "Machine", "Counted by", "Prompt", "Output", "Requests"],
             [(x["model"], x["machine"], x["via"], fmt_tok(x["prompt"]), fmt_tok(x["output"]),
@@ -10342,7 +10354,7 @@ def recap(db, year):
             "output_tokens": sum(src["totals"]["output"] for src in s["sources"]),
             "local_tokens": sum(src["totals"]["input"] + src["totals"]["output"] for src in s["sources"]
                                 if src["source"] == "local"),
-            "kwh": round(sum(r["kwh"] for r in energy), 2)}
+            "energy_measured": any(map(energy_measured, energy)), "kwh": round(sum(r["kwh"] for r in energy), 2)}
 
 
 def render_recap(r):
@@ -10357,7 +10369,8 @@ def render_recap(r):
     if r["top_models"]:
         lines.append("  favourite models: %s" % ", ".join(r["top_models"]))
     if r["local_tokens"] or r["kwh"]:
-        lines.append("  local models: %s tokens, %.1f kWh measured" % (fmt_tok(r["local_tokens"]), r["kwh"]))
+        energy = "%.2f kWh measured" % r["kwh"] if energy_measured(r) else T("no_energy")
+        lines.append("  local models: %s tokens, %s" % (fmt_tok(r["local_tokens"]), energy))
     return "\n".join(lines)
 
 
@@ -10548,7 +10561,8 @@ def wrapped(db, start, end, label, kind="month", prices=None, plan_table=None, c
     fees = sum(p["usd"] for p in plan_table.values()) * months
     subs = sum(src["cost_usd"] for src in real if src["source"] in SUBSCRIPTION_SOURCES)
     local = sum(src["totals"]["input"] + src["totals"]["output"] for src in real if src["source"] == "local")
-    kwh = sum(r["kwh"] for r in machine_report(db, start, end))
+    energy = machine_report(db, start, end)
+    kwh = sum(r["kwh"] for r in energy)
     out = {"label": label, "kind": kind, "tokens": tokens, "output_tokens": output,
            "api_equivalent_usd": round(value, 2), "subscription_usage_usd": round(subs, 2),
            "subscription_fees_usd": round(fees, 2), "value_ratio": round(subs / fees, 1) if fees else None,
@@ -10557,6 +10571,7 @@ def wrapped(db, start, end, label, kind="month", prices=None, plan_table=None, c
            "busiest_weekday": max(range(7), key=lambda i: wd[i]) if any(wd) else None,
            "peak_hour": peak, "persona": persona_for(peak) if peak is not None else None,
            "top_models": top, "sessions": len(sessions), "biggest_session": biggest,
+           "energy_measured": any(map(energy_measured, energy)),
            "cache_savings_usd": round(saved, 2), "local_tokens": local, "kwh": round(kwh, 2),
            "equivalents": equivalents(output),
            "daily": [[d, round(days[d], 2)] for d in sorted(days)], "previous": None, "busiest_timeline_svg": None,
@@ -10646,7 +10661,7 @@ def wrapped_slides(w):
     if w["cache_savings_usd"] >= 0.01:
         add("cache", T("wr_cache_k"), fmt_usd(w["cache_savings_usd"]), T("wr_cache_p"))
     if w["local_tokens"] or w["kwh"]:
-        note = T("wr_local_p") % w["kwh"]
+        note = T("wr_local_p") % w["kwh"] if energy_measured(w) else T("no_energy")
         if w.get("local_saved_usd"):
             saved = fmt_usd(w["local_saved_usd"])
             note = T("wr_local_saved") % (saved, w["local_kwh"]) if w.get("local_kwh") else T("wr_local_est") % saved
@@ -11657,13 +11672,14 @@ def team_leave(ask=None, yes=False, out=print):
 
 def totals(db, start, end, label, who=None):
     s = summary(db, start, end, plan_table={})
+    energy = machine_report(db, start, end)
     return {"computai_totals": 1, "who": who or getpass_user(), "month": label,
             "sources": {x["source"]: {"cost_usd": round(x["cost_usd"], 2),
                                       "tokens": sum(x["totals"][c] for c in ("input", "cache_read", "cache_write_5m",
                                                                              "cache_write_1h", "output")),
                                       "models": {m["model"]: round(m["cost_usd"] or 0, 2) for m in x["models"]}}
                         for x in s["sources"]},
-            "kwh": round(sum(r["kwh"] for r in machine_report(db, start, end)), 3),
+            "energy_measured": any(map(energy_measured, energy)), "kwh": round(sum(r["kwh"] for r in energy), 3),
             "total_cost_usd": s["total_cost_usd"]}
 
 
@@ -11692,7 +11708,7 @@ def lab(folder):
     total = {"who": "total", "month": ",".join(sorted({str(r.get("month")) for r in rows})),
              "sources": {k: {"cost_usd": round(sum(r["sources"].get(k, {}).get("cost_usd", 0) for r in rows), 2),
                              "tokens": sum(r["sources"].get(k, {}).get("tokens", 0) for r in rows)} for k in srcs},
-             "kwh": round(sum(r.get("kwh") or 0 for r in rows), 3),
+             "energy_measured": any(map(energy_measured, rows)), "kwh": round(sum(r.get("kwh") or 0 for r in rows), 3),
              "total_cost_usd": round(sum(r.get("total_cost_usd") or 0 for r in rows), 2)}
     return rows, total, srcs
 
@@ -11706,7 +11722,9 @@ def render_lab(rows, total, srcs):
     for r in rows + [total]:
         lines.append("%s %-8s" % (cell(str(r.get("who")), 16), str(r.get("month"))[:8]) +
                      "".join(" %12s" % fmt_usd(r["sources"].get(s, {}).get("cost_usd", 0)) for s in srcs) +
-                     " %9.2f %12s" % (r.get("kwh") or 0, fmt_usd(r.get("total_cost_usd"))))
+                     " %9s %12s" % ("%.2f" % r["kwh"] if energy_measured(r) else "-", fmt_usd(r.get("total_cost_usd"))))
+    if not all(map(energy_measured, rows)):
+        lines.append("- = " + T("no_energy"))
     return "\n".join(lines)
 
 
