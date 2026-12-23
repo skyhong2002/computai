@@ -94,6 +94,9 @@ class Wrap(unittest.TestCase):
         self.assertTrue(all(m.vlen(x) <= 10 for x in lines))
         self.assertEqual("".join(lines), "對話暫停超過五分鐘後下一則訊息會重新送")
         self.assertEqual(m.wrap("", 5), [""])
+        self.assertEqual(m.wrap("重置於3d0h後", 8), ["重置於", "3d0h後"])
+        self.assertEqual(m.wrap("尚餘11h50m", 6), ["尚餘", "11h50m"])
+        self.assertTrue(all(m.vlen(line) <= 4 for line in m.wrap("還有11h50m", 4)))
 
 
 class WrapColored(unittest.TestCase):

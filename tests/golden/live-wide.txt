@@ -9,7 +9,7 @@
 │                          ~26% left at reset in 2h10m                                                                                                                   │
 ╰── ┃ time left. Shorter bar = using quota too fast. ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
- COMPUTE  2 machines · drawing 431 W now ······█▂█▂█▂ · GPU avg 56%                   ╭── AI SUBSCRIPTIONS & SPEND 2026-09 ───────────────────── $ = value at API prices ╮
+ COMPUTE  2 machines · drawing 431 W now ······█▂█▂█▂ · GPU avg 56%                   ╭── AI SUBSCRIPTIONS & SPEND 2026-09 ──────────── API value is for comparison only ╮
 ╭── NODE gpubox ◉ SSH AI ──────────────────────────────── 2x nvidia · 410 W · 70°C ╮  │ Claude Code    used $14.40 worth · monthly fee not set (computai --setup)        │
 │ CPU ▕██████░░░░░░▏  50.0% ·····▅·▅·▅ load 1.2                                    │  │   last 14 days ▁▁▁▁▁▁▁▁▁▁▄▁▁█ today $10.40 worth                                 │
 │ MEM ▕████░░░░░░░░▏  32.8% 21/62 GiB                                              │  │ Codex          used $1.10 worth · monthly fee not set (computai --setup)         │
@@ -17,7 +17,7 @@
 │ G1  ▕░░░░░░░░░░░░▏      - ····▁·▁·▁· 0.5/80G 35°                                 │  │ Local models   438k tokens · free apart from electricity · ≈ $0.67 at API prices │
 │ PWR   410 W ··········█▂█▂█▂  0.04 kWh this month, AI 100%                       │  │                                                                                  │
 │ vllm:8000 ● busy Qwen/Qwen3-32B                                                  │  │ Usage value: $15.50 this month, $11.50 today (at API prices)                     │
-│ 79.2 GB free: room for a ~120B model (4-bit)                                     │  │ You will actually pay about $0.01 this month (plans + cloud + electricity)       │
+│ 79.2 GB free: room for a ~120B model (4-bit)                                     │  │ Est. month-end bill $0.01 (known charges)                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────╯  ╰──────────────────────────────────────────────────────────────────────────────────╯
 ╭── NODE mac ◉ SSH ──────────────────────────────────── 1x Apple M3 10-core · 21 W ╮  ╭── ALERTS ───────────────────────────────────────────────────────────────────── 1 ╮
 │ CPU ▕███░░░░░░░░░▏  20.9% ····▂▂▂▂▂▂ load 2.5                                    │  │ ⚠ Codex weekly limit has only 7% left - resets in 8h20m                          │

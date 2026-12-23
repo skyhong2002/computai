@@ -5166,11 +5166,13 @@ def wrap(text, width, indent=""):
             out.append(line.rstrip())
             line = indent
         elif vlen(indent + word) > width or not all(ord(c) < 128 for c in word):
-            for ch in word:  # 太長的字或中文：逐字放，放不下就換行
-                if vlen(line) + vlen(ch) > width:
-                    out.append(line.rstrip())
-                    line = indent
-                line += ch
+            # 中文可逐字斷行，但保留 11h50m、3d0h 等時間單位。
+            for chunk in re.findall(r"(?:[0-9]+[dhms]){1,2}|.", word):
+                for part in ([chunk] if vlen(indent + chunk) <= width else chunk):
+                    if vlen(line) + vlen(part) > width:
+                        out.append(line.rstrip())
+                        line = indent
+                    line += part
         else:
             out.append(line.rstrip())
             line = indent + word
@@ -6212,7 +6214,7 @@ UI = {
         "node": "NODE", "local": "LOCAL", "ssh": "SSH", "ago": "%s ago", "load": "load %.1f",
         "kwh_month": "%.2f kWh this month, AI %s", "busy": "busy", "idle": "idle",
         "no_model": "no model loaded", "rate": "%d req/5m, %s tok/s", "rate_tok": "%s tok/s",
-        "no_server": "no inference server found", "usage": "AI SUBSCRIPTIONS & SPEND", "api_equiv": "$ = value at API prices",
+        "no_server": "no inference server found", "usage": "AI SUBSCRIPTIONS & SPEND", "api_equiv": "API value is for comparison only",
         "resets": "resets in %s", "d14": "last 14 days", "today_x": "today %s", "line_today": "today $%s", "tok_req": "%s tokens, %s requests", "tok_only": "%s tokens",
         "no_usage": "no usage this month yet",
         "no_logs": "no Claude Code or Codex logs found yet (looked in %s); use either one and it shows up here",
@@ -6369,7 +6371,7 @@ UI = {
         "pk_local_fallback": "the subscriptions are used up; %(model)s on %(machine)s still works",
         "pk_none": "nothing to pick: the limits are used up and no local model is loaded",
         "dev_title": "Devices", "dev_n": "%d devices", "dev_n_stale": "%d stale", "dev_stale": "%s ago, stale", "dev_error": "its file is broken",
-        "sum_pay": "You will actually pay about %s this month (plans + cloud + electricity)",
+        "sum_pay": "Est. month-end bill %s (known charges)",
         "over_budget": "over the %s budget",
         "hdr_limit": "%s %s %d%% used", "hdr_left": "%s %s %d%% left", "pct_left": "%d%% left",
         "line_left": "%s %d%% left", "w_left": "LEFT", "w_used": "USED",
@@ -6503,7 +6505,7 @@ UI = {
         "node": "節點", "local": "本機", "ssh": "SSH", "ago": "%s 前", "load": "負載 %.1f",
         "kwh_month": "本月 %.2f 度，AI 佔 %s", "busy": "推論中", "idle": "閒置",
         "no_model": "沒有載入模型", "rate": "5 分鐘 %d 個請求，%s tok/s", "rate_tok": "%s tok/s",
-        "no_server": "沒有找到推論服務", "usage": "AI 訂閱與花費", "api_equiv": "金額 = 照 API 價格算的價值",
+        "no_server": "沒有找到推論服務", "usage": "AI 訂閱與花費", "api_equiv": "API 等值僅供比較",
         "resets": "%s 後重置", "d14": "近 14 天", "today_x": "今天 %s", "line_today": "今天 $%s", "tok_req": "%s token、%s 個請求", "tok_only": "%s token",
         "no_usage": "這個月還沒有用量",
         "no_logs": "還沒找到 Claude Code 或 Codex 的 log（看了 %s）；用過其中一個，這裡就會出現",
@@ -6658,7 +6660,7 @@ UI = {
         "pk_local_fallback": "訂閱額度都用完了，%(machine)s 上的 %(model)s 還能用",
         "pk_none": "沒有可以選的：額度都用完了，也沒有載入的本地模型",
         "dev_title": "裝置", "dev_n": "%d 台裝置", "dev_n_stale": "%d 台過時", "dev_stale": "%s 前，過時", "dev_error": "匯出檔壞了",
-        "sum_pay": "這個月實際約要付 %s（月費＋雲端＋電費）",
+        "sum_pay": "預估月底實付 %s（已知費用）",
         "over_budget": "超過 %s 的預算",
         "hdr_limit": "%s %s已用 %d%%", "hdr_left": "%s %s剩 %d%%", "pct_left": "剩 %d%%",
         "line_left": "%s 剩%d%%", "w_left": "剩下", "w_used": "已用",
@@ -6914,7 +6916,8 @@ def machine_panel(m, width, energy=None, error=None):
     ai = " " + rgb(GREEN, spinner() + " " + T("busy")) if m["ai_active"] else ""
     stale = (" " + rgb(AMBER, T("w_stale") + sym(" · ", " | ") + T("ago") % fmt_dur(m["age"]))) if m["age"] > SAMPLE_STALE else ""
     if theme().get("flat"):  # cyber：標題只放名字和狀態字，來源（SSH／本機、多久前取樣）放在下框線
-        left = "%s%s%s" % (bold(m["machine"]), ai, stale)
+        state = stale or ai or dim(" " + sym("○", "o") + " " + T("idle"))
+        left = bold(m["machine"]) + state
         foot = dim("%s %s %s" % (where, sym("\u00b7", "|"), T("sampled") % fmt_dur(m["age"])))
     else:
         left = "%s %s %s %s%s%s" % (dim(T("node")), bold(rgb(CYAN, m["machine"])), rgb(heat(load), dot), dim(where),

@@ -28,7 +28,7 @@ o ComputAI  2026-09-21 14:13:20
 | ollama:11434 o idle qwen3:0.6b 981 MB                                                  |
 | 1.8 GB free: room for a ~1.5B model (4-bit)                                            |
 +----------------------------------------------------------------------------------------+
-+-- AI SUBSCRIPTIONS & SPEND 2026-09 --------------------------- $ = value at API prices +
++-- AI SUBSCRIPTIONS & SPEND 2026-09 ------------------ API value is for comparison only +
 | Claude Code    used $14.40 worth | monthly fee not set (computai --setup)              |
 |   last 14 days ..........~..# today $10.40 worth                                       |
 | Codex          used $1.10 worth | monthly fee not set (computai --setup)               |
@@ -36,7 +36,7 @@ o ComputAI  2026-09-21 14:13:20
 | Local models   438k tokens · free apart from electricity | ~ $0.67 at API prices       |
 |                                                                                        |
 | Usage value: $15.50 this month, $11.50 today (at API prices)                           |
-| You will actually pay about $0.01 this month (plans + cloud + electricity)             |
+| Est. month-end bill $0.01 (known charges)                                              |
 +----------------------------------------------------------------------------------------+
 +-- ALERTS --------------------------------------------------------------------------- 1 +
 | ! Codex weekly limit has only 7% left - resets in 8h20m                                |
