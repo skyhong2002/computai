@@ -89,7 +89,7 @@ class Timeline(unittest.TestCase):
     def test_segments_gaps_and_height(self):
         tl = self.m.timeline_data(self.db, prices={})
         text = "\n".join(self.m.render_timeline(tl, 145))
-        self.assertIn("━", text)
+        self.assertIn("▇", text)
         self.assertIn("·", text)
         self.assertIn("00:10–01:01", text)
         self.assertIn("ACTIVE / TOKENS", text)
@@ -103,6 +103,62 @@ class Timeline(unittest.TestCase):
                         self.assertLessEqual(len(lines), height)
                         self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
 
+    def one_row(self, segments, width=108):
+        """只有一列、06:00–16:00 的時間軸：回傳（圖例, 那一列的圖, 一格幾秒）。"""
+        a = DAY + 6 * 3600
+        segs = [(a + x, a + y) for x, y in segments]
+        row = {"key": "k", "source": "claude", "label": "x", "device": "", "subagent": False, "parent": None, "tokens": 10,
+               "cost_usd": 0, "continued": False, "segments": segs, "events": [(a, 5), (a + 36000, 5)]}
+        tl = {"start": DAY, "end": DAY + 86400, "rows": [row], "stats": self.m.timeline_stats([row], DAY, DAY + 86400)}
+        lines = self.m.render_timeline(tl, width, t=a + 36000)
+        lw = min(30, max(16, self.m.vlen("Claude 1 · x")), width // 3)
+        bw = width - lw - (16 if width >= 90 else 7) - 4
+        bar = next(ln for ln in lines if ln.startswith(" Claude 1"))[lw + 2:lw + 2 + bw]
+        return lines, bar, 36000.0 / bw
+
+    def test_cell_height_shows_the_active_share(self):
+        _, _, cell = self.one_row([(0, 60)])
+        low, mid, high = "▂", "▄", "▇"
+        for share, glyph in ((0.05, low), (0.24, low), (0.26, mid), (0.74, mid), (0.76, high), (1.0, high)):
+            _, bar, _ = self.one_row([(3 * cell, (3 + share) * cell)])
+            self.assertEqual(bar[3], glyph, share)
+            self.assertEqual(sum(bar.count(g) for g in (low, mid, high)), 1, share)
+        # 同一格裡的幾段會加起來；一段橫跨三格時，頭尾各依自己的比例
+        self.assertEqual(self.one_row([(3 * cell, 3.2 * cell), (3.5 * cell, 3.7 * cell)])[1][3], mid)
+        self.assertEqual(self.one_row([(3.9 * cell, 5.5 * cell)])[1][3:6], low + high + mid)
+
+    def test_isolated_minutes_do_not_look_like_continuous_work(self):
+        sparse = [(i * 1500 + 30, i * 1500 + 90) for i in range(23)]         # 十小時裡零星的 23 分鐘
+        lines, bar, _ = self.one_row(sparse)
+        self.assertNotIn("▇", bar)
+        self.assertNotIn("▄", bar)
+        self.assertIn(" 23m ", "\n".join(lines))                             # 量到的時間不變
+        dense = self.one_row([(0, 36000)])[1]
+        self.assertEqual(set(dense), {"▇"})
+
+    def test_legend_states_the_scale_and_matches_the_glyphs(self):
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width in (56, 68, 108, 156):
+                lines, _, cell = self.one_row([(0, 60)], width)
+                text = "\n".join(lines[:5])
+                minutes = ("%.0fm" if cell >= 600 else "%.1fm") % (cell / 60)
+                self.assertIn("≈ " + minutes, text)
+                for word in ("▂ <25%", "▄ 25–75%", "▇ >75%", "┃", "│", "·", "↶"):
+                    self.assertIn(word, text, (lang, width))
+                self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
+
+    def test_ascii_timeline_has_its_own_legend_and_no_other_characters(self):
+        self.m.set_style(False, True)
+        tl = self.m.timeline_data(self.db, prices={})
+        for width in (56, 108):
+            lines = self.m.render_timeline(tl, width)
+            text = "\n".join(lines)
+            text.encode("ascii")
+            self.assertIn("- <25%  = 25-75%  # >75%", text)
+            self.assertIn("! now", text)
+            self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
+
     def test_window_stays_in_day(self):
         tl = self.m.timeline_data(self.db, prices={})
         tl["rows"] = [dict(tl["rows"][0], events=[(tl["end"] - 60, 1)])]
@@ -114,6 +170,7 @@ class Timeline(unittest.TestCase):
         __import__("xml.etree.ElementTree").etree.ElementTree.fromstring(svg)   # 是合法的 XML
         for name in ("alpha", "beta", "laptop", "gpubox", "/w/"):
             self.assertNotIn(name, svg)
+        self.assertIn("━ activity", svg)                       # SVG 依實際長度畫，圖例不變
         self.assertIn("Claude 1", svg)
         self.assertIn("qwen3:8b", svg)
         self.assertIn("ACTIVE / TOKENS", svg)

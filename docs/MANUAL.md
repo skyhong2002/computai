@@ -497,7 +497,7 @@ Tab 6 (and `computai --timeline`) draws the day's activity from timestamps and t
 snapshot time and hourly scale appear above numbered Claude/Codex sessions and explicitly labeled local models.
 Remote sessions include `@laptop`, subagents sit below their parent, and `↶` marks continuation from yesterday.
 
-- `━` shows estimated activity, `·` shows gaps between requests, `│` marks hours, and `┃` marks now.
+- The legend shows minutes per cell. Estimated activity fills less than 25% (`▂`), 25–75% (`▄`), or over 75% (`▇`) of that interval. `·` marks gaps, `│` marks hours and `┃` marks now. ASCII uses `-`, `=` and `#` for the same three levels.
 - Wide terminals show accumulated activity and tokens on the right. A second line shows each row's first-to-last activity range; accumulated time excludes gaps.
 - The summary separates Claude/Codex hours from local inference hours. Both add across rows, including concurrent sessions.
 - Requests up to five minutes apart form a segment, with a one-minute minimum for isolated requests. This estimates activity rather than task content or exact runtime.

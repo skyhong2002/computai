@@ -5671,7 +5671,8 @@ def timeline_ticks(a, b, columns, spacing):
 
 
 def render_timeline(tl, width, height=None, t=None):
-    """明亮的區段表示推估活動，點表示請求間隔；時間與用量各有明確欄位。"""
+    """一格的高度表示那段時間裡有多少比例在活動，零星的請求才不會看起來像一直在忙；點是請求間隔。
+    比例尺（一格幾分鐘、三種高度各代表多少）寫在圖例。活動時間、範圍和用量的算法不受畫法影響。"""
     t = now() if t is None else t
     width = max(24, width)
     rows, st = tl["rows"], tl["stats"]
@@ -5683,13 +5684,17 @@ def render_timeline(tl, width, height=None, t=None):
     a, b = timeline_window(tl, t)
     lines.append(" " + dim(clip(time.strftime("%Y-%m-%d", time.localtime(a)) + "  " + hm(a) + "–" + hm(b) +
                                    "  ·  " + T("tl_asof") % hm(min(t, tl["end"])), width - 2)))
-    lines.extend(" " + dim(ln) for ln in wrap(T("tl_legend"), width - 2))
-    lines.append("")
     labels = timeline_labels(rows)
     lw = min(30, max(16, max(vlen(x) for x in labels)), width // 3)
     mw = 16 if width >= 90 else 7
     bw = width - lw - mw - 4
     span = float(b - a) / bw
+    fills = (sym("▂", "-"), sym("▄", "="), sym("▇", "#"))   # 一格裡活動 <25%、25–75%、>75%
+    gap_, hour_, now_ = sym("·", "."), sym("│", "|"), sym("┃", "!")
+    scale = T("tl_scale") % (((("%.0fm" if span >= 600 else "%.1fm") % (span / 60.0)),) + fills)
+    marks = T("tl_marks") % (gap_, hour_, now_, sym("↶", "<"))
+    legend = [scale + "   " + marks] if vlen(scale + marks) + 3 <= width - 2 else wrap(scale, width - 2) + wrap(marks, width - 2)
+    lines += [" " + dim(ln) for ln in legend] + [""] * (len(legend) == 1)   # 圖例折成兩行就省掉空白列
     ticks = timeline_ticks(a, b, bw, 7)
     axis = [" "] * bw
     prev = -1
@@ -5702,31 +5707,33 @@ def render_timeline(tl, width, height=None, t=None):
     lines.append(" %s %s %s" % (cell(T("tl_session"), lw), dim("".join(axis)), cell(T("tl_columns") if mw == 16 else "token", mw, tail=True)))
     lines.append(" " + dim(sym("─", "-") * (width - 2)))
     footer = [" " + dim(ln) for note in timeline_notes(st) for ln in wrap(note, width - 2)]
-    footer += [" " + dim(ln) for ln in wrap(T("tl_estimate"), width - 2)]
+    footer += [" " + dim(ln) for ln in wrap(T("tl_estimate").replace("≤", sym("≤", "<=")), width - 2)]
     room = max(1, (height - len(lines) - len(footer) - 1)) if height else len(rows) * 2
     detailed = room >= len(rows) * 2
     keep = min(len(rows), max(1, (room - (1 if room < len(rows) else 0)) // (2 if detailed else 1)))
     # 保留主 session 與 subagent 的相鄰關係，避免隱藏主列後留下孤立的子列。
     for r, label in zip(rows[:keep], labels[:keep]):
         first, last = r["segments"][0][0], r["segments"][-1][1]
-        active = set()
+        active = {}     # 第幾格 -> 那一格裡活動了幾秒
         for sa, sb in r["segments"]:
             lo = max(0, min(bw - 1, int((sa - a) / span)))
             hi = max(lo + 1, min(bw, int(math.ceil((sb - a) / span))))
-            active.update(range(lo, hi))
+            for k in range(lo, hi):
+                active[k] = active.get(k, 0.0) + max(0.0, min(sb, a + (k + 1) * span) - max(sa, a + k * span))
         guides = {col for col, _ts in ticks}
         nc = int((t - a) / span) if a <= t < b and today else -1
         bar = []
         for k in range(bw):
             if k == nc:
-                bar.append(rgb((111, 206, 151), sym("┃", "|")) if r["source"] == "local" else sym("┃", "|"))
+                bar.append(rgb((111, 206, 151), now_) if r["source"] == "local" else now_)
             elif k in active:
-                ch = sym("━", "#")
+                share = active[k] / span
+                ch = fills[0 if share < 0.25 else 1 if share <= 0.75 else 2]
                 bar.append(rgb((111, 206, 151), ch) if r["source"] == "local" else bold(ch))
             elif k in guides:
-                bar.append(dim(sym("│", "|")))
+                bar.append(dim(hour_))
             elif first <= a + k * span < last:
-                bar.append(dim(sym("·", ".")))
+                bar.append(dim(gap_))
             else:
                 bar.append(" ")
         dur = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
@@ -5748,6 +5755,8 @@ def render_timeline(tl, width, height=None, t=None):
         lines.append(" " + dim(T("tl_more") % (len(rows) - keep)))
     lines.append("")
     lines += footer
+    if _ascii:   # 標點換成一樣寬的 ASCII，欄位不會跑掉
+        lines = [ln.translate({0xb7: "-", 0x2013: "-", 0x2248: "~"}) for ln in lines]
     return lines[:height] if height else lines
 
 
@@ -6342,6 +6351,11 @@ UI = {
         "h_busy": "%d machine(s) generating", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
         "q_title": "LIMITS", "q_wait": "resets in %s",
         "q_basis": "Marker = cycle time. Recent = readings in the last hour.",
+        "q_basis_cards": "Recent pace = readings in the last hour. Cycle average = the whole cycle so far.",
+        "q_bal_left": "QUOTA LEFT", "q_bal_used": "QUOTA USED", "q_span_left": "TIME LEFT", "q_span_used": "TIME USED",
+        "q_faster": "used %d pts faster than time", "q_slower": "used %d pts slower than time", "q_even": "used in step with time",
+        "tl_scale": "1 cell ≈ %s, active: %s <25%%  %s 25–75%%  %s >75%%",
+        "tl_marks": "%s gap   %s hour   %s now   %s from yesterday",
         "q_speed": "Recent", "q_avg": "Cycle avg", "q_clock": "CYCLE", "q_hyp": "WHAT-IF",
         "q_recent": "Recent pace (≤1h)", "q_cycle": "Cycle average", "q_estimate": "Forecast",
         "q_time_left": "time left", "q_time_used": "time elapsed",
@@ -6614,6 +6628,11 @@ UI = {
         "h_busy": "%d 台正在推論", "h_power": "目前功耗 (W)", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
         "q_title": "額度", "q_wait": "%s 後重置",
         "q_basis": "刻線代表週期時間。近期預測依據最近一小時內的讀數。",
+        "q_basis_cards": "近期速度看最近一小時內的讀數；週期平均看這個週期到目前為止。",
+        "q_bal_left": "剩餘額度", "q_bal_used": "已用額度", "q_span_left": "剩餘時間", "q_span_used": "已過時間",
+        "q_faster": "用得比時間快 %d 個百分點", "q_slower": "用得比時間慢 %d 個百分點", "q_even": "用量和時間同步",
+        "tl_scale": "1 格 ≈ %s，活動佔比：%s <25%%  %s 25–75%%  %s >75%%",
+        "tl_marks": "%s 請求空檔   %s 整點   %s 現在   %s 跨日",
         "q_speed": "近期", "q_avg": "週期平均", "q_clock": "週期", "q_hyp": "假設情境",
         "q_recent": "近期速度（近一小時內）", "q_cycle": "週期平均", "q_estimate": "預測",
         "q_time_left": "剩餘時間", "q_time_used": "已過時間",
@@ -7028,18 +7047,8 @@ def quota_panel(st, width, detail=False):
     names = {id(r): "%s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"])) for r in limits}
     name_w = min(28, max([vlen(n) for n in names.values()] + [12]))
     gw = max(6, min(48, width - name_w - 17))
-    # detail：週期寫在右邊、對齊上面的百分比；說明太長就只寫數字，讓說明留在同一列
-    end = min(width - 7, name_w + gw + 1 + max([vlen(T("used_up") if (r["used_percent"] or 0) >= LIMIT_FAIL
-                                                    else pct_word(r["used_percent"])) for r in limits] + [0]))
-    words = detail and max([vlen(limit_note(r)) for r in limits] + [0]) + 16 <= end
-    end = end if words else width - 7
+    notes = {}
     for r in limits:
-        used = r["used_percent"] or 0
-        lv = limit_level(used)
-        name = names[id(r)]
-        pct = T("used_up") if used >= LIMIT_FAIL else pct_word(used)
-        pct = bold(rgb(tone(lv), pct)) if lv != "brand" else bold(pct)
-        lines.append(" %s %s  %s" % (cell(name, name_w), limit_gauge(r, gw), pct))
         note = limit_note(r)
         if detail:
             if (r.get("age") or 0) > LIMIT_STALE and r.get("resets_in") is not None:
@@ -7047,7 +7056,23 @@ def quota_panel(st, width, detail=False):
             basis = forecast_basis(r)
             if basis and note:
                 note = dim(basis + sym(" · ", " | ")) + note
-            cycle = T("q_clock") + " " + (cycle_pct(r) if words else cycle_pct(r).split()[0]) if r.get("elapsed_pct") is not None else ""
+        notes[id(r)] = note
+    # detail：剩餘時間寫在右邊（前面是量表上的同一個刻線）、對齊上面的百分比；放不下就靠到最右邊，再不行就只寫數字
+    end = min(width - 7, name_w + gw + 1 + max([vlen(T("used_up") if (r["used_percent"] or 0) >= LIMIT_FAIL
+                                                    else pct_word(r["used_percent"])) for r in limits] + [0]))
+    need = max([vlen(notes[id(r)]) + vlen(cycle_pct(r)) + 4 for r in limits if r.get("elapsed_pct") is not None] + [0])
+    words = detail and need <= width - 7
+    end = end if words and need <= end else width - 7
+    for r in limits:
+        used = r["used_percent"] or 0
+        lv = limit_level(used)
+        name = names[id(r)]
+        pct = T("used_up") if used >= LIMIT_FAIL else pct_word(used)
+        pct = bold(rgb(tone(lv), pct)) if lv != "brand" else bold(pct)
+        lines.append(" %s %s  %s" % (cell(name, name_w), limit_gauge(r, gw), pct))
+        note = notes[id(r)]
+        if detail:
+            cycle = sym("\u2503 ", "| ") + (cycle_pct(r) if words else cycle_pct(r).split()[0]) if r.get("elapsed_pct") is not None else ""
             rows = wrap_colored(note, end - (vlen(cycle) + 2 if cycle else 0)) or [""]
             rows[0] += " " * (end - vlen(rows[0]) - vlen(cycle)) + dim(cycle) if cycle else ""
             lines.extend("   " + ln for ln in rows if ln.strip())
@@ -7401,8 +7426,13 @@ def boot_checks(st):
             out.append(("NODE  " + a["machine"], "OFFLINE", "fail"))
     for r in st["limits"]:
         used = r["used_percent"] or 0
-        out.append(("LIMIT %s %s" % (r["source"], r["name"]), "DEPLETED" if used >= LIMIT_FAIL else "%d%% %s" % (round(shown_pct(used)), T("m_left") if _limit_view == "left" else T("m_used")),
-                    limit_level(used) if used >= LIMIT_WARN else "ok"))
+        state = "DEPLETED" if used >= LIMIT_FAIL else "%d%% %s" % (round(shown_pct(used)), T("m_left") if _limit_view == "left" else T("m_used"))
+        level, flag = limit_level(used) if used >= LIMIT_WARN else "ok", ""
+        if (r.get("age") or 0) > LIMIT_STALE:            # 舊讀數、會提早用完：不能是綠的，也要有字
+            level, flag = "warn", T("w_stale")
+        elif limit_priority(r)[0] == 1:
+            level, flag = "warn", T("h_early")
+        out.append(("LIMIT %s %s" % (r["source"], r["name"]), (flag + sym(" \u00b7 ", " | ") if flag else "") + state, level))
     return out
 
 
@@ -7427,14 +7457,15 @@ def render_boot(st, width, height, shown, frame=0):
     inner = box - 4
     body = [""]
     for name, state, lv in checks[:shown]:
+        name = clip(name, max(6, inner - vlen(state) - 4))   # 窄的時候縮名字，狀態和百分比要完整
         dots = max(2, inner - vlen(name) - vlen(state) - 2)
         body.append(name + " " + rgb(GREY, sym("\u00b7", ".") * dots) + " " + bold(rgb(tone(lv), state)))
     body += [""] * (len(checks) - min(shown, len(checks)))
     pct = min(100.0, 100.0 * shown / max(1, len(checks)))
-    body += ["", rail(pct, inner, GREEN if done else None), ""]
+    v = verdict(st)
+    body += ["", rail(pct, inner, GREEN if done and v["level"] == "ok" else None), ""]
     step = "STEP %d / %d" % (min(shown, len(checks)), len(checks))
     if done:
-        v = verdict(st)
         foot = bold(rgb(tone(v["level"]) if v["level"] != "ok" else GREEN,
                         sym("\u25b2 " if v["level"] != "ok" else "\u25cf ", "* ") + v["word"])) + "  " + bold(T("b_ready"))
     else:
@@ -7561,49 +7592,85 @@ def seg_meter(pct, width=24, color=None, mark=None):
 def cycle_pct(r):
     """這個週期的時間還剩（或過了）幾 %，跟額度用同一個方向。"""
     left = _limit_view == "left"
-    return "%d%% %s" % (round(100 - r["elapsed_pct"] if left else r["elapsed_pct"]), T("m_left" if left else "m_used"))
+    return "%d%% %s" % (round(100 - r["elapsed_pct"] if left else r["elapsed_pct"]), T("q_time_left" if left else "q_time_used"))
+
+
+def limit_state(r):
+    """額度卡片右上角的狀態字；資料不夠判斷速度就不寫。"""
+    used, first = r["used_percent"] or 0, limit_priority(r)[0]
+    if first == 3:
+        return rgb(AMBER, T("w_stale"))
+    if first == 0:
+        return rgb(RED, T("used_up"))
+    if first == 1:
+        return rgb(AMBER, T("h_early"))
+    if used >= LIMIT_WARN:
+        return rgb(AMBER, T("m_near"))
+    return rgb(GREEN, T("m_pace")) if r.get("projected_pct") is not None else ""
 
 
 def limit_station(r, width):
-    """額度分頁的一格：大錶盤（剩下多少）＋額度／週期兩根分段表＋重置倒數。名字寫在外框的標題。
-    額度比週期短，就是平均燒得比時間快；預計用完和重置時剩多少是估計，寫明 EST.。"""
+    """額度分頁的一格。上半：大數字（還剩多少），旁邊是重置時間、預測和預測的依據。
+    下半：額度和時間兩根等長、同方向的量表，長短直接比，下面一句寫週期平均比時間快或慢幾個百分點。"""
     used = r["used_percent"] or 0
     left = _limit_view == "left"
-    col = {"brand": CYAN, "warn": AMBER, "fail": RED}[limit_level(used)]
-    big = T("used_up").upper() if used >= LIMIT_FAIL else "%d%%" % round(shown_pct(used))
-    d = dial(shown_pct(used) / 100.0, *((26, 10) if width >= 64 else (22, 9)), color=col, track=GREY,
-             label_big="%d%%" % round(shown_pct(used)))
-    el = r.get("elapsed_pct")
-    mw = max(6, min(30, width - vlen(d[0]) - 10 - max(4, vlen(big))))
-    side = ["", "", dim(cell("FUEL" if left else "USED", 6)) + seg_meter(shown_pct(used), mw, col) + " " + bold(rgb(col, big))]
-    if el is not None:
-        cycle = 100 - el if left else el
-        side.append(dim(cell(T("q_clock"), 6)) + seg_meter(cycle, mw, THEMES["cyber"]["magenta"]) + " " + dim("%d%%" % round(cycle)))
-    side.append("")
-    if r.get("resets_in") is not None:
-        side.append(dim("\u21bb RESET ") + bold(rgb(CYAN, fmt_dur(r["resets_in"]))))
-    if (r.get("age") or 0) > LIMIT_STALE:
-        side.append(rgb(AMBER, T("q_seen") % fmt_dur(r["age"])))
-    elif used < LIMIT_FAIL and r.get("eta_full") is not None and r["eta_full"] < (r.get("resets_in") or 0):
-        side.append(rgb(AMBER, sym("\u25b2 ", "! ") + "EST. EMPTY IN " + fmt_dur(r["eta_full"])))
-    elif used < LIMIT_FAIL and r.get("projected_pct") is not None:
-        side.append(dim("\u25b8 EST. " + ("LEFT" if left else "USED") + " AT RESET ") + bold("%d%%" % round(shown_pct(min(100, r["projected_pct"])))))
+    lv = limit_level(used)
+    stale, full = (r.get("age") or 0) > LIMIT_STALE, used >= LIMIT_FAIL
+    early = limit_priority(r)[0] == 1
+    big = big_num("%d%%" % round(shown_pct(used)), T("m_left" if left else "m_used"), tone(lv) if lv != "brand" else None) \
+        if not full else ["", bold(rgb(RED, T("used_up"))), "", ""]
+    room = max(16, width - max(vlen(x) for x in big) - 3)
+    reset = bold(T("q_due_reset") % fmt_dur(r["resets_in"])) if r.get("resets_in") is not None else ""
+    side = [reset] if reset else []
+    if stale:
+        side.append(rgb(AMBER, sym("\u25b2 ", "! ") + T("q_seen") % fmt_dur(r["age"])))
+    elif full:
+        side = [limit_note(r)]      # 重置時間，加上還能不能提早重置
+    elif early:
+        side.append(rgb(AMBER, sym("\u25b2 ", "! ") + T("q_due") % fmt_dur(r["eta_full"])))
+    elif r.get("projected_pct") is not None:
+        side.append(T("q_by_reset") % pct_word(min(100, r["projected_pct"])))
     if forecast_basis(r):
-        side.append(dim(forecast_basis(r)))
-    return side_by_side_many([d, side], 3)
+        side.append(dim(T("q_recent" if r["pace_basis"] == "recent" else "q_cycle")))
+    side = [ln for x in side for ln in wrap_colored(x, room)]
+    out = side_by_side_many([big, side or [""]], 3)
+    shown = round(shown_pct(used))
+    rows = [(T("q_bal_left" if left else "q_bal_used"), shown, tone(lv), AMBER if early else tone(lv))]
+    el = r.get("elapsed_pct")
+    if el is not None:
+        clock = round(100 - el if left else el)
+        rows.append((T("q_span_left" if left else "q_span_used"), clock, THEMES["cyber"]["magenta"], None))
+    lw = max(vlen(x[0]) for x in rows)
+    for name, pct, col, value in rows:
+        text = "%3d%%" % pct
+        out.append(dim(cell(name, lw)) + " " + seg_meter(pct, max(6, width - lw - 6), col) + " " +
+                   (bold(rgb(value, text)) if value else dim(text)))
+    if el is not None and not stale and not full:
+        lead = clock - shown if left else shown - clock      # 用畫面上的整數相減，讀者自己算也會一樣
+        text = T("q_even") if abs(lead) <= 1 else T("q_faster" if lead > 0 else "q_slower") % abs(lead)
+        out += [dim(x) for x in wrap(T("q_cycle") + sym(" \u00b7 ", " | ") + text, width)]
+    return out
+
+
+def labeled_dial(frac, cols, rows, color, value, name):
+    """中間寫數字的錶盤。大字不能碰到弧（最多挨著弧邊的一個點）；位數太多就改寫在下面的標籤前。"""
+    text = "%d" % round(value)
+    fits_ = 4 * len(text) - 1 <= cols // 2
+    return dial(frac, cols, rows, color, GREY, text if fits_ else "", name if fits_ else text + " " + name)
 
 
 def machine_gauges(m):
     """機器分頁每台上面一排小錶盤：CPU、GPU、記憶體、功耗。"""
+    small = lambda frac, col, value, name: labeled_dial(frac, 16, 8, col, value, name)
     gpus = m.get("gpus") or []
     mem = (100.0 * (m["mem_used"] or 0) / m["mem_total"]) if m.get("mem_total") else 0
     mg = MAG   # 錶盤一律白，只有記憶體快滿才變色
-    ds = [dial((m["cpu_pct"] or 0) / 100.0, 14, 6, CYAN, GREY, "%d" % round(m["cpu_pct"] or 0), "CPU")]
+    ds = [small((m["cpu_pct"] or 0) / 100.0, CYAN, m["cpu_pct"] or 0, "CPU")]
     if gpus:
-        ds.append(dial((m["gpu_util"] or 0) / 100.0, 14, 6, mg, GREY, "%d" % round(m["gpu_util"] or 0), "GPU"))
-    ds.append(dial(mem / 100.0, 14, 6, MAG if mem < 90 else AMBER, GREY, "%d" % round(mem), "MEM"))
+        ds.append(small((m["gpu_util"] or 0) / 100.0, mg, m["gpu_util"] or 0, "GPU"))
+    ds.append(small(mem / 100.0, MAG if mem < 90 else AMBER, mem, "MEM"))
     if m["power_w"] is not None:
-        ds.append(dial(min(1.0, (m["power_w"] or 0) / 450.0), 14, 6, mg, GREY, "%d" % round(m["power_w"]), "WATT"))
+        ds.append(small(min(1.0, (m["power_w"] or 0) / 450.0), mg, m["power_w"], "WATT"))
     return side_by_side_many(ds, 1)
 
 
@@ -7614,7 +7681,7 @@ def local_gauges(st, width):
     if not rows:
         return []
     rate = sum(r["tok_s"] or 0 for r in rows)
-    d = dial(min(1.0, rate / 300.0), 20, 8, GREEN, GREY, "%d" % round(rate), "TOK/S")
+    d = labeled_dial(min(1.0, rate / 300.0), 22, 10, GREEN, rate, "TOK/S")
     tokens = fmt_tok(lo["month_tokens"])
     big = ["", dim("MONTH TOKENS")] + big_value(tokens.rstrip("kMB"), tokens[len(tokens.rstrip("kMB")):], CYAN) + \
           ["", dim(T("io_value")), bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "—")]
@@ -7633,7 +7700,7 @@ def local_gauges(st, width):
 
 
 def render_limits_hud(st, width):
-    """額度分頁：每個額度一座大錶盤，寬度夠就兩座並排。沒接上的訂閱給一個空錶盤和接法。"""
+    """額度分頁：每個額度一張卡（limit_station），寬度夠就兩張並排。沒接上的訂閱給一張卡寫接法。"""
     limits = sorted(st["limits"], key=limit_priority)
     have = {r["source"] for r in limits}
     unlinked = [x["source"] for x in st["sources"] if x["source"] in SUBSCRIPTION_SOURCES and x["source"] not in have]
@@ -7644,17 +7711,16 @@ def render_limits_hud(st, width):
     for r in limits:
         name = "%s \u00b7 %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]))
         lv = limit_level(r["used_percent"])
-        cards.append((tag(name.upper(), None if lv == "brand" else tone(lv)), limit_station(r, col - 4), lv))
+        cards.append((tag(name.upper(), None if lv == "brand" else tone(lv)), limit_station(r, col - 4), lv, limit_state(r)))
     for src in unlinked:
-        d = dial(0, *((26, 10) if col >= 68 else (22, 9)), color=GREY, track=GREY, label_big="--")
-        side = ["", rgb(AMBER, "NO SIGNAL"), ""] + [dim(ln) for ln in wrap(unlinked_hint(src), max(20, col - 7 - vlen(d[0])))]
-        cards.append((tag(T("src").get(src, src).upper(), GREY), side_by_side_many([d, side], 3), None))
+        cards.append((tag(T("src").get(src, src).upper()), [dim(ln) for ln in wrap(unlinked_hint(src), col - 4)], None,
+                      rgb(AMBER, T("m_unlinked"))))
     out, n = [], 2 if col < width else 1
     for i in range(0, len(cards), n):
-        h = max(len(body) for _, body, _ in cards[i:i + n])
-        out += side_by_side_many([mpanel(title, body, col, level=lv, height=h) for title, body, lv in cards[i:i + n]], 2)
+        h = max(len(body) for _, body, _, _ in cards[i:i + n])
+        out += side_by_side_many([mpanel(title, body, col, state, level=lv, height=h) for title, body, lv, state in cards[i:i + n]], 2)
     if any(r.get("elapsed_pct") is not None for r in limits):
-        out += [" " + dim(ln) for ln in wrap(T("q_basis"), width - 2)]
+        out += [" " + dim(ln) for ln in wrap(T("q_basis_cards"), width - 2)]
     return out
 
 
@@ -7924,11 +7990,9 @@ def render_mission(st, width, height, frame):
     month = fmt_usd(st["total_cost_usd"])
     bill = fmt_usd(f["projected_usd"])
     bill_line = dim(T("bill") + " ") + bold(rgb(RED, bill) if f.get("over_budget") else bill)
-    month_big = big_num(month)
-    if max(vlen(x) for x in month_big) > iw:
-        month_big = big_num(month.split(".")[0])
     value_line = dim(T("api_short") + " ") + bold(month)
-    t2 = tile(T("hm_month"), month_big, [value_line, bill_line], tw, dim(T("api_short")))
+    # 真的要付的錢是主角（和網頁一樣）；大字放不下小數，所以下面兩行都寫完整金額
+    t2 = tile(T("hm_month"), (bill, "", RED if f.get("over_budget") else None), [bill_line, value_line], tw, dim(T("bill")))
     rate = sum(m["recent"]["tok_s"] or 0 for m in ms)
     gen = [m for m in ms if m["ai_active"] or (m["recent"]["tok_s"] or 0) > 0]
     if gen:
@@ -7962,9 +8026,9 @@ def render_mission(st, width, height, frame):
     tiles = [t1, t2, t3, t4] if n == 4 else [t1, t2]   # 窄的時候只留錢；推論和功耗在分頁 3、4
     if compact:
         totals = T("hm_today") + " " + bold(today) + "  " + T("hm_month") + " " + bold(fmt_usd(st["total_cost_usd"]))
-        fits_ = vlen(T("h_api_value")) + vlen(bill_line) + 8 <= width   # 要付的錢放右上角，不混進等值價值裡
-        out += mpanel(T("h_api_value"), wrap_colored(totals, width - 4) + ([] if fits_ else [bill_line]), width,
-                      bill_line if fits_ else "")
+        # 要付的錢放標題、排第一；等值價值在下面，不混在一起
+        out += mpanel(tag(T("hm_month")) + sym(" \u00b7 ", " | ") + bill_line,
+                      wrap_colored(dim(T("api_short") + "  ") + totals, width - 4), width)
         tiles = []
     for i in range(0, len(tiles), n):
         out += side_by_side_many(tiles[i:i + n], 1)
@@ -8102,6 +8166,10 @@ def machine_row(m, width):
 def spend_lines(st, width):
     """花費摘要：每個訂閱值多少、回本幾倍，本地模型的價值，這個月實際要付多少。"""
     out = []
+    f = st["forecast"]
+    pay = fmt_usd(f["projected_usd"])
+    for ln in wrap(T("sum_pay") % pay, max(20, width - 1)):   # 真的要付的錢排第一；太長就折行，不要被框線切掉
+        out.append(" " + (ln.replace(pay, bold(rgb(RED, pay) if f.get("over_budget") else pay), 1) if pay in ln else ln))
     for x in st["sources"]:
         name = T("src").get(x["source"], x["source"])
         plan = x.get("plan")
@@ -8116,10 +8184,6 @@ def spend_lines(st, width):
         else:
             out.append(" %s %s" % (bold(cell(name, 13)), T("worth" if x["source"] in SUBSCRIPTION_SOURCES else "spent")
                                    % fmt_usd(x["cost_usd"])))
-    f = st["forecast"]
-    pay = fmt_usd(f["projected_usd"])
-    for i, ln in enumerate(wrap(T("sum_pay") % pay, max(20, width - 1))):   # 太長就折行，不要被框線切掉
-        out.append(" " + (ln.replace(pay, bold(rgb(RED, pay) if f.get("over_budget") else pay), 1) if pay in ln else ln))
     return [clip(x, width) for x in out]
 
 
@@ -8127,9 +8191,10 @@ def attention_lines(st, width):
     """注意：警示（嚴重的在前）加上建議的前幾條，每條折行。"""
     out = []
     warn_ = "!" if _ascii else "\u26a0"
-    for a in sorted(st["alerts"], key=lambda a: alert_level(a) != "fail"):
-        for i, ln in enumerate(wrap(a["message"], max(20, width - 4))):
-            out.append(" %s %s" % (rgb(tone(alert_level(a)), warn_) if i == 0 else " ", ln))
+    items = verdict(dict(st, alerts=[]))["items"] + [(alert_level(a), a["message"]) for a in st["alerts"]]   # 額度的事也算
+    for lv, message in sorted(items, key=lambda x: x[0] != "fail"):
+        for i, ln in enumerate(wrap(message, max(20, width - 4))):
+            out.append(" %s %s" % (rgb(tone(lv), warn_) if i == 0 else " ", ln))
     for x in (st.get("insights") or [])[:3]:
         for i, ln in enumerate(wrap(x["text"], max(20, width - 4))):
             out.append(" %s %s" % (rgb(CYAN, sym("\u2192", ">")) if i == 0 else " ", ln))
@@ -8163,7 +8228,7 @@ def render_hud(st, width, height, frame, view):
             att = att[:most - 1] + [dim("  \u2026 " + T("more_in_tab"))]
         right = panel(ptitle(4, T("tab_attention")), "", att, col, 0)
         body += side_by_side(left, right) if col < width else left + right
-    elif view == "limits":   # 錶盤整組放得下才畫；放不下就只留比較表，同一個數字不要出現兩次、也不要切一半
+    elif view == "limits":   # 卡片整組放得下才畫；放不下就只留比較表，同一個數字不要出現兩次、也不要切一半
         table = quota_panel(st, width, True)
         body += render_limits_hud(st, width) if not _ascii else hero_panel(st, width, frame) + table
         if len(body) > room and table:
@@ -8179,8 +8244,10 @@ def render_hud(st, width, height, frame, view):
         for m in st["machines"]:
             panels.append(machine_panel(m, pw, energy.get(m["machine"])))
             bar_ = rgb(GREY, sym("\u2502", "|"))
-            dials.append([bar_ + " " + pad(clip(x, pw - 4), pw - 4) + " " + bar_ for x in machine_gauges(m)]
-                         if not _ascii and not m.get("stale") else [])
+            ds = machine_gauges(m) if not _ascii and not m.get("stale") else []
+            if ds and max(vlen(x) for x in ds) > pw - 4:   # 不畫切到一半的錶盤
+                ds = []
+            dials.append([bar_ + " " + pad(x, pw - 4) + " " + bar_ for x in ds])
         panels += [machine_panel(None, (width - 2) // 2 if width >= 150 else width, error=e)
                    for n, e in errors.items() if n not in {m["machine"] for m in st["machines"]}]
         if st["cloud"]:

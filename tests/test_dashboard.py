@@ -96,16 +96,16 @@ class Dashboard(unittest.TestCase):
                     self.assertGreaterEqual(page.count(words[0]), 3, (lang, view, height))
         self.m.set_lang("en")
 
-    def test_limits_tab_shows_whole_dials_or_one_table_never_both(self):
+    def test_limits_tab_shows_whole_cards_or_one_table_never_both(self):
         self.m.set_lang("en")
         st = dict(self.st, limits=self.quotas())
-        for width, height, dials in ((72, 23, False), (72, 38, False), (72, 70, True), (112, 37, True), (112, 23, False)):
+        for width, height, cards in ((72, 23, False), (72, 38, False), (72, 70, True), (112, 37, True), (112, 23, True), (112, 22, False)):
             page = self.m.render_live(st, width, height=height, theme_name="cyber", view="limits")
-            self.assertEqual("FUEL" in page, dials, (width, height))
-            self.assertEqual("\u2500 LIMITS " in page, not dials, (width, height))
+            self.assertEqual(page.count("QUOTA LEFT"), 4 if cards else 0, (width, height))
+            self.assertEqual("\u2500 LIMITS " in page, not cards, (width, height))
             self.assertLessEqual(len(page.splitlines()), height)
-            self.assertEqual(page.count("CYCLE"), 4)
-            self.assertIn("Marker = cycle time", page)
+            self.assertEqual(page.count("TIME LEFT" if cards else "\u2503 43% time left"), 4)
+            self.assertEqual("Marker = cycle time" in page, not cards)     # 卡片上沒有刻線，就不能提到刻線
             visible, _ = self.m.live_viewport(page, width, height + 1)
             self.assertIn("[2 LIMITS]", visible)
 
@@ -119,6 +119,79 @@ class Dashboard(unittest.TestCase):
         self.assertIn("Recent ", table)
         self.assertIn("Cycle avg", table)
         self.assertEqual(table.count("at reset"), 2)
+
+    def card(self, width=51, **change):
+        self.m.set_style(color=False, theme="cyber")
+        return self.m.limit_station(dict(self.quotas()[0], **change), width)
+
+    def test_limit_card_compares_balance_with_time_on_the_same_scale(self):
+        self.m.set_lang("en")
+        for width in (51, 56, 68, 108):
+            lines = self.card(width, pace_basis="recent")          # 用了 40%，時間過了 57%
+            self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
+            quota = next(ln for ln in lines if ln.startswith("QUOTA LEFT"))
+            clock = next(ln for ln in lines if ln.startswith("TIME LEFT"))
+            self.assertTrue(quota.endswith(" 60%") and clock.endswith(" 43%"))
+            cells = lambda ln: sum(ln.count(c) for c in "\u2501\u2504")
+            self.assertEqual(cells(quota), cells(clock))
+            self.assertGreater(quota.count("\u2501"), clock.count("\u2501"))
+            text = "\n".join(lines)
+            self.assertIn("Cycle average \u00b7 used 17 pts slower than time", text)
+            self.assertIn("~30% left at reset", text)
+            self.assertIn("Recent pace", text)
+        self.assertIn("used 23 pts faster than time", "\n".join(self.card(used_percent=80)))
+        self.assertIn("in step with time", "\n".join(self.card(used_percent=57.4)))
+        self.m._limit_view = "used"
+        text = "\n".join(self.card())
+        self.assertRegex(text, r"QUOTA USED .* 40%")
+        self.assertRegex(text, r"TIME USED .* 57%")
+        self.assertIn("used 17 pts slower than time", text)
+
+    def test_limit_card_states(self):
+        self.m.set_lang("en")
+        row = self.quotas()[0]
+        early = "\n".join(self.card(eta_full=600))
+        self.assertIn("May run out in 10m", early)
+        self.assertNotIn("at reset", early)
+        old = "\n".join(self.card(eta_full=600, age=7 * 3600, pace_basis="recent"))
+        self.assertIn("seen 7h00m ago", old)
+        for word in ("May run out", "Cycle average", "Recent pace"):       # 舊讀數不拿來推估
+            self.assertNotIn(word, old)
+        full = "\n".join(self.card(used_percent=100, eta_full=0))
+        self.assertEqual(full.count("2h00m"), 1)
+        self.assertNotIn("faster", full)
+        bare = "\n".join(self.card(resets_in=None, elapsed_pct=None, projected_pct=None))
+        self.assertIn("QUOTA LEFT", bare)
+        self.assertNotIn("TIME LEFT", bare)
+        self.assertNotIn("Reset", bare)
+        for change, word in ((dict(eta_full=600), "RUNS OUT EARLY"), (dict(age=7 * 3600, eta_full=600), "stale"),
+                             (dict(used_percent=100), "used up"), (dict(used_percent=85), "nearly used up"),
+                             ({}, "on pace"), (dict(projected_pct=None), "")):
+            self.assertEqual(self.m.limit_state(dict(row, **change)), word, change)
+
+    def test_limit_cards_fit_in_both_languages_with_an_unlinked_source(self):
+        st = dict(self.st, limits=self.quotas()[:2], sources=[dict(source="claude", tokens=1, cost_usd=1)])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width in (60, 72, 112, 160):
+                lines = self.m.render_limits_hud(st, width)
+                self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines), (lang, width))
+                self.assertIn(self.m.T("m_unlinked"), "\n".join(lines))
+        self.m.set_lang("en")
+
+    def test_machine_dials_are_whole_or_absent(self):
+        self.m.set_lang("en")
+        for width in (60, 71, 72, 112):
+            page = self.m.render_live(self.st, width, height=90, theme_name="cyber", view="machines")
+            self.assertEqual("WATT" in page, width >= 71, width)       # 四個錶盤寬 67，加框線剛好 71
+            self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()))
+
+    def test_ascii_attention_does_not_claim_all_clear_over_a_limit_warning(self):
+        self.m.set_lang("en")
+        st = dict(self.st, alerts=[], limits=[dict(self.quotas()[0], eta_full=600)])
+        page = self.m.render_live(st, 112, height=60, ascii_=True, theme_name="cyber", view="overview")
+        self.assertNotIn("all clear", page)
+        self.assertIn("! Codex weekly limit may run out in 10m", page)
 
     def test_dials_are_dropped_when_they_do_not_fit(self):
         self.m.set_lang("en")
@@ -150,6 +223,26 @@ class Dashboard(unittest.TestCase):
         page = self.m.render_live(self.st, 112, height=38, theme_name="cyber", view="overview")
         self.assertIn("API value $111.27", page)
         self.assertIn("Est. bill $300.00", page)
+        self.assertLess(page.index("Est. bill $300.00"), page.index("API value $111.27"))
+        big = self.m.big_num("$300")[1].strip()
+        self.assertIn(big, page)                                    # 大字是要付的錢，不是等值價值
+        self.assertNotIn(self.m.big_num("$111")[1].strip(), page)
+
+    def test_bill_leads_and_stays_exact_at_every_size(self):
+        self.st.update(total_cost_usd=98765.43, forecast={"projected_usd": 299.99, "over_budget": True, "budget_usd": 200})
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width, height in ((60, 23), (72, 23), (72, 60), (100, 38), (160, 40)):
+                page = self.m.render_live(self.st, width, height=height, theme_name="cyber", view="overview")
+                bill = self.m.T("bill") + " $299.99"
+                self.assertIn(bill, page, (lang, width, height))
+                self.assertLess(page.index(bill), page.index("$98,765"), (lang, width, height))
+                self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()))
+            lines = self.m.spend_lines(self.st, 60)
+            self.assertIn("$299.99", lines[0])
+        self.m.set_lang("en")
+        page = self.m.render_live(self.st, 72, height=23, color=True, theme_name="cyber", view="overview")
+        self.assertIn("38;2;248;113;113m$299.99", page)            # 超過預算：紅字
 
     def test_short_screen_keeps_quota_reset_and_machine_readings(self):
         self.m.set_lang("en")
@@ -483,3 +576,31 @@ class Hud(unittest.TestCase):
         self.assertIn("DEPLETED", done)
         self.assertIn("ALERT  SYSTEM READY", done)
         self.assertIn("linking", self.m.render_boot(None, 80, 30, 0))
+
+    def test_boot_flags_early_and_old_limits_in_words_and_colour(self):
+        base = dict(self.st["limits"][0], used_percent=42.0, resets_in=7200, age=60, eta_full=None)
+        cases = ((dict(base, eta_full=600), "warn", "RUNS OUT EARLY"), (dict(base, age=7 * 3600), "warn", "stale"),
+                 (dict(base, age=7 * 3600, eta_full=600), "warn", "stale"), (dict(base, eta_full=9000), "ok", ""), (base, "ok", ""))
+        for row, level, word in cases:
+            _, state, got = self.m.boot_checks(dict(self.st, limits=[row]))[-1]
+            self.assertEqual(got, level, row)
+            self.assertIn("58% LEFT", state)
+            self.assertEqual(state != "58% LEFT", bool(word))
+            self.assertIn(word, state)
+        st = dict(self.st, limits=[dict(base, source="claude", name="week:LongModelName", eta_full=600)])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width in (44, 60, 80):
+                page = self.m.render_boot(st, width, 30, 99)
+                row = next(ln for ln in page.splitlines() if "LIMIT" in ln)
+                self.assertIn(self.m.T("h_early") + " \u00b7 58%", row)     # 窄的時候縮名字，不縮狀態
+                self.assertTrue(row.rstrip().endswith("\u2502"))
+        self.m.set_lang("en")
+        self.m.set_style(color=True, theme="cyber")
+        early = next(ln for ln in self.m.render_boot(st, 80, 30, 99).splitlines() if "LIMIT" in ln)
+        self.assertIn("38;2;251;191;36m", early)
+        self.assertNotIn("38;2;74;222;128m", early)
+        self.m.set_style(color=False, ascii_=True, theme="cyber")
+        early = next(ln for ln in self.m.render_boot(st, 80, 30, 99).splitlines() if "LIMIT" in ln)
+        early.encode("ascii")
+        self.assertIn("RUNS OUT EARLY | 58% LEFT", early)

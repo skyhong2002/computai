@@ -122,6 +122,21 @@ class HudPrimitives(unittest.TestCase):
         self.assertEqual(len(rows[0]), 3 * 4 - 1)                          # 每字 3 欄 + 1 格間距
         self.assertEqual(self.m.bigtext("8"), ["█▀█", "█▀█", "▀▀▀"])
 
+    def test_dial_number_never_touches_the_arc(self):
+        for cols, rows, values in ((16, 8, (0, 7, 50, 99, 100, 410)), (22, 10, (0, 88, 333, 1200))):
+            for value in values:
+                lines = self.m.labeled_dial(1.0, cols, rows, None, value, "WATT")
+                self.assertEqual({len(ln) for ln in lines}, {cols})
+                blocks = "\u2580\u2584\u2588"
+                for ln in lines:
+                    spots = [i for i, ch in enumerate(ln) if ch in blocks]
+                    if spots:
+                        for ch in (ln[spots[0] - 1], ln[spots[-1] + 1]):      # 旁邊是空的，或只有弧邊的一個點
+                            dots = bin(ord(ch) - 0x2800).count("1") if "\u2800" <= ch <= "\u28ff" else 0
+                            self.assertLessEqual(dots, 1, (cols, value))
+                if not any(ch in blocks for ln in lines for ch in ln):    # 位數太多：改用一般文字寫，數字還在
+                    self.assertIn("%d WATT" % value, lines[-1])
+
     def test_braille(self):
         self.assertEqual(self.m.braille([0, 100], 1, 100), ["⢸"])     # 左邊空、右邊滿
         self.assertEqual(self.m.braille([100, 100], 1, 100, rows=2), ["⣿", "⣿"])

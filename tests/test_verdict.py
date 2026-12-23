@@ -43,7 +43,7 @@ class Verdict(unittest.TestCase):
         self.assertIn("81% used", self.m.limit_note(r))
         old = dict(r, age=25000, eta_full=60)
         self.assertNotIn("1m", self.m.limit_note(old))
-        self.assertNotIn("EMPTY IN", "\n".join(self.m.limit_station(old, 72)))
+        self.assertNotIn("May run out", "\n".join(self.m.limit_station(old, 72)))
 
     def test_worst_first(self):
         st = {"limits": [lim("claude", "5h", 85), lim("codex", "week", 100, 18480)],
