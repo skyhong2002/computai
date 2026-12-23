@@ -4991,7 +4991,8 @@ def gauge(pct, width, level="brand", marker=None):
         on = i < filled
         if _color:
             c = tone(level) if on else GREY
-            ch, fg = ("\u2503", "38;2;245;246;247;") if i == mk else (" ", "")
+            mark_color = "38;2;10;10;15;" if on and theme().get("flat") else "38;2;245;246;247;"
+            ch, fg = (sym("\u2503", "|"), mark_color) if i == mk else (" ", "")
             out.append("\033[%s48;2;%d;%d;%dm%s\033[0m" % (fg, c[0], c[1], c[2], ch))
         else:
             out.append("|" if i == mk else ("#" if _ascii else "\u2588") if on else ("." if _ascii else "\u2591"))
@@ -5628,7 +5629,9 @@ def timeline_summary(st, today=True):
     src = st.get("source_seconds", {})
     local = src.get("local", 0)
     agents = st["agent_seconds"] - local
-    return T("tl_sum" if today else "tl_sum_day") % (agents / 3600.0, local / 3600.0)
+    def duration(seconds):
+        return fmt_dur(seconds) if 0 < seconds < 180 else T("tl_hours") % (seconds / 3600.0)
+    return T("tl_sum" if today else "tl_sum_day") % (duration(agents), duration(local))
 
 
 def timeline_notes(st):
@@ -5718,7 +5721,7 @@ def render_timeline(tl, width, height=None, t=None):
                 short, _, extra = label.partition(" ")
         lines.append(" %s %s %s" % (cell(short, lw), "".join(bar), meta))
         if detailed:
-            detail = hm(first) + "–" + hm(last)
+            detail = hm(first) + "–" + (T("tl_now") if today and first <= t < last else hm(last))
             if mw != 16:
                 detail += " · " + dur
             if extra:
@@ -5783,7 +5786,7 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
         first, last = r["segments"][0][0], r["segments"][-1][1]
         duration = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
         totals = "%s · %s token" % (duration, fmt_tok(r["tokens"]))
-        span = "  %s–%s" % (hm(first), hm(last))
+        span = "  %s–%s" % (hm(first), T("tl_now") if today and first <= t < last else hm(last))
         text_at(20, y + 14, clip(name, min(19, max(5, bw // 14 - vlen(totals + span) - 2))) + span, color)
         text_at(width - 20, y + 14, totals, fg, 22, "end")
         o.append('<path d="M20 %dh%d" stroke="%s"/>' % (y + 40, bw, line))
@@ -6243,7 +6246,7 @@ UI = {
         "su_review": "Review", "su_nothing": "Nothing changed.", "su_removed": "removed", "su_save": "Save these changes?",
         "su_cancel": "Nothing was saved.", "su_saved": "Saved to %s (the old file is config.ini.bak).",
         "su_next": "Next: computai --doctor checks everything; computai opens the dashboard.",
-        "worth": "used %s worth", "plan_fee": "plan %s/mo (%s)", "value_x": "%.1fx your money back",
+        "worth": "used %s worth", "plan_fee": "plan %s/mo (%s)", "value_x": "usage worth %.1fx the fee",
         "spent": "spent %s", "local_free": "%s tokens \u00b7 free apart from electricity",
         "win": {"5h": "5-hour limit", "week": "weekly limit"}, "used_up": "used up", "used_pct": "%d%% used",
         "today_worth": "today %s worth", "today_spent": "today %s",
@@ -6258,7 +6261,7 @@ UI = {
         "lc_model": "model", "lc_power": "power/1M", "lc_hw": "+hw/1M", "lc_x": "%gx cheaper",
         "lc_bench": "(from --bench)", "lc_per": "per 1M tokens; vs = how many times cheaper than the API model, / = break-even tokens a month with hardware",
         "lc_unknown": "- = power unknown for that machine; set its watts (computai --doctor) or run computai --bench",
-        "lc_saved": "This month local models saved you %s (50/50 input and output at %s prices, less electricity) and used %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
+        "lc_saved": "Estimated savings %s this month (50/50 input and output at %s prices, less electricity). Energy %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
         "lc_light": "If this month's %(n)d light requests had gone to %(model)s on %(machine)s: %(usd)s at API prices "
                     "and %(quota)s of your subscription usage saved, for %(elec)s of electricity",
         "lc_missing": "no exact price for %s in prices.ini, so it is not compared (add a section for it)",
@@ -6266,11 +6269,11 @@ UI = {
         "gd_limit": "%s: %d%% left, resets in %s", "gd_budget": "this month is heading for $%d, over the $%d budget",
         "gd_hint": "Prefer fewer, smaller subagents and finish what is open.",
         "gd_strict": "Strict mode: no new subagents until it resets. Finish in this session or check with the user.",
-        "tl_sum": "Accumulated today · Claude/Codex %.1fh · local inference %.1fh",
-        "tl_sum_day": "Accumulated · Claude/Codex %.1fh · local inference %.1fh", "tl_top": "Peak API-equivalent hour: %s (%s)",
+        "tl_now": "now", "tl_hours": "%.1fh", "tl_sum": "Accumulated today · Claude/Codex %s · local inference %s",
+        "tl_sum_day": "Accumulated · Claude/Codex %s · local inference %s", "tl_top": "Peak API-equivalent hour: %s (%s)",
         "tl_local": "Local", "tl_asof": "as of %s", "tl_session": "SESSION / MODEL",
         "tl_columns": "ACTIVE / TOKENS", "tl_legend": "━ activity   · gaps   │ hour   ┃ now   ↶ from yesterday",
-        "tl_estimate": "Estimated from requests ≤5m apart; durations add across sessions.",
+        "tl_estimate": "Estimated from requests ≤5m apart. Sessions add up. A single request counts as 1m.",
         "tl_none": "No agent activity today yet.", "tl_sub": "subagents", "tl_more": "+%d more sessions",
         "tl_peak": "most at once: %d at %s", "tl_long": "longest stretch: %s (%s)", "tl_idle": "longest wait: %s from %s",
         "tab_timeline": "TIMELINE",
@@ -6321,8 +6324,8 @@ UI = {
         "q_unlinked": "limits not connected yet: install and log in to the claude CLI and they are read automatically, or set Claude Code's statusLine to `computai --statusline`",
         "q_unlinked_codex": "limits not connected yet: install and log in to the codex CLI and they are read automatically",
         "q_none": "no limits yet: install and log in to the claude or codex CLI and they are read automatically",
-        "q_foot": "\u2503 time left. Shorter bar = ahead of pace.",
-        "q_foot_used": "\u2503 time elapsed. Longer bar = ahead of pace.",
+        "q_foot": "\u2503 time left. Shorter bar = using quota too fast.",
+        "q_foot_used": "\u2503 time elapsed. Longer bar = using quota too fast.",
         "v_early": "%s %s may run out in %s (reset in %s)",
         "v_ok": "ALL CLEAR", "v_warn": "WATCH", "v_fail": "ALERT", "v_more": "+%d more",
         "h_limits": "LIMITS", "hm_today": "TODAY", "hm_month": "THIS MONTH", "h_local": "LOCAL INFERENCE", "hm_power": "POWER",
@@ -6516,7 +6519,7 @@ UI = {
         "lc_model": "模型", "lc_power": "電費/1M", "lc_hw": "+折舊/1M", "lc_x": "便宜 %g 倍",
         "lc_bench": "（--bench 估的）", "lc_per": "每 100 萬 token；vs = 比那個 API 模型便宜幾倍，/ = 算上硬體時每個月要跑多少 token 才打平",
         "lc_unknown": "- = 那台機器的功耗不知道；設定瓦數（computai --doctor）或跑 computai --bench",
-        "lc_saved": "這個月本地模型替你省了 %s（以 %s 價格、輸入輸出各半扣除電費估算），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
+        "lc_saved": "本月預估節省 %s（以 %s 價格、輸入輸出各半扣除電費估算），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
         "lc_light": "這個月 %(n)d 個輕量請求如果都丟給 %(machine)s 上的 %(model)s：省下 API 價格 %(usd)s、"
                     "訂閱用量的 %(quota)s，只花 %(elec)s 的電",
         "lc_missing": "prices.ini 裡沒有 %s 的價格（要完全同名），所以沒有比較；加一節就會出現",
@@ -6524,11 +6527,11 @@ UI = {
         "gd_limit": "%s 剩 %d%%，%s 後重置", "gd_budget": "這個月預估 $%d，超過預算 $%d",
         "gd_hint": "少派、派小一點的 subagent，先把手上的做完。",
         "gd_strict": "嚴格模式：重置前不再派新的 subagent。在這個 session 裡做完，或先問使用者。",
-        "tl_sum": "今日累計 · Claude/Codex %.1f 小時 · 本地推論 %.1f 小時",
-        "tl_sum_day": "當日累計 · Claude/Codex %.1f 小時 · 本地推論 %.1f 小時", "tl_top": "API 等值最高時段：%s（%s）",
+        "tl_now": "現在", "tl_hours": "%.1f 小時", "tl_sum": "今日累計 · Claude/Codex %s · 本地推論 %s",
+        "tl_sum_day": "當日累計 · Claude/Codex %s · 本地推論 %s", "tl_top": "API 等值最高時段：%s（%s）",
         "tl_local": "本地", "tl_asof": "截至 %s", "tl_session": "SESSION / 模型",
         "tl_columns": "累計 / TOKEN", "tl_legend": "━ 活動區段   · 請求空檔   │ 整點   ┃ 現在   ↶ 跨日",
-        "tl_estimate": "依相隔 ≤5 分鐘的請求推估活動；時數為各列相加。",
+        "tl_estimate": "依相隔 ≤5 分鐘的請求推估，各列相加。單次請求計為 1 分鐘。",
         "tl_none": "今天還沒有 agent 在工作。", "tl_sub": "subagent", "tl_more": "還有 %d 個 session",
         "tl_peak": "最多同時 %d 個（%s）", "tl_long": "最長連續 %s（%s）", "tl_idle": "最久空等 %s（%s 起）",
         "tab_timeline": "時間軸",
@@ -7454,7 +7457,7 @@ def seg_meter(pct, width=24, color=None, mark=None):
         elif i < filled:
             out += rgb(color or CYAN, sym("\u2501", "#"))
         else:
-            out += rgb(GREY, sym("\u2501", "."))
+            out += rgb(GREY, sym("\u2501" if _color else "┄", "."))
     return out
 
 
@@ -7762,7 +7765,10 @@ def render_mission(st, width, height, frame):
             reset = T("m_resets") % fmt_dur(r["resets_in"]) if r.get("resets_in") is not None else ""
             suffix = bold(rgb(tone(limit_level(r["used_percent"])), value)) + "  " + dim(reset)
             length = max(0, width - 32 - vlen(suffix))
-            body.append(cell(name, 26) + limit_gauge(r, length) + "  " + suffix if length >= 4
+            elapsed = r.get("elapsed_pct")
+            mark = 100 - elapsed if elapsed is not None and _limit_view == "left" else elapsed
+            gauge_ = seg_meter(shown_pct(r["used_percent"]), length, tone(limit_level(r["used_percent"])), mark)
+            body.append(cell(name, 26) + gauge_ + "  " + suffix if length >= 4
                         else pad(clip(name, width - vlen(suffix) - 5), width - vlen(suffix) - 4) + suffix)
             if (r.get("age") or 0) > LIMIT_STALE:
                 body.append(rgb(AMBER, T("q_seen") % fmt_dur(r["age"])))
@@ -7803,7 +7809,8 @@ def render_mission(st, width, height, frame):
     if gen:
         m = max(gen, key=lambda m: m["recent"]["tok_s"] or 0)
         mdl = (m.get("loaded") or [{}])[0].get("name", "")
-        who = rgb(GREEN, spinner()) + " " + clip(m["machine"] + dim(" \u00b7 ") + mdl, iw - 2)
+        target = m["machine"] + " · " + mdl
+        who = rgb(GREEN, spinner()) + " " + (target if vlen(target) <= iw - 2 else clip(target, iw - 3) + "…")
     else:
         who = dim(sym("\u25cb ", "o ") + T("idle"))
     t3 = tile(T("h_local"), big_num("%d" % round(rate), "tok/s", GREEN if rate else None),
@@ -7820,7 +7827,8 @@ def render_mission(st, width, height, frame):
         energy = "%.2f kWh" % kwh
     power = big_num("%d" % round(watts), "W") if any(m["power_w"] is not None for m in ms) else [dim("—")]
     t4 = tile(T("hm_power"), power,
-              [line_chart(hist[-iw * 2:], iw, 1)[0] if any(hist) else dim(T("m_nopower")),
+              [line_chart(hist[-iw * 2:], iw, 1)[0] if len(hist) > 1 and any(hist) else
+               dim(T("power_now") % ("%.0f W" % watts) if any(m["power_w"] is not None for m in ms) else T("m_nopower")),
                dim(energy) + dim(" \u00b7 ") + fmt_usd(ecost)], tw,
               dim(T("h_machines_n") % len(ms)))
     tiles = [t1, t2, t3, t4] if n == 4 else [t1, t2]   # 窄的時候只留錢；推論和功耗在分頁 3、4
@@ -7895,6 +7903,8 @@ def render_mission(st, width, height, frame):
         rows_ += ["", dim(T("h_load"))] + line_chart(load[-(nw - 6) * 2:], nw - 6, min(6, ch - 1), scale=(0, 100))
     online, count = node_counts(st)
     status = rgb(GREEN if online == count else AMBER, T("hm_online") % (online, count)) if count else ""
+    if compact and any(m["power_w"] is not None for m in ms):
+        status = bold("%.0f W" % watts) + " · " + status
     nodes = mpanel(tag(T("h_nodes")), rows_, nw, status, height=bh)
     att = attention_cards(st, aw - 4, bh if side else max(3, room - bh - 2))
     if not side and v["items"]:
@@ -8418,9 +8428,9 @@ h2.sec { margin:0 0 8px; font-size:12px; color:var(--dim); text-transform:upperc
 .row .lab { color:var(--dim); } .row .num { text-align:right; white-space:nowrap; }
 .bar { height:10px; background:var(--line); border-radius:5px; overflow:hidden; }
 .bar > i { display:block; height:100%; border-radius:5px; }
-.gpu { display:grid; grid-template-columns:28px minmax(0,1fr) 42px 84px 84px; gap:7px; align-items:center;
+.gpu { display:grid; grid-template-columns:28px minmax(0,1fr) 42px 130px 116px; gap:7px; align-items:center;
   padding:4px 0; border-top:1px dashed var(--line); }
-.gpu > span { white-space:nowrap; } .gpu .model { grid-column:2 / -1; color:var(--dim); font-size:12px;
+.gpu > span { white-space:normal; } .gpu .model { grid-column:2 / -1; color:var(--dim); font-size:12px;
   margin-top:-2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .svc { display:flex; flex-wrap:wrap; gap:4px 10px; padding:5px 0 0; border-top:1px dashed var(--line);
   margin-top:4px; align-items:baseline; }
@@ -8570,7 +8580,7 @@ table.mt .node-name { white-space:normal; }
   main { gap:8px; }
 }
 @media (max-width:520px) {
-  .gpu > :nth-child(4), .gpu > :nth-child(5) { display:block; grid-column:2/-1; font-size:12px; }
+  .gpu > :nth-child(4), .gpu > :nth-child(5) { display:block; grid-column:2/-1; font-size:13px; }
 }
 .tablewrap { container-type:inline-size; }
 @container (min-width:420px) and (max-width:560px) {
@@ -8743,10 +8753,10 @@ function machineCard(m, energy) {
     const mem = g.mem_total ? `${((g.mem_used || 0) / 1024).toFixed(1)}/${(g.mem_total / 1024).toFixed(0)}G` : "";
     card.append(el("div", {class: "gpu"}, el("b", {}, "G" + g.idx),
       el("div", {}, bar(g.util), spark(g.history, 200, 16, {fill: false})),
-      el("span", {class: "num"}, pct(g.util)), el("span", {class: "muted"}, mem),
+      el("span", {class: "num"}, pct(g.util)), el("span", {class: "muted"}, mem ? "VRAM " + mem : "VRAM —"),
       el("span", {class: FLAT() && g.temp >= 90 ? "lv-fail" : FLAT() && g.temp >= 80 ? "lv-warn" : "",
                   style: !FLAT() && g.temp !== null && g.temp !== undefined ? `color:${heat((g.temp - 35) * 2)}` : ""},
-         dash(g.temp, (x) => x.toFixed(0) + "°C") + " " + dash(g.power, (x) => x.toFixed(0) + "W"))));
+         dash(g.temp, (x) => x.toFixed(0)) + "°C · " + dash(g.power, (x) => x.toFixed(0)) + " W")));
   }
   const ph = m.history.power.filter((x) => x !== null);
   if (ph.length && !m.stale) {
@@ -9451,7 +9461,7 @@ def render_report_html(r, theme_name=None):
     if f.get("month") == rng["label"]:
         tiles.append(("Est. month-end bill", fmt_usd(f["projected_usd"])))
     for src in s["sources"]:
-        tiles.append((src["source"], fmt_usd(src["cost_usd"])))
+        tiles.append(("Local API charges" if src["source"] == "local" else src["source"], fmt_usd(src["cost_usd"])))
     tiles = tiles[:6]
     h = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -9463,6 +9473,9 @@ def render_report_html(r, theme_name=None):
              e(day_label(rng["start"])), e(day_label(rng["end"] - 1)), e(__version__)),
          '<div class="tiles">' + "".join('<div class="tile"><span class="muted">%s</span><b>%s</b></div>'
                                          % (e(k), e(v)) for k, v in tiles) + "</div>"]
+    if any(src["source"] == "local" for src in s["sources"]):
+        h.append('<p class="muted">Local inference incurs no API fee. Electricity appears under Machines. '
+                 'Local API value and estimated savings are comparisons only.</p>')
     if r["days"]:
         names = {"claude": "Claude Code", "codex": "Codex", "cloud": "Cloud GPUs", "other": "Other"}
         used = [k for k in REPORT_SERIES if any(d[k] for d in r["days"])]

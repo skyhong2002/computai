@@ -70,7 +70,7 @@ class LocalCost(unittest.TestCase):
         self.assertEqual((mo["kwh"], mo["co2_kg"]), (2.0, 1.0))
         self.assertAlmostEqual(mo["saved_usd"], round(5.0 * 3.0 - 0.4, 2))      # 5M token 照 haiku 價格，扣掉電費
         text = self.m.render_local_cost(r, "2026-09")
-        self.assertIn("This month local models saved you $14.60", text)
+        self.assertIn("Estimated savings $14.60 this month", text)
         self.assertIn("no exact price for gpt-5.4-mini", text)
 
 

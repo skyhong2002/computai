@@ -76,6 +76,16 @@ class Timeline(unittest.TestCase):
         self.assertIn("longest wait: 32m from 00:28", text)
         self.assertIn("\u21b6Claude 1 · alpha", text)                              # 從昨天接續的記號
 
+    def test_short_samples_do_not_round_to_zero_or_display_future_end(self):
+        st = {"agent_seconds": 60, "source_seconds": {"local": 60}}
+        self.assertIn("local inference 1m", self.m.timeline_summary(st))
+        tl = self.m.timeline_data(self.db, prices={})
+        t = tl["rows"][0]["segments"][0][0]
+        tl["rows"] = [dict(tl["rows"][0], segments=[(t, t + 60)])]
+        tl["start"], tl["end"] = t - 60, t + 3600
+        self.assertIn("–now", self.m.render_timeline_svg(tl, t=t))
+        self.assertIn("–now", "\n".join(self.m.render_timeline(tl, 100, t=t)))
+
     def test_segments_gaps_and_height(self):
         tl = self.m.timeline_data(self.db, prices={})
         text = "\n".join(self.m.render_timeline(tl, 145))

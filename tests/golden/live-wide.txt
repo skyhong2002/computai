@@ -7,7 +7,7 @@
 │                          ~2% left at reset in 8h20m                                                                                                                    │
 │ Claude Code 5-hour limit ████████████████████|███████░░░░░░░░░░░░░░░░░░░░  58% left                                                                                    │
 │                          ~26% left at reset in 2h10m                                                                                                                   │
-╰── ┃ time left. Shorter bar = ahead of pace. ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╰── ┃ time left. Shorter bar = using quota too fast. ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
  COMPUTE  2 machines · drawing 431 W now ······█▂█▂█▂ · GPU avg 56%                   ╭── AI SUBSCRIPTIONS & SPEND 2026-09 ───────────────────── $ = value at API prices ╮
 ╭── NODE gpubox ◉ SSH AI ──────────────────────────────── 2x nvidia · 410 W · 70°C ╮  │ Claude Code    used $14.40 worth · monthly fee not set (computai --setup)        │
