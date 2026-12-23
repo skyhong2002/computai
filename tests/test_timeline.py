@@ -145,7 +145,7 @@ class Timeline(unittest.TestCase):
                 text = "\n".join(lines[:5])
                 minutes = ("%.0fm" if cell >= 600 else "%.1fm") % (cell / 60)
                 self.assertIn("≈ " + minutes, text)
-                for word in ("▂ <25%", "▄ 25–75%", "▇ >75%", "┃", "│", "·", "↶"):
+                for word in ("▂ <25%", "▄ 25–75%", "▇ >75%", "▼┃", "┊", "·", "↶"):
                     self.assertIn(word, text, (lang, width))
                 self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
 
@@ -165,7 +165,7 @@ class Timeline(unittest.TestCase):
                         marks = [int(x) for x in re.findall(r"(\d\d):00", axis)]
                         step = marks[1] - marks[0]                          # 從畫出來的刻度量，不是從程式算
                         seen.add(step)
-                        self.assertIn(("| " if ascii_ else "│ ") + unit % step + " ", "\n".join(lines[:6]), (hours, lang, width))
+                        self.assertIn(("| " if ascii_ else "┊ ") + unit % step + " ", "\n".join(lines[:6]), (hours, lang, width))
                 self.m.set_style(False, False)
                 for width in (640, 800):
                     svg = self.m.render_timeline_svg(tl, t=DAY, width=width)
@@ -203,7 +203,7 @@ class Timeline(unittest.TestCase):
                 self.m.set_style(False, ascii_)
                 for width in (60, 80, 112):
                     text = "\n".join(self.m.render_timeline(tl, width, t=tl["end"]))
-                    for word in words + ("┃", "^", "–00:00", "-00:00"):
+                    for word in words + ("┃", "▼", "^", "–00:00", "-00:00"):
                         self.assertNotIn(word, text, (lang, width, ascii_))
                     self.assertIn("24:00", text)
             self.m.set_style(False, False)
@@ -242,7 +242,7 @@ class Timeline(unittest.TestCase):
                 lines = self.m.render_timeline(tl, width, t=DAY + 86400)
                 at = next(i for i, ln in enumerate(lines) if "SESSION / MODEL" in ln)
                 labels = re.findall(r"\d\d:00", lines[at])
-                self.assertEqual(lines[at + 1].count("│"), len(labels), (hours, width))
+                self.assertEqual(lines[at + 1].count("┼"), len(labels), (hours, width))
                 self.assertEqual(len(set(int(b[:2]) - int(a[:2]) for a, b in zip(labels, labels[1:]))), 1, (hours, width))
 
     def test_activity_is_never_covered_by_now_or_ticks(self):
@@ -254,7 +254,26 @@ class Timeline(unittest.TestCase):
             self.assertEqual(bar[-1], low, width)
         lines = self.one_row([(36000, 36060)])[0]
         rule = next(ln for ln in lines if ln.startswith(" ───"))
-        self.assertEqual(rule.count("┃"), 1)                                      # 「現在」還是看得到，在橫線上
+        self.assertEqual(rule.count("▼"), 1)                                      # 「現在」還是看得到，在橫線上
+
+    def test_now_and_hour_marks_differ_in_shape_and_match_the_legend(self):
+        self.addCleanup(self.m.set_lang, "en")
+        for lang, words in (("en", ("every", "now")), ("zh", ("每", "現在"))):
+            self.m.set_lang(lang)
+            for ascii_, hour, now_, tick, head, key in ((False, "┊", "┃", "┼", "▼", "▼┃"), (True, "|", "^", "|", "^", "^")):
+                self.m.set_style(False, ascii_)
+                for width in (56, 68, 108):
+                    lines, bar, _ = self.one_row([(7000, 7060)], width)
+                    text = "\n".join(lines)
+                    self.assertIn(hour + " " + words[0], text, (lang, width))
+                    self.assertIn(key + " " + words[1], text, (lang, width))
+                    self.assertGreater(bar.count(hour), 1)
+                    self.assertEqual(bar.count(now_), 1)
+                    rule = next(ln for ln in lines if ln.startswith(" ---" if ascii_ else " ───"))
+                    self.assertGreater(rule.count(tick), 1)
+                    self.assertEqual(rule.count(head), 1)
+                    self.assertNotIn("│", text)                                   # 不留只差粗細的直線
+            self.m.set_style(False, False)
 
     def test_svg_activity_stays_visible_and_apart_from_other_marks(self):
         tl = self.m.timeline_data(self.db, prices={})

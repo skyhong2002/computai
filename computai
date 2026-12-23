@@ -5807,7 +5807,9 @@ def render_timeline(tl, width, height=None, t=None):
     bw = width - lw - mw - 4
     span = float(b - a) / bw
     fills = (sym("▂", "+"), sym("▄", "="), sym("▇", "#"))   # 一格裡活動 <25%、25–75%、>75%
-    gap_, hour_, now_ = sym("·", "."), sym("│", "|"), sym("┃", "^")
+    # 時刻是細虛線，現在是粗實線加橫線上的箭頭：靠形狀就分得出來，不靠粗細或顏色
+    gap_, hour_, now_ = sym("·", "."), sym("┊", "|"), sym("┃", "^")
+    now_head, now_key = sym("▼", "^"), sym("▼┃", "^")
     ticks = timeline_ticks(a, b, bw, 5, 2)
     guides = {col for col, _ts in ticks}
     nc = min(bw - 1, int((t - a) / span)) if today and a <= t <= b else None
@@ -5827,7 +5829,7 @@ def render_timeline(tl, width, height=None, t=None):
                 ch = fills[0 if share < 0.25 else 1 if share <= 0.75 else 2]
                 bar.append(rgb((111, 206, 151), ch) if r["source"] == "local" else bold(ch))
             elif k == nc:
-                bar.append(now_)
+                bar.append(bold(now_))
             elif k in guides:
                 bar.append(dim(hour_))
             elif first <= a + k * span < last:
@@ -5845,7 +5847,7 @@ def render_timeline(tl, width, height=None, t=None):
         if len(ticks) > 1:
             marks.append(hour_ + " " + words[1] % tick_hours(ticks, a, b))
         if nc is not None:
-            marks.append(now_ + " " + words[2])
+            marks.append(now_key + " " + words[2])
         if any(r["continued"] for r in rows[:n]):
             marks.append(sym("↶", "<") + " " + words[3])
         legend = [scale + "   " + "   ".join(marks)]
@@ -5861,11 +5863,11 @@ def render_timeline(tl, width, height=None, t=None):
             axis[pos:pos + 5] = hm(ts)[:bw]
         rule = [sym("─", "-")] * (width - 2)
         for col in guides:
-            rule[lw + 1 + col] = hour_
+            rule[lw + 1 + col] = sym("┼", "|")
         rule = "".join(rule)
         if nc is not None:
             at = lw + 1 + nc
-            rule = dim(rule[:at]) + now_ + dim(rule[at + 1:])
+            rule = dim(rule[:at]) + bold(now_head) + dim(rule[at + 1:])
         else:
             rule = dim(rule)
         return head + [" " + dim(ln) for ln in legend] + [""] * (len(legend) == 1) + [   # 圖例折成兩行就省掉空白列
