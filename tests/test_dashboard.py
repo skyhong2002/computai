@@ -137,16 +137,50 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(cells(quota), cells(clock))
             self.assertGreater(quota.count("\u2501"), clock.count("\u2501"))
             text = "\n".join(lines)
-            self.assertIn("Cycle average \u00b7 used 17 pts slower than time", text)
+            self.assertIn("So far 40% used in 57% of the time", text)
             self.assertIn("~30% left at reset", text)
-            self.assertIn("Recent pace", text)
-        self.assertIn("used 23 pts faster than time", "\n".join(self.card(used_percent=80)))
-        self.assertIn("in step with time", "\n".join(self.card(used_percent=57.4)))
+            self.assertIn("if last hour's pace holds", text)
+        self.assertIn("if cycle average holds", "\n".join(self.card(pace_basis="cycle")))
         self.m._limit_view = "used"
         text = "\n".join(self.card())
         self.assertRegex(text, r"QUOTA USED .* 40%")
         self.assertRegex(text, r"TIME USED .* 57%")
-        self.assertIn("used 17 pts slower than time", text)
+        self.assertIn("So far 40% used in 57% of the time", text)
+
+    def test_early_forecast_and_even_cycle_use_explain_each_other(self):
+        self.addCleanup(self.m.set_lang, "en")
+        row = dict(self.quotas()[0], used_percent=42.0, elapsed_pct=43.0, resets_in=4 * 86400, eta_full=2 * 86400,
+                   projected_pct=158, pace_basis="recent")
+        for lang, words in (("en", ("RUNS OUT EARLY", "May run out in 2d0h", "if last hour's pace holds",
+                                    "So far 42% used in 43% of the time \u00b7 faster lately")),
+                            ("zh", ("會提早用完", "預計 2d0h 後用完", "若維持近一小時的速度",
+                                    "目前為止：時間過 43%，額度用 42% \u00b7 近期較快"))):
+            self.m.set_lang(lang)
+            for width in (60, 72, 112):
+                page = self.m.render_live(dict(self.st, limits=[row]), width, height=70, theme_name="cyber", view="limits")
+                for word in words:
+                    self.assertIn(word, page, (lang, width))
+        self.m.set_lang("en")
+        for change in (dict(pace_basis="cycle"), dict(projected_pct=60, eta_full=None), dict(projected_pct=None)):
+            self.assertNotIn("faster lately", "\n".join(self.card(**dict(row, **change))), change)
+        table = "\n".join(self.m.quota_panel(dict(self.st, limits=[row]), 72, detail=True))
+        self.assertIn("Recent = pace of the last hour. Bar and \u2503 = the whole cycle so far.", table)
+        self.assertNotIn("too fast", table)
+
+    def test_early_limits_use_the_warning_colour_on_every_view(self):
+        self.addCleanup(self.m.set_style)
+        self.m.set_lang("en")
+        base = dict(self.quotas()[0], used_percent=42.0, resets_in=4 * 86400, pace_basis="recent")
+        amber = "38;2;251;191;36m"
+        for change, warn in ((dict(eta_full=2 * 86400), True), (dict(), False)):
+            st = dict(self.st, limits=[dict(base, **change)])
+            for view, width, height in (("overview", 72, 23), ("limits", 60, 13), ("limits", 72, 13)):
+                page = self.m.render_live(st, width, color=True, height=height, theme_name="cyber", view=view)
+                line = next(ln for ln in page.splitlines() if "58% left" in ln)
+                self.assertEqual(amber + "58% left" in line, warn, (view, width))
+            self.m.set_style(color=True, theme="cyber")
+            for rows in (self.m.limit_station(st["limits"][0], 51), self.m.limit_hero(st["limits"][0], 52)):
+                self.assertEqual(amber in rows[1].split("Reset")[0].split("\u2503")[0].split("\u25b2")[0], warn)
 
     def test_limit_card_states(self):
         self.m.set_lang("en")
@@ -156,11 +190,11 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("at reset", early)
         old = "\n".join(self.card(eta_full=600, age=7 * 3600, pace_basis="recent"))
         self.assertIn("seen 7h00m ago", old)
-        for word in ("May run out", "Cycle average", "Recent pace"):       # 舊讀數不拿來推估
+        for word in ("May run out", "So far", "pace holds", "average holds"):       # 舊讀數不拿來推估
             self.assertNotIn(word, old)
         full = "\n".join(self.card(used_percent=100, eta_full=0))
         self.assertEqual(full.count("2h00m"), 1)
-        self.assertNotIn("faster", full)
+        self.assertNotIn("So far", full)
         bare = "\n".join(self.card(resets_in=None, elapsed_pct=None, projected_pct=None))
         self.assertIn("QUOTA LEFT", bare)
         self.assertNotIn("TIME LEFT", bare)

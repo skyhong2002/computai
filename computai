@@ -6598,10 +6598,11 @@ UI = {
         "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
         "h_busy": "%d machine(s) generating", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
         "q_title": "LIMITS", "q_wait": "resets in %s",
-        "q_basis": "Recent = readings in the last hour.",
-        "q_basis_cards": "Recent pace = readings in the last hour. Cycle average = the whole cycle so far.",
+        "q_basis": "Recent = pace of the last hour. Bar and \u2503 = the whole cycle so far.",
+        "q_basis_cards": "Forecast = pace of the last hour's readings, or the cycle average if too few. So far = whole cycle.",
+        "q_if_recent": "if last hour's pace holds", "q_if_cycle": "if cycle average holds",
+        "q_sofar": "So far %(used)d%% used in %(time)d%% of the time", "q_faster_now": "faster lately",
         "q_bal_left": "QUOTA LEFT", "q_bal_used": "QUOTA USED", "q_span_left": "TIME LEFT", "q_span_used": "TIME USED",
-        "q_faster": "used %d pts faster than time", "q_slower": "used %d pts slower than time", "q_even": "used in step with time",
         "tl_scale": "1 cell ≈ %s, active: %s <25%%  %s 25–75%%  %s >75%%",
         "tl_marks": ["gap", "every %dh", "now", "from the day before"],
         "q_speed": "Recent", "q_avg": "Cycle avg", "q_clock": "CYCLE", "q_hyp": "WHAT-IF",
@@ -6628,8 +6629,8 @@ UI = {
         "q_unlinked": "limits not connected yet: install and log in to the claude CLI and they are read automatically, or set Claude Code's statusLine to `computai --statusline`",
         "q_unlinked_codex": "limits not connected yet: install and log in to the codex CLI and they are read automatically",
         "q_none": "no limits yet: install and log in to the claude or codex CLI and they are read automatically",
-        "q_foot": "\u2503 time left. Shorter bar = using quota too fast.",
-        "q_foot_used": "\u2503 time elapsed. Longer bar = using quota too fast.",
+        "q_foot": "\u2503 time left. Shorter bar = faster than time so far.",
+        "q_foot_used": "\u2503 time elapsed. Longer bar = faster than time so far.",
         "v_early": "%s %s may run out in %s (reset in %s)",
         "v_ok": "ALL CLEAR", "v_warn": "WARNING", "v_fail": "ALERT", "v_more": "+%d more",
         "h_limits": "LIMITS", "hm_today": "TODAY", "hm_month": "THIS MONTH", "h_local": "LOCAL INFERENCE", "hm_power": "POWER",
@@ -6913,10 +6914,11 @@ UI = {
         "h_today": "今天用量價值", "h_month": "本月 %s", "h_rate": "本地推論 tok/s",
         "h_busy": "%d 台正在推論", "h_power": "目前功耗 (W)", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
         "q_title": "額度", "q_wait": "%s 後重置",
-        "q_basis": "近期預測依據最近一小時內的讀數。",
-        "q_basis_cards": "近期速度看最近一小時內的讀數；週期平均看這個週期到目前為止。",
+        "q_basis": "近期＝最近一小時的速度。長條和 \u2503＝整個週期到目前為止。",
+        "q_basis_cards": "預測依最近一小時內讀數的速度，讀數不夠時用週期平均。目前為止＝整個週期的累計。",
+        "q_if_recent": "若維持近一小時的速度", "q_if_cycle": "若維持週期平均速度",
+        "q_sofar": "目前為止：時間過 %(time)d%%，額度用 %(used)d%%", "q_faster_now": "近期較快",
         "q_bal_left": "剩餘額度", "q_bal_used": "已用額度", "q_span_left": "剩餘時間", "q_span_used": "已過時間",
-        "q_faster": "用得比時間快 %d 個百分點", "q_slower": "用得比時間慢 %d 個百分點", "q_even": "用量和時間同步",
         "tl_scale": "1 格 ≈ %s，活動佔比：%s <25%%  %s 25–75%%  %s >75%%",
         "tl_marks": ["請求空檔", "每 %d 小時", "現在", "從前一天接續"],
         "q_speed": "近期", "q_avg": "週期平均", "q_clock": "週期", "q_hyp": "假設情境",
@@ -6943,8 +6945,8 @@ UI = {
         "q_unlinked": "額度還沒接上：裝好並登入 claude 程式就會自動讀，或把 Claude Code 的 statusLine 設成 computai --statusline",
         "q_unlinked_codex": "額度還沒接上：裝好並登入 codex 程式就會自動讀",
         "q_none": "還沒有額度資料：裝好並登入 claude 或 codex 程式就會自動讀",
-        "q_foot": "\u2503 剩餘時間。長條較短表示用得比時間快",
-        "q_foot_used": "\u2503 已過時間。長條較長表示用得比時間快",
+        "q_foot": "\u2503 剩餘時間。長條較短表示累計用得比時間快",
+        "q_foot_used": "\u2503 已過時間。長條較長表示累計用得比時間快",
         "v_early": "%s %s可能在 %s 後用完，%s 後才重置",
         "v_ok": "一切正常", "v_warn": "注意", "v_fail": "警告", "v_more": "另外還有 %d 件",
         "h_limits": "額度", "hm_today": "今天", "hm_month": "本月", "h_local": "本地推論", "hm_power": "功耗",
@@ -7317,7 +7319,7 @@ def hero_panel(st, width, frame=0):
     tw = 26
     for r in limits:
         used = r["used_percent"] or 0
-        lv = limit_level(used)
+        lv = limit_tone(r)
         big = big_num("%d%%" % round(shown_pct(used)), color=tone(lv) if lv != "brand" else MAG)
         label = "%s %s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]),
                               T("w_left") if _limit_view == "left" else T("w_used"))
@@ -7380,6 +7382,19 @@ def wrap_colored(text, width, indent=""):
     return out
 
 
+def limit_tone(r):
+    """額度百分比的顏色等級：照用量分級，還沒到門檻但預計會提早用完的也算警示。每個畫面都用這一個。"""
+    lv = limit_level(r["used_percent"])
+    return "warn" if lv == "brand" and limit_priority(r)[0] == 1 else lv
+
+
+def speeding_up(r):
+    """近期的速度比這個週期到目前為止的平均快：累計看起來正常、卻預計提早用完，就是這個原因。"""
+    used, el, end = r["used_percent"] or 0, r.get("elapsed_pct"), r.get("projected_pct")
+    return bool(r.get("pace_basis") == "recent" and el and el < 100 and end is not None
+                and (end - used) / (100.0 - el) > used / float(el))
+
+
 def forecast_basis(r):
     if (r.get("age") or 0) > LIMIT_STALE or (r["used_percent"] or 0) >= LIMIT_FAIL:
         return ""
@@ -7414,9 +7429,9 @@ def quota_panel(st, width, detail=False):
     end = end if words and need <= end else width - 7
     for r in limits:
         used = r["used_percent"] or 0
-        lv = limit_level(used)
         name = names[id(r)]
         pct = T("used_up") if used >= LIMIT_FAIL else pct_word(used)
+        lv = limit_tone(r)
         pct = bold(rgb(tone(lv), pct)) if lv != "brand" else bold(pct)
         lines.append(" %s %s  %s" % (cell(name, name_w), limit_gauge(r, gw), pct))
         note = notes[id(r)]
@@ -7436,7 +7451,7 @@ def quota_panel(st, width, detail=False):
     if not lines:
         return []
     if detail and any(forecast_basis(r) == T("q_speed") for r in limits):   # 刻線的意思寫在下框線
-        lines += [" " + dim(ln) for ln in wrap(T("q_basis"), width - 5)]
+        lines += [" " + dim(ln) for ln in wrap(T("q_basis").replace("\u2503", sym("\u2503", "|")), width - 5)]
     fresh = [r for r in limits if (r.get("age") or 0) <= LIMIT_STALE]
     full = sum(1 for r in fresh if (r["used_percent"] or 0) >= LIMIT_FAIL)
     high = sum(1 for r in fresh if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
@@ -8055,13 +8070,15 @@ def limit_state(r):
 
 def limit_station(r, width):
     """額度分頁的一格。上半：大數字（還剩多少），旁邊是重置時間、預測和預測的依據。
-    下半：額度和時間兩根等長、同方向的量表，長短直接比，下面一句寫週期平均比時間快或慢幾個百分點。"""
+    下半：額度和時間兩根等長、同方向的量表，長短直接比，下面一句寫到目前為止用了多少、時間過了多少。
+    預測看的是近期速度，累計看的是整個週期，兩個可能不一樣，所以各自寫明依據。"""
     used = r["used_percent"] or 0
     left = _limit_view == "left"
     lv = limit_level(used)
     stale, full = (r.get("age") or 0) > LIMIT_STALE, used >= LIMIT_FAIL
     early = limit_priority(r)[0] == 1
-    big = big_num("%d%%" % round(shown_pct(used)), T("m_left" if left else "m_used"), tone(lv) if lv != "brand" else None) \
+    mark = limit_tone(r)
+    big = big_num("%d%%" % round(shown_pct(used)), T("m_left" if left else "m_used"), tone(mark) if mark != "brand" else None) \
         if not full else ["", bold(rgb(RED, T("used_up"))), "", ""]
     room = max(16, width - max(vlen(x) for x in big) - 3)
     reset = bold(T("q_due_reset") % fmt_dur(r["resets_in"])) if r.get("resets_in") is not None else ""
@@ -8075,11 +8092,11 @@ def limit_station(r, width):
     elif r.get("projected_pct") is not None:
         side.append(T("q_by_reset") % pct_word(min(100, r["projected_pct"])))
     if forecast_basis(r):
-        side.append(dim(T("q_recent" if r["pace_basis"] == "recent" else "q_cycle")))
+        side.append(dim(T("q_if_recent" if r["pace_basis"] == "recent" else "q_if_cycle")))
     side = [ln for x in side for ln in wrap_colored(x, room)]
     out = side_by_side_many([big, side or [""]], 3)
     shown = round(shown_pct(used))
-    rows = [(T("q_bal_left" if left else "q_bal_used"), shown, tone(lv), AMBER if early else tone(lv))]
+    rows = [(T("q_bal_left" if left else "q_bal_used"), shown, tone(lv), tone(mark))]
     el = r.get("elapsed_pct")
     if el is not None:
         clock = round(100 - el if left else el)
@@ -8090,10 +8107,13 @@ def limit_station(r, width):
         out.append(dim(cell(name, lw)) + " " + seg_meter(pct, max(6, width - lw - 6), col) + " " +
                    (bold(rgb(value, text)) if value else dim(text)))
     if el is not None and not stale and not full:
-        lead = clock - shown if left else shown - clock      # 用畫面上的整數相減，讀者自己算也會一樣
-        text = T("q_even") if abs(lead) <= 1 else T("q_faster" if lead > 0 else "q_slower") % abs(lead)
-        out += [dim(x) for x in wrap(T("q_cycle") + sym(" \u00b7 ", " | ") + text, width)]
+        spent, gone = (100 - shown, 100 - clock) if left else (shown, clock)     # 跟上面兩根量表同一組整數
+        text = T("q_sofar") % {"used": spent, "time": gone}
+        if early and speeding_up(r):
+            text += sym(" \u00b7 ", " | ") + T("q_faster_now")
+        out += [dim(x) for x in wrap(text, width)]
     return out
+
 
 
 def labeled_dial(frac, cols, rows, color, value, name):
@@ -8347,7 +8367,8 @@ def limit_hero(r, width, bw=None):
     """額度橫幅的一格：左邊大數字（剩幾 %），右邊名字和重置時間、粗量表、一句白話。"""
     used = r["used_percent"] or 0
     lv = limit_level(used)
-    col = tone(lv) if lv != "brand" else MAG
+    mark = limit_tone(r)
+    col = tone(mark) if mark != "brand" else MAG
     big = big_num("%d%%" % round(shown_pct(used)), T("m_left") if _limit_view == "left" else T("m_used"), col) \
         if used < LIMIT_FAIL else ["", bold(rgb(RED, T("used_up"))), "", ""]
     bw = max([vlen(x) for x in big] + [bw or 0])
@@ -8387,7 +8408,7 @@ def limit_rows(limits, width):
     out = []
     for r, name, value, reset in rows:
         used = r["used_percent"] or 0
-        col = AMBER if limit_priority(r)[0] == 1 else tone(limit_level(used))
+        col = tone(limit_tone(r))
         el = r.get("elapsed_pct")
         mark = 100 - el if el is not None and _limit_view == "left" else el
         out.append(cell(name, nw) + (" " + seg_meter(shown_pct(used), bar, tone(limit_level(used)), mark) if bar >= 4
