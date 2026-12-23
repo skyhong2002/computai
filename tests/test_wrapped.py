@@ -180,6 +180,15 @@ class WrappedText(unittest.TestCase):
             self.assertNotIn("secret", text)
             self.assertNotIn("sess-3f9a1c", text)
 
+    def test_one_isolated_sample_skips_session_slide_and_keeps_units(self):
+        sample = dict(self.w, sessions=1, biggest_session=dict(tokens=200, duration_s=0))
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            slides = {x["id"]: x for x in self.m.wrapped_slides(sample)}
+            self.assertNotIn("sessions", slides)
+            self.assertIn("token", slides["local"]["big"])
+            self.assertEqual(sample["sessions"], 1)
+
     def test_single_timestamp_does_not_imply_zero_duration(self):
         self.w["biggest_session"]["duration_s"] = 0
         for lang, message in (("en", "Duration unavailable"), ("zh", "無法計算時長")):
