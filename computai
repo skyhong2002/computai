@@ -2258,7 +2258,7 @@ def render_limits(limits):
     for r in limits:
         when = "reset since last seen" if r["stale"] else (
             "resets in " + fmt_dur(r["resets_in"]) if r["resets_in"] is not None else "")
-        lines.append("  %-7s %-24s %5.0f%%  %s%s" % (
+        lines.append("  %-7s %-24s %5.0f%% used  %s%s" % (
             r["source"], cell(r["name"], 24),
             r["used_percent"], when, ("  (plan %s)" % r["plan"]) if r["plan"] else ""))
     return "\n".join(["Limits"] + lines) if lines else ""
@@ -4215,12 +4215,20 @@ def latest_cloud(db):
 
 def render_cloud(insts, alerts=None, errors=None):
     lines = ["%-28s %-10s %-18s %9s %8s" % ("Cloud GPUs", "status", "GPU", "$/hour", "GPU use")]
+    idle = {(a["provider"], a["id"]) for a in alerts or [] if a["kind"] == "cloud_idle_billing"}
+    threshold = cloud_settings()["idle_util"]
     for i in insts:
         lines.append("%s %-10s %s %9s %8s" % (
             cell("%s/%s" % (i["provider"], i["name"]), 28), cell(i["status"], 10),
             cell("%s x%d" % (i["gpu"], i["gpu_count"] or 1), 18),
             fmt_usd(i["usd_per_hour"]) if i["billing"] else "-",
-            "-" if i["gpu_util"] is None else "%d%%" % round(i["gpu_util"])))
+            "-" if i["gpu_util"] is None else ("%g%%" % round(i["gpu_util"], 1))))
+        if i["billing"]:
+            # 單筆低使用率不代表已經閒置滿警示時間。
+            if (i["provider"], i["id"]) in idle:
+                lines[-1] += rgb(RED, "  ! " + T("cl_idle"))
+            elif i["gpu_util"] is None or i["gpu_util"] < threshold:
+                lines[-1] += rgb(AMBER, "  ! " + T("cl_check" if i["gpu_util"] is None else "cl_low"))
     for e in errors or []:
         lines.append("  " + e)
     for a in alerts or []:
@@ -6193,6 +6201,8 @@ UI = {
         "dr_nomachines": "no machines configured", "dr_rate": "electricity is in %s but there is no exchange rate",
         "dr_power": "electricity: %s", "dr_unpriced": "no price for %s",
         "dr_perm": "secrets.ini can be read by other users and is ignored", "dr_keys": "keys found: %s",
+        "dr_tips": "%d advisory item(s). Review the marked checks and run computai --doctor again after changes.",
+        "cl_low": "low GPU use · billing", "cl_idle": "idle · billing", "cl_check": "usage unknown · billing",
         "dr_all_ok": "Everything is set up.", "dr_todo": "%d thing(s) to set up: run computai --setup, or the commands above.",
         "su_searching": "searching (SSH to each candidate, up to 15 s)...", "su_per_month": "%s/month",
         "su_intro": "ComputAI setup", "su_keys": "Enter accepts the value in [brackets], s skips a step, Ctrl-C quits without saving.",
@@ -6366,7 +6376,7 @@ UI = {
         "wk_total": "total at API prices: %s",
         "i_plan_down": "%(src)s: you never used more than %(peak)d%% of the %(win)s - %(plan)s ($%(usd)d/month) would probably be enough",
         "i_plan_up": "%(src)s: you hit %(peak)d%% of the %(win)s - %(plan)s ($%(usd)d/month) would give you room (about %(proj)d%%)",
-        "i_plan_ok": "%(src)s: your plan is the right size (at most %(peak)d%% of the %(win)s used)",
+        "i_plan_ok": "%(src)s: 30-day peak %(peak)d%% of the %(win)s. Current plan fits that peak.",
         "i_plan_max": "%(src)s: the %(win)s is used up%(reset)s, and you are already on the biggest plan listed%(alt)s",
         "i_plan_max_past": "%(src)s: you ran the %(win)s down to 0 this month and are already on the biggest plan listed - pace yourself near the reset, or add another subscription",
         "i_api": "%(src)s: paying per use would have cost only %(cost)s over the last 30 days - less than the plan",
@@ -6461,6 +6471,8 @@ UI = {
         "dr_nomachines": "還沒有設定機器", "dr_rate": "電價用 %s，但還沒設匯率",
         "dr_power": "電價：%s", "dr_unpriced": "%s 沒有價格",
         "dr_perm": "secrets.ini 其他使用者讀得到，所以被忽略", "dr_keys": "找到的金鑰：%s",
+        "dr_tips": "%d 項提醒。請查看標記項目，調整後再執行 computai --doctor。",
+        "cl_low": "GPU 使用率低，仍在計費", "cl_idle": "閒置計費中", "cl_check": "使用率未知，仍在計費",
         "dr_all_ok": "全部設定好了。", "dr_todo": "還有 %d 件事要設定：跑 computai --setup，或照上面的指令做。",
         "su_searching": "搜尋中（逐台試 SSH，最多 15 秒）…", "su_per_month": "每月 %s",
         "su_intro": "ComputAI 設定", "su_keys": "Enter 接受 [方括號] 裡的值，s 跳過這一步，Ctrl-C 離開且不存檔。",
@@ -6632,7 +6644,7 @@ UI = {
         "wk_total": "等值 API 花費合計：%s",
         "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)d%%，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
         "i_plan_up": "%(src)s：%(win)s用到 %(peak)d%%，改用 %(plan)s（每月 $%(usd)d）會比較寬裕（約 %(proj)d%%）",
-        "i_plan_ok": "%(src)s：方案大小剛好（%(win)s最多用到 %(peak)d%%）",
+        "i_plan_ok": "%(src)s：近 30 天的%(win)s用量最高為 %(peak)d%%，目前方案能容納這個歷史峰值。",
         "i_plan_max": "%(src)s：%(win)s已經用完%(reset)s，而且已經是最大的方案%(alt)s",
         "i_plan_max_past": "%(src)s：這個月%(win)s曾經用光，你已經是最大的方案了；接近重置時放慢一點，或再補一個訂閱",
         "i_api": "%(src)s：過去 30 天如果改成用多少付多少，只要 %(cost)s，比月費便宜",
@@ -11975,7 +11987,13 @@ def render_doctor(items):
                 lines.append("      %s %s" % (dim(sym("\u2192", "->")), rgb(CYAN, x["fix"])))
     todo = sum(1 for x in items if x["level"] == "todo")
     lines.append("")
-    lines.append(T("dr_all_ok") if not todo else T("dr_todo") % todo)
+    tips = sum(x["level"] == "tip" for x in items)
+    if todo:
+        lines.append(T("dr_todo") % todo)
+    if tips:
+        lines.append(T("dr_tips") % tips)
+    if not todo and not tips:
+        lines.append(T("dr_all_ok"))
     return "\n".join(lines)
 
 

@@ -135,6 +135,14 @@ class Doctor(unittest.TestCase):
         self.assertEqual(text.count("Claude Code\n"), 1)                      # 同一類只出現一次
         self.assertIn("thing(s) to set up", text)
 
+    def test_tips_are_counted_separately_from_required_setup(self):
+        self.m.set_lang("en")
+        item = dict(area="claude", level="tip", text="no logs", fix="")
+        report = self.m.render_doctor([item, item])
+        self.assertIn("2 advisory", report)
+        self.assertNotIn(self.m.T("dr_all_ok"), report)
+        self.assertIn(self.m.T("dr_all_ok"), self.m.render_doctor([dict(item, level="ok")]))
+
     def test_redact(self):
         """--doctor --redact：機器名、主機、IP、專案名、家目錄底下的路徑、email 都換成代號。"""
         self.db.execute("INSERT INTO usage (source, uid, ts, model, project) VALUES "

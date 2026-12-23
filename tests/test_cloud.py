@@ -26,6 +26,19 @@ class Cloud(unittest.TestCase):
         self.assertEqual(errors, [])
         return {i["id"]: i for i in insts}
 
+    def test_render_distinguishes_low_sample_from_sustained_idle(self):
+        self.m.set_lang("en")
+        i = self.fetch()
+        low = i["pod-idle"]
+        current = self.m.render_cloud([low])
+        self.assertIn("0.5%", current)
+        self.assertIn("low GPU use", current)
+        self.assertNotIn("idle · billing", current)
+        self.assertNotIn("billing", self.m.render_cloud([dict(low, billing=False)]))
+        self.m.record_cloud(self.db, list(i.values()), 1000)
+        confirmed = self.m.render_cloud([low], self.m.cloud_alerts(self.db, 2500))
+        self.assertIn("idle · billing", confirmed)
+
     def test_normalized(self):
         i = self.fetch()
         self.assertEqual(len(i), 7)

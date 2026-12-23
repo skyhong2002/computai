@@ -52,6 +52,7 @@ class Limits(unittest.TestCase):
         later = {r["name"]: r for r in m.current_limits(db, t=1789800000)}
         self.assertTrue(later["5h"]["stale"])                  # 過了重置時間就當 0%
         self.assertEqual(later["5h"]["used_percent"], 0.0)
+        self.assertIn("% used", m.render_limits(m.current_limits(db, t=1789690000)))
         self.assertIn("resets in 2h46m", m.render_limits(m.current_limits(db, t=1789690000)))
 
 
