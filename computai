@@ -6036,13 +6036,13 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
             w = max(4.0, x(sb) - x(sa))
             activity(min(x(sa), right - w), w, mid, color)
         y += rh
-    for ln in wrap(T("tl_estimate"), columns):
+    for ln in wrap(T("tl_private"), columns) + wrap(T("tl_estimate"), columns):
         text_at(left, y + font, ln, dimc)
         y += lh
     h = y + 16
     return "\n".join(['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" '
                       'role="img" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">' % (width, h, width, h),
-                      '<title>%s</title><desc>%s</desc>' % (escape(summary), escape(T("tl_estimate"))),
+                      '<title>%s</title><desc>%s</desc>' % (escape(summary), escape(T("tl_private") + " " + T("tl_estimate"))),
                       '<rect width="100%%" height="100%%" fill="%s" rx="8"/>' % bg] + o + ["</svg>"])
 
 
@@ -6545,6 +6545,7 @@ UI = {
         "mf_share": "%(pct)d%% of %(hours).1fh sampled", "mf_rate": "efficiency", "mf_j": "%.1f J per output token",
         "dc_total": "Total", "dc_title": "SUBSCRIPTION VALUE BY DAY", "dc_foot": "14-day total %s · busiest %s at %s · API prices",
         "na_title": "COMING UP", "na_reset": "resets", "na_out": "may run out",
+        "tl_private": "Project and device names are hidden.",
         "tl_estimate": "Estimated from requests ≤5m apart. Sessions add up. A single request counts as 1m.",
         "tl_none": "No agent activity today yet.", "tl_sub": "subagents", "tl_more": "+%d more sessions",
         "tl_peak": "most at once: %d at %s", "tl_long": "longest stretch: %s (%s)", "tl_idle": "longest wait: %s from %s",
@@ -6865,6 +6866,7 @@ UI = {
         "mf_share": "取樣 %(hours).1f 小時中佔 %(pct)d%%", "mf_rate": "效率", "mf_j": "每個輸出 token %.1f J",
         "dc_total": "合計", "dc_title": "訂閱每日用量價值", "dc_foot": "14 天合計 %s · 最多 %s %s · 照 API 價格算",
         "na_title": "接下來", "na_reset": "重置", "na_out": "可能用完",
+        "tl_private": "分享時隱藏專案與裝置名稱，以編號代替。",
         "tl_estimate": "依相隔 ≤5 分鐘的請求推估，各列相加。單次請求計為 1 分鐘。",
         "tl_none": "今天還沒有 agent 在工作。", "tl_sub": "subagent", "tl_more": "還有 %d 個 session",
         "tl_peak": "最多同時 %d 個（%s）", "tl_long": "最長連續 %s（%s）", "tl_idle": "最久空等 %s（%s 起）",
@@ -9967,10 +9969,13 @@ function machineTable(st) {   // 機器表：狀態字＋點、CPU／GPU／記�
   card.append(el("div", {class:"tablewrap"}, tb), sampleSource(st, st.machines, sources.join(" + ")));
   return card;
 }
-const MIX_COLORS = ["var(--text)", "var(--dim)", "var(--ok)", "var(--warn)", "var(--mag)", "var(--accent)"];
+// Keep the same neutral key for each subscription, even when their costs cross.
+const MIX_COLORS = ["#737373", "#d2d2d2", "#909090", "#565656"];
 function mixCard(st) {
+  let extra = 0;
   const parts = st.sources.filter((x) => x.cost_usd > 0).sort((a, b) => b.cost_usd - a.cost_usd)
-    .map((x, i) => ({label: t.src[x.source] || x.source, v: x.cost_usd, color: MIX_COLORS[i % MIX_COLORS.length]}));
+    .map(x => ({label: t.src[x.source] || x.source, v: x.cost_usd,
+      color: x.source === "claude" ? "var(--text)" : x.source === "codex" ? "var(--dim)" : MIX_COLORS[extra++ % MIX_COLORS.length]}));
   const card = el("div", {class: "card"}, hd(t.h_mix, st.month));
   if (!parts.length) { card.append(el("div", {class: "muted"}, t.w_no_usage)); return card; }
   const total = parts.reduce((a, p) => a + p.v, 0);
@@ -11686,6 +11691,8 @@ body { font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono
 .spark i { flex:1; min-width:2px; background:var(--accent); border-radius:1px 1px 0 0; opacity:.9; }
 .spark .future { height:3px; background:radial-gradient(circle at center, var(--dim) 1.5px, transparent 1.6px); }
 .spark .zero { height:2px; background:var(--dim); }
+.card .axis { display:flex; flex-wrap:wrap; gap:2px 16px; }
+.card .axis span { white-space:nowrap; }
 .card .tag { text-wrap:balance; margin-top:10px; color:var(--dim); font-size:12px; letter-spacing:.14em; text-transform:uppercase; }
 button { margin-top:14px; font:inherit; color:var(--fg); background:transparent; border:1px solid var(--line);
   border-radius:8px; padding:8px 16px; cursor:pointer; }
@@ -11757,7 +11764,9 @@ WRAPPED_JS = r"""
         if (v > 0) b.style.height = (3 + 41 * v / max) + "px";
         sp.appendChild(b);
       });
-      card.appendChild(el("div", "tag", data.axis));
+      var axis = el("div", "tag axis");
+      data.axis.split(" · ").forEach(function (label) { axis.appendChild(el("span", "", label)); });
+      card.appendChild(axis);
       card.appendChild(sp);
       card.appendChild(el("div", "punch", s.punch));
       card.appendChild(el("div", "tag", "computai · " + data.tagline));
@@ -12292,6 +12301,11 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
         if len(fleet) > 4:
             fleet = fleet[:3] + [{"source": "other", "pct": sum(f["pct"] for f in fleet[3:])}]
         cols_ = (p["violet"], p["to"], p["amber"], p["gray"])
+        if theme == "dark" and CARD_STYLE_ALIASES.get(style, style) == "netrunner" and not colors:
+            # Default export keys match the report even when token and cost rankings differ.
+            fixed = {"claude": "#00a3bf", "codex": "#8a63ff"}
+            rest = iter(("#ff1aa8", "#a89100", p["gray"], p["text"]))
+            cols_ = [fixed.get(f["source"]) or next(rest) for f in fleet]
         # 圖例依長條順序排列。極小的來源也留一格，各區段合計不超出熱力圖寬度。
         sizes = [max(1, f["pct"]) for f in fleet]
         x = 420

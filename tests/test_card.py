@@ -39,6 +39,15 @@ class Card(unittest.TestCase):
             self.assertEqual(len(bar), 4)
             self.assertEqual(bar, keys)
 
+    def test_default_export_keys_follow_sources_and_respect_overrides(self):
+        card = self.card()
+        card["ops"]["fleet"] = [dict(source="codex", pct=60), dict(source="claude", pct=40)]
+        for override, expected in ((None, ["#8a63ff", "#00a3bf"]), (["#123456", "#abcdef"], ["#123456", "#abcdef"])):
+            svg = self.m.render_card_svg(card, colors=override)
+            keys = [r.get("fill") for r in ET.fromstring(svg).iter()
+                    if r.tag.endswith("}rect") and r.get("height") == "7" and r.get("y") == "240"]
+            self.assertEqual(keys, expected)
+
     def test_periods(self):
         sept = 4 * 3100000 + 500000 + 4000
         self.assertEqual(self.card("30d")["tokens"], sept + 1000000)      # 8/20 的那筆還在 30 天內

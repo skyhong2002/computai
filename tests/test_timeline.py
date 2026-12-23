@@ -325,6 +325,7 @@ class Timeline(unittest.TestCase):
             self.assertNotIn(name, svg)
         self.assertIn(">activity<", svg)
         self.assertIn("Claude 1", svg)
+        self.assertEqual(svg.count("Project and device names are hidden."), 2)
         self.assertIn("qwen3:8b", svg)
         self.assertIn("ACTIVE / TOKENS", svg)
         root = __import__("xml.etree.ElementTree").etree.ElementTree.fromstring(svg)
