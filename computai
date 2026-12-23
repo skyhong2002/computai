@@ -6617,7 +6617,7 @@ UI = {
         "q_time_left": "time left", "q_time_used": "time elapsed",
         "q_due": "May run out in %s", "q_due_reset": "Reset in %s", "q_by_reset": "~%s at reset",
         "w_snapshot": "Last sample", "w_last_seen": "Last seen", "w_retrying": "Retrying every %ss",
-        "w_now_power": "Instant power · kWh pending", "w_pw_wait": "Keep monitoring for another sample to calculate kWh.",
+        "w_now_power": "Instant power · kWh pending", "w_pw_wait": "kWh pending. Keep monitoring for another power reading.",
         "w_pw_none": "Power unavailable. Run computai --doctor to check sensors.",
         "round_note": "Source amounts and totals are rounded separately.",
         "w_sensors": "No temp or power", "w_temp": "Temp", "w_gpu_power": "Power",
@@ -6938,7 +6938,7 @@ UI = {
         "q_time_left": "剩餘時間", "q_time_used": "已過時間",
         "q_due": "預計 %s 後用完", "q_due_reset": "%s 後重置", "q_by_reset": "重置時約%s",
         "w_snapshot": "上次取樣", "w_last_seen": "上次記錄", "w_retrying": "每 %s 秒重試",
-        "w_now_power": "瞬間功率 · 等待累計度數", "w_pw_wait": "保持監測，等下次取樣後計算累計度數。",
+        "w_now_power": "瞬間功率 · 等待累計度數", "w_pw_wait": "等待累計度數。請保持監測，等候下一筆功率讀數。",
         "w_pw_none": "缺少功率讀數，請用 computai --doctor 檢查感測器。",
         "round_note": "各來源金額及合計分別四捨五入。",
         "w_sensors": "無溫度與功耗讀數", "w_temp": "溫度", "w_gpu_power": "功耗",
@@ -9489,8 +9489,7 @@ table.mt .node-name { white-space:normal; }
   #overview { gap:8px; }
 }
 @container (max-width:550px) {
-  .gpu, .row.ram { grid-template-columns:56px minmax(0,1fr) 42px; }
-  .row.ram .muted { grid-column:2/-1; font-size:13px; }
+  .gpu { grid-template-columns:56px minmax(0,1fr) 42px; }
   .gpu > :nth-child(4), .gpu > :nth-child(5) { grid-column:2/-1; font-size:13px; text-align:left; }
 }
 .tablewrap { container-type:inline-size; }
@@ -9512,6 +9511,10 @@ table.mt .node-name { white-space:normal; }
   .tablewrap table.mt .opt { display:none; }
   table.mt th, table.mt td { padding:6px 2px; letter-spacing:0; }
   table.mt td:first-child { white-space:normal; }
+}
+@container (max-width:330px) {
+  .row.ram { grid-template-columns:56px minmax(0,1fr) 42px; }
+  .row.ram .muted { grid-column:2/-1; font-size:13px; }
 }
 @container (max-width:310px) {
   table.mt { font-size:12px; }
@@ -9650,6 +9653,22 @@ function gib(mib, places=0) {
   const scale = 10 ** places, n = mib / 1024 * scale, lo = Math.floor(n);
   return ((n - lo === .5 && lo % 2 === 0 ? lo : Math.round(n)) / scale).toFixed(places);
 }
+function machineCards(st) {
+  if (!st.machines.length) return [el("div", {class:"card muted"}, t.w_no_machines)];
+  const energy = new Map(st.energy.map(e => [e.machine, e]));
+  const pending = [], missing = [];
+  const cards = st.machines.map(m => {
+    const e = energy.get(m.machine);
+    if (!m.stale && !(e?.energy_measured ?? e?.kwh)) (m.power_w == null ? missing : pending).push(m.machine);
+    return machineCard(m, e);
+  });
+  for (const [names, message] of [[pending, t.w_pw_wait], [missing, t.w_pw_none]]) {
+    if (!names.length) continue;
+    const prefix = names.length < st.machines.length ? names.join(", ") + " · " : "";
+    cards.push(el("div", {class:"muted", style:"grid-column:1/-1"}, prefix + message));
+  }
+  return cards;
+}
 function machineCard(m, energy) {
   const load = m.gpu_util !== null ? m.gpu_util : (m.cpu_pct || 0);
   const temps = m.stale ? [] : m.gpus.map((g) => g.temp).filter((t) => t !== null && t !== undefined);
@@ -9693,7 +9712,6 @@ function machineCard(m, energy) {
     if (energy && (energy.energy_measured ?? !!energy.kwh)) card.append(el("div", {class: "muted"},
       fmt(t.kwh_month, energy.kwh, energy.ai_share === null ? "—" : Math.round(energy.ai_share * 100) + "%") +
       (energy.j_per_token ? ` · ${energy.j_per_token.toFixed(2)} J/token` : "")));
-    else card.append(el("div", {class: "muted"}, m.power_w != null ? t.w_pw_wait : t.w_pw_none));
   }
   for (const s of m.services) {
     const loaded = m.loaded.filter((x) => x.service === s.kind && (x.port === undefined || x.port === s.port));
@@ -10115,9 +10133,7 @@ function render(st) {
   home.children[0].replaceWith(machineTable(st));
   home.children[1].replaceWith(mixCard(st));
   attentionCard(st);   // 保留警示面板本身，更新讀數時鍵盤焦點才不會消失
-  const energy = Object.fromEntries(st.energy.map((e) => [e.machine, e]));
-  $("#machines").replaceChildren(...(st.machines.length ? st.machines.map((m) => machineCard(m, energy[m.machine]))
-    : [el("div", {class: "card muted"}, t.w_no_machines)]));
+  $("#machines").replaceChildren(...machineCards(st));
   const cc = cloudCard(st);
   $("#cloud").replaceChildren(...(cc ? [cc] : []));
   const lc = localCard(st);
