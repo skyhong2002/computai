@@ -156,14 +156,49 @@ class Plans(unittest.TestCase):
         self.assertEqual([o["projected_peak"] for o in c["options"]], [300.0, 60.0, 15.0])
         self.assertEqual(sims["codex"]["recommend"], "Pro")
         text = self.m.render_plans(self.m.simulate_plans(self.db, t=t))
-        self.assertIn("-> consider Max 5x: peak was only 15% of the week limit", text)
-        self.assertIn("-> consider Pro: you reached 100% of the week limit", text)
+        down, up = text.split("  codex ")
+        self.assertIn("CAN DOWNGRADE to Max 5x ($100.00/month), saving $100.00/month", down)
+        self.assertIn("peak was only 15% of the week limit; Max 5x would peak around 60%", down)
+        self.assertIn("Based on 2 limit readings covering 1 day. Holds only if", down)
+        self.assertLess(down.index("CAN DOWNGRADE"), down.index("peak was only"))      # 先講結論，再列算式
+        self.assertIn("UPGRADE to Pro ($200.00/month)", up)
+        self.assertIn("you reached 100% of the week limit", up)
+
+    def test_verdict_keeps_the_plan_or_admits_missing_evidence(self):
+        t = 10 * 86400
+        text = self.m.render_plans(self.m.simulate_plans(self.db, t=t))
+        self.assertEqual(text.count("NOT ENOUGH DATA: no limit readings"), 2)
+        self.assertNotIn("Holds only if", text)
+        lim = lambda src, pct: dict(source=src, name="week", ts=t - 3600, used_percent=pct, window_minutes=10080)
+        self.m.add_limits(self.db, [lim("claude", 95.0), lim("codex", 50.0)])
+        text = self.m.render_plans(self.m.simulate_plans(self.db, t=t))
+        self.assertIn("KEEP Max 20x ($200.00/month): near its limit, but no bigger plan is listed", text)
+        self.assertIn("KEEP Plus ($20.00/month)\n", text)
+        self.assertIn("Based on 1 limit reading covering less than a day.", text)
+        with open(os.path.join(self.sb.config, "config.ini"), "w") as f:
+            f.write("[plans]\ncodex = Custom, 33, x\n\n[plan_options]\nclaude = Pro 20 x1\ncodex = Plus 20 x1\n")
+        text = self.m.render_plans(self.m.simulate_plans(self.db, t=t))
+        self.assertIn("NOT ENOUGH DATA: current plan not set", text)
+        self.assertIn("NOT ENOUGH DATA: Custom is not listed in [plan_options]", text)
+
+    def test_no_downgrade_while_a_limit_is_running_out_early(self):
+        t = 10 * 86400
+        early = dict(source="claude", name="week", ts=t, used_percent=20.0, resets_at=t + 6 * 86400, window_minutes=10080)
+        self.m.add_limits(self.db, [early])
+        sim = [r for r in self.m.simulate_plans(self.db, t=t) if r["source"] == "claude"][0]
+        self.assertEqual((sim["recommend"], sim["early"]["window"]), ("Max 5x", "week"))
+        text = self.m.render_plans([sim])
+        self.assertIn("KEEP Max 20x ($200.00/month) for now", text)
+        self.assertNotIn("CAN DOWNGRADE", text)
+        self.assertIn("the week limit may run out in 4d0h (reset in 6d0h)", text)
 
     def test_advice_warns_about_early_depletion_and_explains_capacity(self):
         t = 10 * 86400
         self.m.add_limits(self.db, [dict(source="claude", name="week", ts=t, used_percent=45.0,
                                         resets_at=t + 5 * 86400, window_minutes=10080)])
         analysis = self.m.render_plans(self.m.simulate_plans(self.db, t=t))
+        self.assertIn("KEEP Max 20x ($200.00/month), but slow down: a limit may run out early", analysis)
+        self.assertLess(analysis.index("KEEP"), analysis.index("capacity"))
         self.assertIn("45% × 20/5 capacity = 180%", analysis)
         self.assertIn("target <90%", analysis)
         text = " ".join(x["text"] for x in self.m.insights(self.db, t=t))

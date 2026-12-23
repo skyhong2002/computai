@@ -4517,6 +4517,8 @@ def simulate_plans(db, t=None, days=30):
     用得很少時直接付 API 可能比較便宜。"""
     t = now() if t is None else t
     current = plans()
+    limits = current_limits(db, t)
+    api = summary(db, t - days * 86400, t + 1, plan_table={})
     out = []
     for src, opts in plan_options().items():
         cur = current.get(src)
@@ -4526,18 +4528,23 @@ def simulate_plans(db, t=None, days=30):
                 if o["name"].lower() == cur["name"].lower() or abs(o["usd"] - cur["usd"]) < 0.01:
                     cur_opt = o
                     break
-        rows = db.execute("SELECT name, MAX(used_percent) AS peak, COUNT(*) AS n, "
+        rows = db.execute("SELECT name, MAX(used_percent) AS peak, COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last, "
                           "SUM(CASE WHEN used_percent >= 95 THEN 1 ELSE 0 END) AS hits "
-                          "FROM limits WHERE source = ? AND ts >= ? GROUP BY name",
-                          (src, t - days * 86400)).fetchall()
+                          "FROM limits WHERE source = ? AND ts >= ? AND ts <= ? GROUP BY name",
+                          (src, t - days * 86400, t)).fetchall()
         peak = max((r["peak"] for r in rows), default=None)
         window = max(rows, key=lambda r: r["peak"])["name"] if rows else None
-        api = summary(db, t - days * 86400, t + 1, plan_table={})
         api_cost = sum(x["cost_usd"] for x in api["sources"] if x["source"] == src)
         res = {"source": src, "current": cur_opt["name"] if cur_opt else (cur or {}).get("name"),
                "current_usd": cur_opt["usd"] if cur_opt else (cur or {}).get("usd"),
                "peak_percent": peak, "peak_window": window, "api_equivalent_usd": round(api_cost, 2),
-               "options": [], "recommend": None, "reason": ""}
+               "options": [], "recommend": None, "reason": "", "readings": sum(r["n"] for r in rows),
+               "reading_days": round((max(r["last"] for r in rows) - min(r["first"] for r in rows)) / 86400.0, 1) if rows else 0,
+               "early": None}
+        soon = [x for x in limits if x["source"] == src and x["ts"] <= t and limit_priority(x)[0] == 1]
+        if soon:      # 照目前速度會在重置前用完：這時候不能說可以降
+            first = min(soon, key=limit_priority)
+            res["early"] = {"window": first["name"], "eta": first["eta_full"], "resets_in": first["resets_in"]}
         if peak is not None and cur_opt:
             for o in opts:
                 proj = peak * cur_opt["capacity"] / o["capacity"]
@@ -4572,17 +4579,46 @@ def simulate_plans(db, t=None, days=30):
     return out
 
 
+def plan_verdict(r):
+    """方案檢查的結論：(哪一種, 一句話)。只看 simulate_plans 的證據；沒有額度讀數或不知道現在的方案就不下結論。"""
+    best = next((o for o in r["options"] if o["name"] == r["recommend"]), None)
+    if best is None:
+        if r["peak_percent"] is None:
+            return "unknown", "NOT ENOUGH DATA: no limit readings in the last 30 days"
+        return "unknown", "NOT ENOUGH DATA: %s" % (
+            "%s is not listed in [plan_options]" % r["current"] if r["current"] else "current plan not set (computai --setup)")
+    cur = "%s (%s/month)" % (r["current"], fmt_usd(r["current_usd"]))
+    if best["name"] == r["current"]:
+        return "keep", "KEEP %s%s" % (cur, ": near its limit, but no bigger plan is listed" if not best["fits"] else
+                                      ", but slow down: a limit may run out early" if r.get("early") else
+                                      ", though pay-as-you-go may cost less" if r.get("api_cheaper") else "")
+    to = "%s (%s/month)" % (best["name"], fmt_usd(best["usd"]))
+    if best["usd"] < r["current_usd"]:
+        if r.get("early"):
+            return "keep", "KEEP %s for now: %s may be enough later, but a limit is running out early" % (cur, best["name"])
+        return "down", "CAN DOWNGRADE to %s, saving %s/month" % (to, fmt_usd(r["current_usd"] - best["usd"]))
+    return "up", "UPGRADE to %s%s" % (to, "" if best["fits"] else ": the biggest plan listed, still above the target")
+
+
 def render_plans(sims):
+    """每個訂閱先講結論，再列現在的方案、算式和結論成立的條件。"""
     lines = ["Plan check (last 30 days)"]
     for r in sims:
-        rec = r["recommend"]
-        head = "  %-7s on %s (%s): API-equivalent %s" % (
-            r["source"], r["current"] or "?", fmt_usd(r["current_usd"]), fmt_usd(r["api_equivalent_usd"]))
-        lines.append(head)
-        if rec and rec != r["current"]:
-            lines.append("    -> consider %s: %s" % (rec, r["reason"]))
-        elif r["reason"]:
+        kind, text = plan_verdict(r)
+        lines.append("  %-7s %s" % (r["source"], text))
+        lines.append("    on %s (%s): API-equivalent %s" % (
+            r["current"] or "?", fmt_usd(r["current_usd"]), fmt_usd(r["api_equivalent_usd"])))
+        if r["reason"]:
             lines.append("    %s" % r["reason"])
+        if r.get("early"):
+            e = r["early"]
+            lines.append("    At the current pace the %s limit may run out in %s (reset in %s)." % (
+                e["window"], fmt_dur(e["eta"]), fmt_dur(e["resets_in"])))
+        if kind != "unknown":
+            days = r["reading_days"]
+            lines.append("    Based on %d limit reading%s covering %s. Holds only if future peaks stay similar." % (
+                r["readings"], "" if r["readings"] == 1 else "s",
+                "less than a day" if days < 1 else "%g day%s" % (days, "" if days == 1 else "s")))
     return "\n".join(lines)
 
 
