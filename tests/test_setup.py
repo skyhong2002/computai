@@ -114,6 +114,7 @@ class Doctor(unittest.TestCase):
         self.sb.close()
 
     def test_findings(self):
+        os.environ["COMPUTAI_FAKE_NOW"] = "1790000000"  # Keep the September fixture inside the 60-day window.
         self.m.sync(self.db, quiet=True)
         items = self.m.doctor(self.db)
         by = {}
