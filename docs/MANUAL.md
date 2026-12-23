@@ -322,6 +322,10 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
   - **AI subscriptions & spend**: value at API prices versus the monthly fee, and what you actually pay.
   - **ALERTS** and **ADVICE**.
 
+  On a short screen, the footer shows the visible row range. Use `j` and `k` to scroll down and up,
+  `f` and `b` to page forward and back, or `g` and `G` to jump to the top and bottom.
+  Switching tabs returns to the top. Both themes support scrolling.
+
   It refreshes every `-n` seconds. `--once` prints it once; it falls back to ASCII when the terminal
   can't draw block characters.
 - `--web`: open `http://127.0.0.1:8765/`. `--web 0.0.0.0:8765` exposes your usage, project names and
