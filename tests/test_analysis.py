@@ -184,13 +184,23 @@ class Plans(unittest.TestCase):
         self.assertIn("4 筆讀數、跨 1h30m，不滿 30 天", text())
         self.m.set_lang("en")
         self.m.add_limits(self.db, [row(t - 29 * 86400 + i * 3600, 20.0 + i % 3) for i in range(40)])
+        self.assertIn("44 readings over 29d0h, not a full 30 days", text())
+        self.assertIn("44 limit readings over 29d0h", self.report([sim()]))
+        self.m.add_limits(self.db, [row(t - 30 * 86400, 20.0)])
         self.assertIn("30-day peak 33% of the weekly limit", text())
         self.assertNotIn("not a full", text() + self.report([sim()]))
-        self.assertIn("44 limit readings over 29d0h", self.report([sim()]))
         self.assertEqual([self.m.readings_text(n, sec) for n, sec in ((1, 0), (3, 20), (3, 60))],
                          ["1 reading", "3 readings within a minute", "3 readings over 1m"])
-        few = dict(sim(), readings=2)                       # 只有頭尾兩筆，跨得再久也不算 30 天的高峰
-        self.assertFalse(self.m.plan_basis_full(few))
+        self.assertFalse(self.m.plan_basis_full(dict(sim(), reading_seconds=30 * 86400 - 1)))
+
+    def test_margin_is_not_exhaustion(self):
+        t = 40 * 86400
+        for i, pct in enumerate((22.5, 24, 25, 25.1)):
+            self.m.add_limits(self.db, [dict(source="claude", name="week", ts=t+i, used_percent=pct, window_minutes=10080)])
+            sim = next(r for r in self.m.simulate_plans(self.db, t=t+i) if r["source"] == "claude")
+            for text in (self.report([sim]), self.m.insights(self.db, t=t+i)[0]["text"]):
+                self.assertEqual("would go over" in text, pct > 25, text)
+                self.assertEqual("at most 10% spare" in text, pct <= 25, text)
 
     def test_analysis_opens_with_conclusions_then_working_then_limits(self):
         t = 10 * 86400
@@ -215,7 +225,7 @@ class Plans(unittest.TestCase):
         self.m.add_limits(self.db, [dict(source="codex", name="week", ts=t, used_percent=95.0,
                                          resets_at=t + 5 * 86400, window_minutes=10080)])
         text = " ".join(x["text"] for x in self.m.insights(self.db, t=t))
-        self.assertIn("Codex: you hit 95% of the weekly limit (1 reading, not a full 30 days) - Pro", text)
+        self.assertIn("Codex: Peak 95% of the weekly limit (1 reading, not a full 30 days). On Pro", text)
         self.assertNotIn("keep Plus", text)
 
     def test_verdict_keeps_the_plan_or_admits_missing_evidence(self):
@@ -377,7 +387,7 @@ class InsightsNow(unittest.TestCase):
                                    window_minutes=10080, resets_at=16 * 86400)])
             texts = " ".join(x["text"] for x in m.insights(db))
             self.assertNotIn("is used up", texts)
-            self.assertIn("down to 0 this month", texts)
+            self.assertIn("Peak 100% of the weekly limit (2 readings over 6d23h, not a full 30 days)", texts)
             db.close()
         finally:
             os.environ.clear()
