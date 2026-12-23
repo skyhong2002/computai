@@ -164,8 +164,26 @@ class Dashboard(unittest.TestCase):
         for change in (dict(pace_basis="cycle"), dict(projected_pct=60, eta_full=None), dict(projected_pct=None)):
             self.assertNotIn("faster lately", "\n".join(self.card(**dict(row, **change))), change)
         table = "\n".join(self.m.quota_panel(dict(self.st, limits=[row]), 72, detail=True))
-        self.assertIn("Recent = pace of the last hour. Bar and \u2503 = the whole cycle so far.", table)
         self.assertNotIn("too fast", table)
+
+    def test_limit_table_has_one_legend_that_is_never_cut(self):
+        self.addCleanup(self.m.set_lang, "en")
+        self.addCleanup(setattr, self.m, "_limit_view", "left")
+        squash = lambda x: re.sub(r"[\s\u2502|\u2503]", "", x)
+        self.m.set_style(color=False, theme="cyber")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for view, suffix in (("left", ""), ("used", "_used")):
+                self.m._limit_view = view
+                for basis, detail, key in (("recent", True, "q_key"), ("cycle", True, "q_foot"), ("recent", False, "q_foot")):
+                    st = dict(self.st, limits=[dict(self.quotas()[0], pace_basis=basis)])
+                    for width in (60, 72, 112):
+                        lines = self.m.quota_panel(st, width, detail=detail)
+                        text = squash("".join(lines))
+                        self.assertEqual(text.count(squash(self.m.T(key + suffix))), 1, (lang, view, basis, width))
+                        other = "q_foot" if key == "q_key" else "q_key"
+                        self.assertNotIn(squash(self.m.T(other + suffix)), text)
+                        self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
 
     def test_early_limits_use_the_warning_colour_on_every_view(self):
         self.addCleanup(self.m.set_style)
@@ -173,14 +191,90 @@ class Dashboard(unittest.TestCase):
         base = dict(self.quotas()[0], used_percent=42.0, resets_in=4 * 86400, pace_basis="recent")
         amber = "38;2;251;191;36m"
         for change, warn in ((dict(eta_full=2 * 86400), True), (dict(), False)):
-            st = dict(self.st, limits=[dict(base, **change)])
+            st = dict(self.st, limits=[dict(base, **change)], alerts=[])
             for view, width, height in (("overview", 72, 23), ("limits", 60, 13), ("limits", 72, 13)):
                 page = self.m.render_live(st, width, color=True, height=height, theme_name="cyber", view=view)
                 line = next(ln for ln in page.splitlines() if "58% left" in ln)
                 self.assertEqual(amber + "58% left" in line, warn, (view, width))
+                gauge = line.split("58% left")[0]              # 量表和數字同一個顏色，沒走的部分還是灰
+                self.assertEqual("251;191;36m" in gauge, warn, (view, width))
+            for width in (60, 72, 112):
+                for theme, view in (("cyber", "overview"), ("cyber", "limits"), ("cyber", None), ("classic", None)):
+                    page = self.m.render_live(st, width, color=True, height=70, theme_name=theme, view=view)
+                    bar = r"(?:38|48);2;%d;%d;%dm[ \u2501\u2503]" % self.m.AMBER         # 量表的格子，不是文字
+                    self.assertEqual(bool(re.search(bar, page)), warn, (theme, view, width))
             self.m.set_style(color=True, theme="cyber")
             for rows in (self.m.limit_station(st["limits"][0], 51), self.m.limit_hero(st["limits"][0], 52)):
                 self.assertEqual(amber in rows[1].split("Reset")[0].split("\u2503")[0].split("\u25b2")[0], warn)
+
+    def test_limit_tone_matches_the_web_page(self):
+        row = dict(self.quotas()[0], resets_in=4 * 86400)
+        for change, tone in ((dict(used_percent=42.0), "brand"), (dict(used_percent=42.0, eta_full=3600), "warn"),
+                             (dict(used_percent=85.0), "warn"), (dict(used_percent=100.0, eta_full=0), "fail"),
+                             (dict(used_percent=100.0, age=7 * 3600), "brand"),             # 舊讀數不上色，另外寫多久前看到的
+                             (dict(used_percent=42.0, eta_full=3600, age=7 * 3600), "brand")):
+            self.assertEqual(self.m.limit_tone(dict(row, **change)), tone, change)
+        self.m.set_style(color=True, theme="cyber")
+        self.addCleanup(self.m.set_style)
+        self.addCleanup(setattr, self.m, "_limit_view", "left")
+        self.m._limit_view = "used"
+        self.assertIn("48;2;%d;%d;%dm" % self.m.RED, self.m.limit_gauge(dict(row, used_percent=100.0, eta_full=0), 20))
+
+    def test_classic_borders_show_the_worst_state_not_the_load(self):
+        self.addCleanup(self.m.set_style)
+        self.m.set_lang("en")
+        busy = dict(self.st["machines"][0], cpu_pct=99.0, gpu_util=99.0, ai_active=True, age=0, stale=False)
+        calm = dict(self.quotas()[0], used_percent=42.0, resets_in=4 * 86400)
+        early = dict(calm, eta_full=3600)
+
+        def border(title, height=None, **change):
+            st = dict(self.st, **dict(dict(machines=[busy], alerts=[], limits=[calm]), **change))
+            page = self.m.render_live(st, 112, color=True, height=height, theme_name="classic")
+            line = next(ln for ln in page.splitlines() if title in ln and "\u256d" in ln)
+            rgb = tuple(int(x) for x in re.match(r"\033\[38;2;(\d+);(\d+);(\d+)m\u256d", line).groups())
+            return {self.m.GREEN: "ok", self.m.AMBER: "warn", self.m.RED: "fail"}.get(rgb, rgb)
+        idle = dict(kind="idle_model", machine=busy["machine"], message="idle")
+        down = dict(kind="machine_unreachable", machine="nas", message="nas: timeout")
+        over = dict(self.st["forecast"], over_budget=True, budget_usd=1.0, projected_usd=2.0)
+        green = border("LIMITS")
+        self.assertNotIn(green, ("warn", "fail"))
+        for title in (busy["machine"], "ALERTS", "AI SUBSCRIPTIONS"):
+            self.assertEqual(border(title), green, title)                              # 忙碌不是警報
+        self.assertEqual(border("MACHINES", height=12), green)
+        self.assertEqual(border("LIMITS", limits=[calm, early]), "warn")
+        self.assertEqual(border("LIMITS", limits=[early, dict(calm, used_percent=100.0, eta_full=0)]), "fail")
+        self.assertEqual(border("ALERTS", limits=[early]), "warn")
+        self.assertEqual(border("ALERTS", alerts=[idle, down]), "fail")
+        self.assertEqual(border(busy["machine"], alerts=[idle]), "warn")
+        self.assertEqual(border(busy["machine"], machines=[dict(busy, age=7200, stale=True)]), "warn")
+        self.assertEqual(border("MACHINES", height=12, alerts=[idle]), "warn")
+        self.assertEqual(border("MACHINES", height=12, alerts=[idle, down]), "fail")
+        self.assertEqual(border("AI SUBSCRIPTIONS", forecast=over), "fail")
+
+    def test_narrow_overview_lists_only_what_the_status_line_does_not_say(self):
+        self.addCleanup(self.m.set_lang, "en")
+        a = dict(self.quotas()[0], used_percent=60.0, resets_in=4 * 86400, eta_full=3600)
+        b = dict(a, source="claude", eta_full=7200)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width in (60, 72, 90):
+                for limits in ([a], [a, b]):
+                    st = dict(self.st, limits=limits, alerts=[], insights=[])
+                    page = self.m.render_live(st, width, height=30, theme_name="cyber", view="overview")
+                    flat = re.sub(r"[\s\u2502]", "", page)
+                    for _lv, message in self.m.verdict(st)["items"]:
+                        self.assertEqual(flat.count(re.sub(r"\s", "", message)), 1, (lang, width, message))
+                    self.assertEqual(self.m.T("h_also") in page, len(limits) > 1)
+            tips = dict(self.st, limits=[a], alerts=[], insights=[{"kind": "plan", "text": "EXAMPLE"}])
+            self.assertIn("EXAMPLE", self.m.render_live(tips, 72, height=30, theme_name="cyber", view="overview"))
+
+    def test_chinese_punctuation_stays_with_its_words_when_lines_wrap(self):
+        text = "每週額度最高用到 64.5%（12 筆讀數、跨 50m，不滿 30 天）。照目前速度 11h50m 後用完（3d0h 後才重置）。"
+        for width in range(12, 80):
+            lines = self.m.wrap(text, width)
+            self.assertEqual("".join(lines).replace(" ", ""), text.replace(" ", ""), width)
+            self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines), width)
+            self.assertFalse(any(ln[0] in "，。、；：）」" or ln[-1] in "（「" for ln in lines), (width, lines))
 
     def test_limit_card_states(self):
         self.m.set_lang("en")
@@ -341,7 +435,7 @@ class Dashboard(unittest.TestCase):
             for width in range(60, 113):
                 text = " ".join(ln.strip("\u2502 ") for ln in self.m.local_panel(st, width))
                 squash = lambda x: re.sub(r"[\s\u2502]", "", x)
-                for want in (self.m.T("l_worth_only") % "$0.20", self.m.T("no_energy"), "computai --local-cost"):
+                for want in (self.m.T("l_worth_only") % "$0.20", self.m.T("kwh_wait"), "computai --local-cost"):
                     self.assertIn(squash(want), squash(text), (lang, width))
         self.m.set_lang("en")
 
@@ -351,7 +445,8 @@ class Dashboard(unittest.TestCase):
                 "input_tokens": 0, "output_tokens": 0, "j_per_token": None}
         for lang in ("en", "zh"):
             self.m.set_lang(lang)
-            word = self.m.T("no_energy")
+            word = self.m.T("kwh_wait")                # 有瓦數、等第二次讀數；跟網頁的 kWh pending 同一個詞
+            self.assertIn(word, self.m.T("w_now_power"))
             for energy in ([], [base], [dict(base, energy_measured=False)]):
                 st = dict(self.st, energy=energy, local=self.local())
                 for kw in (dict(theme_name="cyber"), dict(theme_name="classic")) + tuple(
@@ -368,7 +463,37 @@ class Dashboard(unittest.TestCase):
                                       theme_name="cyber", view="machines")
             self.assertIn("0.00 kWh", page)
             self.assertNotIn(word, page)
+            blind = dict(self.st, energy=[base], machines=[dict(m, power_w=None, history=dict(m["history"], power=[]))
+                                                           for m in self.st["machines"]])
+            for width in (72, 112):                    # 沒有功率讀數是感測缺失，等再久也不會有度數
+                page = self.m.render_live(blind, width, height=60, theme_name="cyber", view="machines")
+                self.assertIn(self.m.T("kwh_no_power"), page)
+                self.assertNotIn(word, page)
         self.m.set_lang("en")
+
+    def test_waiting_for_energy_is_explained_once_per_screen(self):
+        self.addCleanup(self.m.set_lang, "en")
+        one = self.st["machines"][0]
+        two = [dict(one, stale=False, age=0), dict(one, machine="gpubox", stale=False, age=0)]
+        row = {"kwh": 0.0, "ai_kwh": 0.0, "ai_share": None, "covered_hours": 0.0, "energy_cost_usd": 0.0,
+               "input_tokens": 5, "output_tokens": 5, "j_per_token": None, "energy_measured": False}
+        real = dict(row, machine="gpubox", energy_measured=True, kwh=1.0)
+        st = dict(self.st, machines=two, alerts=[], limits=[], energy=[dict(row, machine=m["machine"]) for m in two])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            word = self.m.T("kwh_wait")
+            for width in (60, 72, 112, 160):
+                page = self.m.render_live(st, width, height=80, theme_name="cyber", view="machines")
+                self.assertEqual(page.count(word), 1, (lang, width))
+                self.assertNotIn("(mac", page)
+                part = self.m.render_live(dict(st, energy=[real]), width, height=80, theme_name="cyber", view="machines")
+                self.assertIn("(mac)", part)                                          # 只有一台在等：說是哪一台
+                self.assertIn("1.00 kWh", part) if width == 112 else None
+            body = len(self.m.render_live(st, 72, height=80, theme_name="cyber", view="machines").splitlines())
+            for height in range(20, body + 2):                                         # 統一說明放不下就每台各寫短句
+                page = self.m.render_live(st, 72, height=height, theme_name="cyber", view="machines")
+                self.assertIn(page.count(word), (1, 2), (lang, height))
+                self.assertEqual(page.count(word) == 1, "--web" in page.rsplit("\n", 1)[0], (lang, height))
 
     def test_live_watts_without_energy_say_what_to_do(self):
         flat = lambda x: re.sub(r"[\s\u2502|]", "", x)
@@ -378,8 +503,8 @@ class Dashboard(unittest.TestCase):
         self.addCleanup(self.m.set_lang, "en")
         for lang in ("en", "zh"):
             self.m.set_lang(lang)
-            hint = flat(self.m.T("energy_hint"))
-            self.assertTrue(hint.startswith(flat(self.m.T("no_energy"))))
+            hint = flat(self.m.T("energy_hint") % "")
+            self.assertTrue(hint.startswith(flat(self.m.T("kwh_wait"))))
             for ascii_ in (False, True):
                 for width in (60, 72, 112, 160):
                     for view in (None, "overview", "machines", "local", "spend"):
@@ -440,7 +565,8 @@ class Dashboard(unittest.TestCase):
             self.assertIn("1.50 kWh", page)
             self.assertNotIn("$0.00", page)
             self.assertNotIn("Energy unmeasured", page)
-        self.assertNotIn("Energy unmeasured", "\n".join(self.m.local_panel(st, 112)))
+            self.assertNotIn("kWh pending", page)
+        self.assertNotRegex("\n".join(self.m.local_panel(st, 112)), "Energy unmeasured|kWh pending")
 
     def test_one_sample_is_a_reading_not_a_trend(self):
         self.m.set_lang("en")
@@ -590,9 +716,11 @@ class Dashboard(unittest.TestCase):
                     for word in ("Claude Max 5x", "78%", "123%", self.m.T("d14"), "$9.38"):   # 來源、比例、歷史都在
                         self.assertIn(squash(word), squash(page), where)
                     if width < 100 or ascii_:
-                        self.assertIn(squash(self.m.T("sp_no_power")), squash(page), where)
+                        self.assertIn(squash(self.m.T("sp_wait_power")), squash(page), where)
                     else:
-                        self.assertIn(self.m.T("sp_no_power"), page, where)
+                        self.assertIn(self.m.T("sp_wait_power"), page, where)
+            blind = dict(st, machines=[dict(m, power_w=None) for m in st["machines"]])
+            self.assertIn(self.m.T("sp_no_power"), self.m.render_live(blind, 112, height=60, theme_name="cyber", view="spend"))
 
     DAYS = {"claude": [4.59, 8.29, 3.53, 7.56, 4.55, 3.52, 2.92, 5.1, 4.38, 6.73, 5.57, 8.31, 6.14, 5.52],
             "codex": [3.56, 3.82, 0.97, 2.18, 3.68, 1.0, 1.62, 1.17, 2.45, 4.06, 1.62, 1.29, 2.33, 3.86], "hidden": [999.0] * 14}
