@@ -6594,7 +6594,7 @@ UI = {
         "v_down": "%s cannot be reached", "v_idle": "%s: a model is holding memory but not being used",
         "v_cloud_idle": "%s is idle but still billing %s/h",
         "a_hold": ", holding %s MiB",
-        "wk_title": "ComputAI weekly report (%s - %s)", "wk_src": "%s: %s (%s tokens out%s)",
+        "wk_title": "ComputAI weekly report · trailing 168 hours (%s to %s)", "wk_src": "%s: %s (%s tokens out%s)",
         "wk_local_fee": "%s in API fees", "wk_none": "no AI usage recorded", "wk_peaks": "limit peaks: ", "wk_machines": "machines: ",
         "wk_pct": "%g%% used", "wk_total": "total at API prices: %s",
         "i_plan_down": "%(src)s: you never used more than %(peak)g%% of the %(win)s - %(plan)s ($%(usd)d/month) would probably be enough",
@@ -6894,7 +6894,7 @@ UI = {
         "v_down": "%s 連不上", "v_idle": "%s：有模型佔著記憶體卻沒在用",
         "v_cloud_idle": "%s 閒著還在計費（每小時 %s）",
         "a_hold": "，佔著 %s MiB",
-        "wk_title": "ComputAI 週報（%s ～ %s）", "wk_src": "%s：%s（輸出 %s token%s）",
+        "wk_title": "ComputAI 週報 · 過去 168 小時（%s ～ %s）", "wk_src": "%s：%s（輸出 %s token%s）",
         "wk_local_fee": "API 費用 %s", "wk_none": "這週沒有 AI 用量", "wk_peaks": "額度最高：", "wk_machines": "機器耗電：",
         "wk_pct": "已用 %g%%", "wk_total": "等值 API 花費合計：%s",
         "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)g%%，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
@@ -10339,7 +10339,11 @@ def weekly(db, t=None):
     t = now() if t is None else t
     start, end = t - 7 * 86400, t + 1
     s = summary(db, start, end, plan_table={})
-    lines = [T("wk_title") % (day_label(start), day_label(t)), ""]
+
+    def stamp(ts):
+        return time.strftime("%Y-%m-%d %H:%M:%S %z", time.localtime(ts)).rstrip()
+
+    lines = [T("wk_title") % (stamp(start), stamp(t)), ""]
     for src in s["sources"]:
         top = ", ".join(m["model"] for m in src["models"][:2])
         fee = fmt_usd(src["cost_usd"])
@@ -10349,8 +10353,8 @@ def weekly(db, t=None):
                                                    fmt_tok(src["totals"]["output"]), ("; " + top) if top else ""))
     if not s["sources"]:
         lines.append("- " + T("wk_none"))
-    peaks = db.execute("SELECT source, name, MAX(used_percent) AS p FROM limits WHERE ts >= ? GROUP BY source, name "
-                       "ORDER BY p DESC", (start,)).fetchall()
+    peaks = db.execute("SELECT source, name, MAX(used_percent) AS p FROM limits WHERE ts >= ? AND ts < ? GROUP BY source, name "
+                       "ORDER BY p DESC", (start, end)).fetchall()
     if peaks:
         lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("wk_pct") % r["p"]) for r in peaks))
     energy = machine_report(db, start, end)

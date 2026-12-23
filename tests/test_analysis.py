@@ -384,6 +384,24 @@ class Weekly(unittest.TestCase):
         self.assertIn("total at API prices: $20.00", text)
         db.close()
 
+    def test_weekly_window_has_times_and_excludes_outside_readings(self):
+        import time
+        db = self.m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        t = self.m.local_ts(2026, 12, 23) + 16 * 3600
+        start = t - 168 * 3600
+        self.m.add_usage(db, [dict(source="claude", uid=str(ts), ts=ts, model="demo", cost_usd=1.0)
+                              for ts in (start - 1, start, t, t + 1)])
+        self.m.add_limits(db, [dict(source="codex", name="week", ts=t + 1, used_percent=94, window_minutes=10080)])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            text = self.m.weekly(db, t)
+            self.assertIn("168", text.splitlines()[0])
+            for ts in (start, t):
+                self.assertIn(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)), text.splitlines()[0])
+            self.assertIn("$2.00", text)
+            self.assertNotIn("week 94%", text)
+
     def test_send(self):
         import urllib.error
         import urllib.request
