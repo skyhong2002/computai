@@ -40,6 +40,32 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(st["verdict"]["level"], "warn")              # 97% 和閒置的模型：注意
         self.assertEqual(st["verdict"]["items"][0][0], "warn")
 
+    def test_ascii_stale_sample_retains_hardware_without_live_estimates(self):
+        m = self.m
+        m.set_lang("en")
+        m.set_style(ascii_=True, theme="classic")
+        machine = m.latest_samples(self.db, 1790000400)[0]
+        compact = m.machine_compact(machine, 72)
+        detail = "\n".join(m.machine_panel(machine, 112))
+        for text in (compact, detail):
+            text.encode("ascii")
+            self.assertIn("stale", text)
+            self.assertIn("Apple M3", text)
+            self.assertNotIn("no GPU", text)
+        self.assertNotIn("0 W", detail)
+        self.assertNotIn("free:", detail)
+
+    def test_short_screen_flags_old_limit_and_keeps_plan_cost_without_activity(self):
+        self.m.set_lang("en")
+        self.st["limits"][0].update(age=25200, used_percent=20)
+        page = self.m.render_live(self.st, 80, height=23, theme_name="cyber", view="overview")
+        self.assertIn("seen 7h00m ago", page)
+        st = dict(self.st, ledger_empty=True, sources=[], machines=[], limits=[], alerts=[], devices=[],
+                  forecast={"projected_usd": 100.0})
+        page = self.m.render_live(st, 80, height=23, theme_name="cyber", view="overview")
+        self.assertIn("$100.00", page)
+        self.assertIn("--doctor", page)
+
     def test_short_screen_keeps_quota_reset_and_machine_readings(self):
         self.m.set_lang("en")
         page = self.m.render_live(self.st, 72, height=23, theme_name="cyber", view="overview")
@@ -194,6 +220,14 @@ class Web(unittest.TestCase):
         r, body = self.get("/metrics")
         self.assertIn("version=0.0.4", r.getheader("Content-Type"))
         self.assertEqual(self.get("/nope")[0].status, 404)
+
+    def test_old_snapshot_is_flagged_until_the_next_update(self):
+        for age, expected in ((3600, "1"), (0, None)):
+            self.state["state"] = {"time": int(self.m.now()) - age}
+            r, body = self.get("/api/state")
+            self.assertEqual(r.status, 200)
+            self.assertIn('"time"', body)
+            self.assertEqual(r.getheader("X-ComputAI-Stale"), expected)
 
     def test_first_sample_pending(self):
         self.state["state"] = None

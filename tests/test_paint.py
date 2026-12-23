@@ -136,3 +136,17 @@ class LiveViewport(unittest.TestCase):
             page, _ = m.live_viewport(data, 6, height, 2)
             self.assertLessEqual(len(page.splitlines()), height - 1)
             self.assertTrue(all(m.vlen(line) <= 6 for line in page.splitlines()))
+
+    @unittest.skipIf(__import__("os").name == "nt", "POSIX terminal")
+    def test_burst_of_keys_is_consumed_without_waiting_for_another_key(self):
+        import os
+        import pty
+        import tty
+        from unittest.mock import patch
+        m = helpers.load()
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        tty.setcbreak(slave)
+        with os.fdopen(slave) as stream, patch("sys.stdin", stream):
+            os.write(master, b"jjjk")
+            self.assertEqual([m.read_key(0.2) for _ in range(4)], list("jjjk"))

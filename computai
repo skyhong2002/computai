@@ -6697,7 +6697,11 @@ def _num(v, fmt, none="-"):
 
 def machine_compact(m, width):
     """精簡版：一台機器一列（終端機高度不夠放完整面板時用）。"""
-    gpus = [] if m.get("stale") else m.get("gpus") or []
+    gpus = m.get("gpus") or []
+    if m.get("stale"):
+        hardware = ", ".join(g.get("model") or g.get("vendor") or "GPU" for g in gpus)
+        return clip(" ! " + bold(m["machine"]) + "  " + rgb(AMBER, T("w_stale")) +
+                    "  " + dim(T("ago") % fmt_dur(m["age"])) + "  " + hardware, width)
     load = (m["gpu_util"] if m["gpu_util"] is not None else m["cpu_pct"]) or 0.0
     dot = rgb(heat(load), led())
     gu = m["gpu_util"]
@@ -6710,6 +6714,9 @@ def machine_compact(m, width):
         _num(m["cpu_pct"], "%3.0f%%", "  -"), dim("GPU"),
         gradbar(gu or 0, 8) + _num(gu, "%4.0f%%", "   -") if gpus else dim(cell(T("no_gpu"), 15)),
         rgb(MAG, _num(m["power_w"], "%4.0fW", "     ")))
+    if vlen(line + " " + svc) > width:
+        line = " %s %s CPU %s GPU %s %s" % (dot, bold(cell(m["machine"], 12)), _num(m["cpu_pct"], "%.0f%%", "-"),
+                                             _num(gu, "%.0f%%", "-"), _num(m["power_w"], "%.0fW", "-"))
     return clip(line + " " + svc, width)
 
 
@@ -6722,11 +6729,11 @@ def machine_panel(m, width, energy=None, error=None):
         title = "%s %s" % (bold(rgb(CYAN, error["machine"])), rgb(RED, T("h_down")))
         return panel(title, "", [rgb(RED, x) for x in wrap(error["message"].split(": ", 1)[-1], width - 4)],
                      width, 100, level="fail")
-    gpus = [] if m.get("stale") else m.get("gpus") or []
+    gpus = m.get("gpus") or []
     load = (m["gpu_util"] if m["gpu_util"] is not None else m["cpu_pct"]) or 0.0
     where = T("local") if m.get("host") == "local" else T("ssh")
     ai = " " + rgb(GREEN, spinner() + " " + T("busy")) if m["ai_active"] else ""
-    stale = (" " + rgb(AMBER, T("w_stale") + " · " + T("ago") % fmt_dur(m["age"]))) if m["age"] > SAMPLE_STALE else ""
+    stale = (" " + rgb(AMBER, T("w_stale") + sym(" · ", " | ") + T("ago") % fmt_dur(m["age"]))) if m["age"] > SAMPLE_STALE else ""
     if theme().get("flat"):  # cyber：標題只放名字和狀態字，來源（SSH／本機、多久前取樣）放在下框線
         left = "%s%s%s" % (bold(m["machine"]), ai, stale)
         foot = dim("%s %s %s" % (where, sym("\u00b7", "|"), T("sampled") % fmt_dur(m["age"])))
@@ -6740,7 +6747,7 @@ def machine_panel(m, width, energy=None, error=None):
         bits.append("%dx %s" % (len(gpus), names[0]) if len(names) == 1 else T("gpus_n") % len(gpus))
     if m["power_w"] is not None:
         bits.append(rgb(MAG, "%.0f W" % m["power_w"]))
-    temps = [g["temp"] for g in gpus if g.get("temp") is not None]
+    temps = [] if m.get("stale") else [g["temp"] for g in gpus if g.get("temp") is not None]
     if temps:
         bits.append(rgb(temp_color(max(temps)), "%.0f°C" % max(temps)))
     right = dim(sym(" \u00b7 ", " | ")).join(bits)
@@ -6754,7 +6761,7 @@ def machine_panel(m, width, energy=None, error=None):
         mp = 100.0 * (m["mem_used"] or 0) / m["mem_total"]
         lines.append(" %s %s %5.1f%% %s" % (label("MEM"), gradbar(mp), mp,
                                            dim("%.0f/%.0f GiB" % ((m["mem_used"] or 0) / 1024.0, m["mem_total"] / 1024.0))))
-    for g in gpus:
+    for g in ([] if m.get("stale") else gpus):
         u = g.get("util")
         mem = ""
         if g.get("mem_total"):
@@ -6771,7 +6778,7 @@ def machine_panel(m, width, energy=None, error=None):
         if energy and energy.get("kwh"):
             extra = dim("  " + T("kwh_month") % (
                 energy["kwh"], "-" if energy["ai_share"] is None else "%d%%" % round(100 * energy["ai_share"])))
-        lines.append(" %s %s %s%s" % (label("PWR"), rgb(MAG, "%5.0f W" % (m["power_w"] or 0)),
+        lines.append(" %s %s %s%s" % (label("PWR"), rgb(MAG, _num(m["power_w"], "%5.0f W", "      -")),
                                        spark(ph, sp_w + 6, color=MAG, relative=True), extra))
     by_svc = {}
     for x in m.get("loaded") or []:
@@ -6796,7 +6803,7 @@ def machine_panel(m, width, energy=None, error=None):
     if not m.get("services"):
         lines.append(dim(" " + T("no_server")))
     f = m.get("fits")
-    if f:
+    if f and not m.get("stale"):
         lines.append(dim(" " + (T("fits") % (f["free_gb"], "%gB" % f["params_b"]) if f["params_b"]
                                 else T("fits_none") % f["free_gb"]) + (" " + T("fits_multi") if f["multi_gpu"] else "")))
     return panel(left, right, lines, width, load, foot=foot)
@@ -7665,6 +7672,8 @@ def render_mission(st, width, height, frame):
     if (st.get("ledger_empty") and not any(st.get(k) for k in ("limits", "machines", "cloud", "devices", "team"))
             and not v["items"]):
         steps = wrap(T("q_none"), width - 4) + [""] + wrap(T("no_machines"), width - 4)
+        if st["forecast"].get("projected_usd"):
+            steps.extend([""] + wrap(T("sum_pay") % fmt_usd(st["forecast"]["projected_usd"]), width - 4))
         return mpanel(T("w_no_usage"), steps + ["", bold("computai --doctor")], width)
     ms = st["machines"]
     lo = st.get("local") or {}
@@ -7700,6 +7709,8 @@ def render_mission(st, width, height, frame):
             length = max(0, width - 32 - vlen(suffix))
             body.append(cell(name, 26) + limit_gauge(r, length) + "  " + suffix if length >= 4
                         else pad(clip(name, width - vlen(suffix) - 5), width - vlen(suffix) - 4) + suffix)
+            if (r.get("age") or 0) > LIMIT_STALE:
+                body.append(rgb(AMBER, T("q_seen") % fmt_dur(r["age"])))
     for x in unl:
         if body:
             body.append("")
@@ -8205,7 +8216,7 @@ def read_key(timeout):
         return ""
     import select
     r, _, _ = select.select([sys.stdin], [], [], timeout)
-    return sys.stdin.read(1) if r else ""
+    return os.read(sys.stdin.fileno(), 1).decode("ascii", "ignore") if r else ""
 
 
 # ---- 網頁（--web）
@@ -8863,6 +8874,7 @@ function render(st) {
   $("#start").hidden = !empty;
   for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = empty;
   if (empty) $("#start").replaceChildren(el("h2", {}, t.w_no_usage),
+    st.forecast.projected_usd ? el("p", {}, fmt(t.sum_pay, usd(st.forecast.projected_usd))) : null,
     el("p", {}, t.w_start, el("code", {}, "computai --doctor")),
     el("p", {}, t.w_sync, el("code", {}, "computai --sync")), el("p", {class:"muted"}, t.w_no_machines));
   const labels = [t.tab_overview, t.w_compute, t.tab_spend];
@@ -8915,7 +8927,8 @@ async function tick() {
     const r = await fetch("/api/state", {cache: "no-store", signal:controller.signal});
     if (!r.ok) { connectionStatus(r.status === 503); return; }
     render(await r.json());
-    connection.hidden = true;
+    if (r.headers.get("X-ComputAI-Stale")) connectionStatus(false);
+    else connection.hidden = true;
   } catch (e) { connectionStatus(false); }
   finally { clearTimeout(timeout); pending = false; retry.disabled = false; }
 }
@@ -8985,9 +8998,11 @@ def web_handler(state, bind, interval, extra_hosts=()):
             if self.command != "HEAD":
                 self.wfile.write(data)
 
-        def send(self, code, body, ctype):
+        def send(self, code, body, ctype, stale=False):
             data = body.encode("utf-8")
             self.send_response(code)
+            if stale:
+                self.send_header("X-ComputAI-Stale", "1")
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
@@ -9014,7 +9029,8 @@ def web_handler(state, bind, interval, extra_hosts=()):
             if path == "/api/state":
                 if st is None:
                     return self.send(503, '{"message": "loading"}', "application/json; charset=utf-8")
-                return self.send(200, json.dumps(st, ensure_ascii=False), "application/json; charset=utf-8")
+                stale = "time" in st and now() - st["time"] > max(30, 3 * interval)
+                return self.send(200, json.dumps(st, ensure_ascii=False), "application/json; charset=utf-8", stale)
             if path == "/metrics":
                 if metrics is None:
                     return self.send(503, "# no sample yet\n", "text/plain; charset=utf-8")
