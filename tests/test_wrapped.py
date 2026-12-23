@@ -49,6 +49,38 @@ class Wrapped(unittest.TestCase):
     def run_wrapped(self, **kw):
         return self.m.wrapped(self.db, self.start, self.end, self.label, self.kind, PRICES, PLANS, t=self.t, **kw)
 
+    def test_wrapped_chart_separates_zeros_and_future_dates(self):
+        self.t = self.m.calendar_ts(2026, 9, 11, 0)
+        w = self.run_wrapped()
+        bars = self.m.wrapped_bars(w)
+        self.assertEqual(w["as_of"], "2026-09-11")
+        self.assertGreater(bars[9], 0)
+        self.assertEqual(bars[10:], [0] + [None] * 19)
+        self.assertNotIn(None, self.m.wrapped_bars(dict(w, as_of="2026-10-01")))
+        self.assertEqual(self.m.wrapped_bars(dict(w, label="2028-02")), [None] * 29)
+        year = self.m.wrapped_bars(dict(w, label="2026", kind="year"))
+        self.assertGreater(year[8], 0)
+        self.assertEqual(year[9:], [None] * 3)
+        self.m.set_lang("en")
+        for export in (self.m.render_wrapped_html, self.m.render_wrapped_svg):
+            body = export(w)
+            self.assertIn("Outline = future", body)
+            self.assertIn("Line = $0", body)
+            self.assertIn("TOP MODEL", body)
+        self.assertEqual(self.m.render_wrapped_svg(w).count('stroke="#bcc7d2"'), 19)
+
+    def test_cache_is_an_estimate_on_both_exports(self):
+        w = self.run_wrapped()
+        c = self.m.card_data(self.db, t=self.t, prices=PRICES, plan_table=PLANS)
+        c["cache_savings_usd"] = 267.39
+        c.update(devices=3, streak=20, persona="nine_to_five", peak_hour=15)
+        for lang, heading, note in (("en", "API ESTIMATE", "EST. CACHE SAVINGS $267.39 AT API RATES"),
+                                    ("zh", "按 API 價格推估", "$267.39（按 API 價格推估）")):
+            self.m.set_lang(lang)
+            cache = next(s for s in self.m.wrapped_slides(w) if s["id"] == "cache")
+            self.assertIn(heading, cache["kicker"])
+            self.assertIn(note, self.m.render_card_svg(c, lang=lang))
+
     def test_period_parsing(self):
         self.assertEqual(self.m.wrapped_period("2026")[2:], ("2026", "year"))
         self.assertEqual(self.m.wrapped_period("2026-9")[3], "month")

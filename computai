@@ -6583,19 +6583,20 @@ UI = {
         "wr_persona_early_bird": "Early bird: first prompt before the coffee.",
         "wr_persona_nine_to_five": "Nine to five: steady office-hours engineer.",
         "wr_persona_evening_hacker": "Evening hacker: the real project starts after dinner.",
-        "wr_models_k": "TOP MODELS", "wr_models_p": "Your most used models, by share of tokens.",
+        "wr_model": "TOP MODEL", "wr_models_k": "TOP MODELS", "wr_models_p": "Your most used models, by share of tokens.",
         "wr_sessions_k": "RECORDED SESSIONS", "wr_sessions_p": "Largest by volume: %s tokens across %s.",
         "wr_instant": "Largest by volume: %s tokens at one timestamp. Duration unavailable.",
         "wr_scope": "Only sessions that your tools identify are counted.",
         "wr_local_count": "%s tokens", "wr_scroll": "Scroll for more ↓",
         "wr_local_io": "Local input and output worth %s at %s prices.",
-        "wr_cache_k": "SAVED BY PROMPT CACHE", "wr_cache_p": "Cache hits cost a fraction of normal input.",
+        "wr_cache_k": "CACHE · API ESTIMATE", "wr_cache_p": "Estimated savings at API prices. Cache hits do not reduce your fixed subscription fee.",
         "wr_local_k": "LOCAL MODELS", "wr_local_p": "Machines used %.2f kWh.",
         "wr_vs_month": "VS LAST MONTH", "wr_vs_year": "VS LAST YEAR", "wr_vs_p": "In tokens. The same stretch before had %s.",
         "wr_vs_value": "Value: %s.", "wr_card_k": "YOUR WRAPPED",
         "wr_hint": "Swipe or use the arrow keys", "wr_replay": "Replay",
         "wr_prev": "Previous", "wr_next": "Next",
         "wr_tagline": "where your compute and AI money goes",
+        "wr_key": "Line = $0", "wr_future": "Outline = future",
         "wr_daily": "API value by day", "wr_monthly": "API value by month",
         "wr_days_card": "%d days, streak %d",
         "cd_30d": "last 30 days", "cd_month": "this month", "cd_year": "this year", "cd_all": "all time",
@@ -6879,18 +6880,19 @@ UI = {
         "wr_persona_early_bird": "早起的鳥：咖啡還沒喝，第一個 prompt 就送出去了。",
         "wr_persona_nine_to_five": "朝九晚五：穩定的上班族工程師。",
         "wr_persona_evening_hacker": "夜晚駭客：吃完晚餐，真正的專案才開始。",
-        "wr_models_k": "最常用的模型", "wr_models_p": "依 token 佔比排序。",
+        "wr_model": "最常用的模型", "wr_models_k": "最常用的模型", "wr_models_p": "依 token 佔比排序。",
         "wr_sessions_k": "記錄的對話", "wr_sessions_p": "最大的一場用了 %s 個 token，首末紀錄相隔 %s。",
         "wr_instant": "最大的一場用了 %s 個 token，只有一個時間點，無法計算時長。",
         "wr_scope": "僅計入工具能識別的對話。",
         "wr_local_count": "%s 個 token", "wr_scroll": "向下捲動看更多 ↓",
         "wr_local_io": "實際輸入與輸出等值 %s（按 %s 價格）。",
-        "wr_cache_k": "快取省下的錢", "wr_cache_p": "命中快取的輸入只要正常價格的一小部分。",
+        "wr_cache_k": "快取節省額 · 按 API 價格推估", "wr_cache_p": "以快取命中和一般輸入的價差推估。固定訂閱月費不會因此減少。",
         "wr_local_k": "本地模型", "wr_local_p": "機器實測耗電 %.2f 度。",
         "wr_vs_month": "和上個月比", "wr_vs_year": "和去年比", "wr_vs_p": "以 token 計。上一段同樣長的時間是 %s。",
         "wr_vs_value": "價值：%s。", "wr_card_k": "你的回顧",
         "wr_hint": "左右滑動或用方向鍵翻頁", "wr_replay": "重播", "wr_prev": "上一張", "wr_next": "下一張",
         "wr_tagline": "一眼看完你的算力和 AI 花費",
+        "wr_key": "橫線代表零元", "wr_future": "空框代表未來",
         "wr_daily": "每日 API 等值", "wr_monthly": "每月 API 等值",
         "wr_days_card": "%d 天，連續 %d 天",
         "cd_30d": "近 30 天", "cd_month": "本月", "cd_year": "今年", "cd_all": "全部期間",
@@ -10983,6 +10985,7 @@ def wrapped(db, start, end, label, kind="month", prices=None, plan_table=None, c
     energy = machine_report(db, start, end)
     kwh = sum(r["kwh"] for r in energy)
     out = {"label": label, "kind": kind, "tokens": tokens, "output_tokens": output,
+           "as_of": day_label(t),
            "api_equivalent_usd": round(value, 2), "subscription_usage_usd": round(subs, 2),
            "subscription_fees_usd": round(fees, 2), "value_ratio": round(subs / fees, 1) if fees else None,
            "active_days": len(active), "longest_streak": longest_streak(active),
@@ -11072,7 +11075,7 @@ def wrapped_slides(w):
     if w["peak_hour"] is not None:
         add("hour", T("wr_hour_k"), "%02d:00" % w["peak_hour"], T("wr_persona_" + w["persona"]))
     if w["top_models"]:
-        add("models", T("wr_models_k"), w["top_models"][0]["model"], T("wr_models_p"),
+        add("models", T("wr_model" if len(w["top_models"]) == 1 else "wr_models_k"), w["top_models"][0]["model"], T("wr_models_p"),
             [[m["model"], "%d%%" % m["share_pct"] if m["share_pct"] else "<1%"] for m in w["top_models"]])
     if w.get("team"):   # 小隊：這週第幾名（只有總數）
         me = [r for r in w["team"] if r["me"]]
@@ -11102,7 +11105,7 @@ def wrapped_slides(w):
     if w["persona"]:
         rows.append([T("wr_hour_k"), "%02d:00" % w["peak_hour"]])
     if w["top_models"]:
-        rows.append([T("wr_models_k"), w["top_models"][0]["model"]])
+        rows.append([T("wr_model"), w["top_models"][0]["model"]])
     add("card", T("wr_card_k"), w["label"], T("wr_persona_" + w["persona"]) if w["persona"] else "", rows)
     return sl
 
@@ -11122,17 +11125,29 @@ def render_wrapped(w):
 
 
 def wrapped_bars(w):
-    """迷你長條圖用的數字：月份是每天的金額，年是每個月的金額（API 等值）。"""
+    """本地日曆的每日或每月 API 等值。None 表示還沒到的日期，零元仍保留。"""
     import calendar
     daily = dict(w["daily"])
+    as_of = w.get("as_of") or day_label(now())
     try:
         if w["kind"] == "year":
-            y = int(w["label"])
-            return [round(sum(v for d, v in daily.items() if d[:7] == "%04d-%02d" % (y, mo)), 2) for mo in range(1, 13)]
+            months = ["%04d-%02d" % (int(w["label"]), mo) for mo in range(1, 13)]
+            return [round(sum(v for d, v in daily.items() if d[:7] == mo), 2)
+                    if mo <= as_of[:7] else None for mo in months]
         y, mo = (int(x) for x in w["label"].split("-"))
-        return [daily.get("%04d-%02d-%02d" % (y, mo, d), 0.0) for d in range(1, calendar.monthrange(y, mo)[1] + 1)]
+        days = ["%04d-%02d-%02d" % (y, mo, d) for d in range(1, calendar.monthrange(y, mo)[1] + 1)]
+        return [daily.get(d, 0.0) if d <= as_of else None for d in days]
     except ValueError:
         return [v for _, v in w["daily"]]
+
+
+def wrapped_axis(w, bars):
+    labels = [T("wr_monthly" if w["kind"] == "year" else "wr_daily")]
+    if 0 in bars:
+        labels.append(T("wr_key"))
+    if None in bars:
+        labels.append(T("wr_future"))
+    return " · ".join(labels)
 
 
 def json_for_script(obj):
@@ -11203,7 +11218,9 @@ body { font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono
 .card dt { color:var(--dim); } .card dd { margin:0; text-align:right; overflow-wrap:anywhere; }
 .spark { display:flex; align-items:flex-end; gap:2px; height:44px; margin:6px 0 14px; }
 .spark i { flex:1; min-width:2px; background:var(--accent); border-radius:1px 1px 0 0; opacity:.9; }
-.card .tag { margin-top:10px; color:var(--dim); font-size:12px; letter-spacing:.14em; text-transform:uppercase; }
+.spark .future { height:10px; box-sizing:border-box; border:1px solid var(--dim); background:transparent; }
+.spark .zero { height:2px; background:var(--dim); }
+.card .tag { text-wrap:balance; margin-top:10px; color:var(--dim); font-size:12px; letter-spacing:.14em; text-transform:uppercase; }
 button { margin-top:14px; font:inherit; color:var(--fg); background:transparent; border:1px solid var(--line);
   border-radius:8px; padding:8px 16px; cursor:pointer; }
 button:hover, button:focus-visible { border-color:var(--accent); outline:none; }
@@ -11270,7 +11287,9 @@ WRAPPED_JS = r"""
       card.appendChild(dl);
       var max = Math.max.apply(null, data.bars.concat([0.0001])), sp = el("div", "spark");
       data.bars.forEach(function (v) {
-        var b = el("i"); b.style.height = Math.max(4, Math.round(100 * v / max)) + "%"; sp.appendChild(b);
+        var b = el("i", v === null ? "future" : v === 0 ? "zero" : "");
+        if (v > 0) b.style.height = Math.max(12, Math.round(100 * v / max)) + "%";
+        sp.appendChild(b);
       });
       card.appendChild(el("div", "tag", data.axis));
       card.appendChild(sp);
@@ -11338,8 +11357,9 @@ def render_wrapped_html(w):
     """全螢幕、像限時動態的回顧頁。一個檔案，不連網。所有文字都是 textContent 或 html.escape 過。"""
     import html
     slides = wrapped_slides(w)
-    data = {"axis": T("wr_monthly" if w["kind"] == "year" else "wr_daily"),
-            "slides": slides, "bars": wrapped_bars(w), "hint": T("wr_hint"), "scroll": T("wr_scroll"), "replay": T("wr_replay"),
+    bars = wrapped_bars(w)
+    data = {"axis": wrapped_axis(w, bars),
+            "slides": slides, "bars": bars, "hint": T("wr_hint"), "scroll": T("wr_scroll"), "replay": T("wr_replay"),
             "prev": T("wr_prev"), "next": T("wr_next"), "timeline": T("tab_timeline"), "tagline": T("wr_tagline")}
     plain = "".join("<li><b>%s</b> %s<br>%s</li>" % (html.escape(s["kicker"]), html.escape(s["big"]),
                                                     html.escape(s["punch"])) for s in slides)
@@ -11375,13 +11395,18 @@ def svg_bars(values, x, y, w, h, fill, gap=3, min_h=3):
     """迷你長條圖：values 平均分在寬度 w 裡，最高的那根撐滿 h；0 的畫一條很短的底線。"""
     if not values:
         return ""
-    top = max(values) or 1.0
+    top = max((v or 0 for v in values), default=0) or 1.0
     bw = max(1.0, (w - gap * (len(values) - 1)) / float(len(values)))
     out = []
     for i, v in enumerate(values):
-        bh = max(min_h, h * v / top) if v > 0 else min_h
-        out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"%s/>'
-                   % (x + i * (bw + gap), y + h - bh, bw, bh, fill, "" if v > 0 else ' opacity="0.25"'))
+        if v is None:
+            bh, style = 12, 'fill="none" stroke="#bcc7d2" stroke-width="2"'
+        elif v == 0:
+            bh, style = min_h, 'fill="#bcc7d2"'
+        else:
+            bh, style = max(min_h * 2, h * v / top), 'fill="%s"' % fill
+        out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" %s/>'
+                   % (x + i * (bw + gap), y + h - bh, bw, bh, style))
     return "".join(out)
 
 
@@ -11423,7 +11448,7 @@ def render_wrapped_svg(w):
         if w["peak_hour"] is not None:
             rows.append((T("wr_hour_k"), "%02d:00" % w["peak_hour"]))
         if w["top_models"]:
-            rows.append((T("wr_models_k"), clip_text(w["top_models"][0]["model"], 24)))
+            rows.append((T("wr_model"), clip_text(w["top_models"][0]["model"], 24)))
         pv = w["previous"]
         if pv and pv["tokens_change_pct"] is not None:
             rows.append((T("wr_vs_month" if w["kind"] == "month" else "wr_vs_year"), _sign(pv["tokens_change_pct"])))
@@ -11434,11 +11459,12 @@ def render_wrapped_svg(w):
             y += 96
         if w["persona"]:
             a(svg_text(60, 478, persona_short(w["persona"]), 39, cy, weight="700"))
-        a(svg_bars(wrapped_bars(w), 60, 505, 1080, 47, cy))
+        bars = wrapped_bars(w)
+        a(svg_bars(bars, 60, 505, 1080, 47, cy))
     a(svg_text(60, 595, "computai", 30, cy, weight="700", spacing=3))
     if w["tokens"]:
-        axis = T("wr_monthly" if w["kind"] == "year" else "wr_daily")
-        a(svg_text(1140, 595, axis, 30, dim, anchor="end", spacing=2))
+        axis = wrapped_axis(w, bars)
+        a(svg_text(1140, 595, axis, min(30, 1300 // vlen(axis)), dim, anchor="end"))
     a("</g></svg>\n")
     return "".join(t)
 
@@ -11643,7 +11669,7 @@ CARD_TXT = {
            "value": "PLAN VALUE", "hours": "AGENT HOURS", "parallel": "PEAK PARALLEL", "run": "LONGEST RUN",
            "cache_hit": "CACHE HIT", "activity": "ACTIVITY // 13W", "less": "LESS", "more": "MORE", "fleet": "FLEET",
            "rank": "RANK", "xp": "XP %d%% > LV.%d", "all": "ALL-TIME %s TOK", "prompts": "PROMPTS", "subagents": "SUBAGENTS",
-           "loadout": "LOADOUT", "streak": "STREAK %dD", "rigs": "%d RIGS", "peak": "PEAK %02d:00", "cache": "CACHE SAVED %s",
+           "loadout": "LOADOUT", "streak": "STREAK %dD", "rigs": "%d RIGS", "peak": "PEAK %02d:00", "cache": "EST. CACHE SAVINGS %s AT API RATES",
            "sync": "SYNC %s", "online": "ONLINE", "none": "NO SIGNAL // NO USAGE YET",
            "30d": "30D", "month": "MONTH", "year": "YEAR", "all_p": "ALL TIME",
            "src": {"claude": "CLAUDE", "codex": "CODEX", "local": "LOCAL", "anthropic": "ANTHROPIC API", "openai": "OPENAI API"}},
@@ -11651,7 +11677,7 @@ CARD_TXT = {
            "value": "方案回本", "hours": "AGENT 工時", "parallel": "最多同時", "run": "最長連續",
            "cache_hit": "快取命中", "activity": "活動 // 13 週", "less": "少", "more": "多", "fleet": "艦隊",
            "rank": "等級", "xp": "XP %d%% > LV.%d", "all": "累計 %s TOK", "prompts": "請求", "subagents": "子代理",
-           "loadout": "裝備", "streak": "連續 %d 天", "rigs": "%d 台裝置", "peak": "高峰 %02d:00", "cache": "快取省下 %s",
+           "loadout": "裝備", "streak": "連續 %d 天", "rigs": "%d 台裝置", "peak": "高峰 %02d:00", "cache": "快取節省 %s（按 API 價格推估）",
            "sync": "同步 %s", "online": "在線", "none": "沒有訊號 // 還沒有用量",
            "30d": "近 30 天", "month": "本月", "year": "今年", "all_p": "全部",
            "src": {"claude": "CLAUDE", "codex": "CODEX", "local": "本地", "anthropic": "ANTHROPIC API", "openai": "OPENAI API"}},
@@ -11860,9 +11886,10 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     if c["cache_savings_usd"] >= 1:
         facts.append(tx["cache"] % fmt_usd(c["cache_savings_usd"]))
     room = W - 68 - (130 if credit else 0)
-    while facts and vlen("  //  ".join(facts)) * 7.6 > room:
+    sep = "  //  " if vlen("  //  ".join(facts)) * 7.6 <= room else " / "
+    while facts and vlen(sep.join(facts)) * 7.6 > room:
         facts.pop()
-    o.append(text(34, 350, "  //  ".join(facts), 11, p["text"], spacing=1))
+    o.append(text(34, 350, sep.join(facts), 11, p["text"], spacing=1))
     if credit:   # 小小的署名：別人看到卡片才知道去哪裡拿
         o.append(text(W - 34, 350, "GEN BY COMPUTAI", 9, p["gray"], anchor="end", spacing=2))
     x = 34
