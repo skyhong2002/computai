@@ -594,20 +594,73 @@ class Dashboard(unittest.TestCase):
                     else:
                         self.assertIn(self.m.T("sp_no_power"), page, where)
 
-    def test_terminal_sparks_share_the_visible_sources_peak(self):
-        self.m.set_lang("en")
+    DAYS = {"claude": [4.59, 8.29, 3.53, 7.56, 4.55, 3.52, 2.92, 5.1, 4.38, 6.73, 5.57, 8.31, 6.14, 5.52],
+            "codex": [3.56, 3.82, 0.97, 2.18, 3.68, 1.0, 1.62, 1.17, 2.45, 4.06, 1.62, 1.29, 2.33, 3.86], "hidden": [999.0] * 14}
+
+    def test_any_day_reads_as_date_bar_and_amount_without_an_axis(self):
+        self.addCleanup(self.m.set_lang, "en")
         st = self.plans()
-        st["daily"]["sources"]["hidden"] = [999.0] * 14
-        for width in (60, 72, 112):
-            page = self.m.render_live(st, width, height=37, theme_name="cyber", view="spend")
-            trends = [line for line in page.splitlines() if "last 14 days" in line and "$0-" in line]
-            self.assertEqual(len(trends), 2)
-            for line, amount in zip(trends, ("$2.00", "$3.00")):
-                self.assertIn("$0-$3.00", line)
-                self.assertIn("today " + amount, line)
-                if width >= 100:
-                    self.assertIn("Peak " + amount, line)
-            self.assertNotEqual(*(line.split("days ")[1].split(" $0-")[0] for line in trends))
+        st["daily"]["sources"] = dict(self.DAYS)
+        total = [a + b for a, b in zip(self.DAYS["claude"], self.DAYS["codex"])]
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for ascii_, marks in ((False, "\u2588\u2592"), (True, "#=")):
+                for width in (60, 72, 105):
+                    page = self.m.render_live(st, width, height=60, ascii_=ascii_, theme_name="cyber", view="spend")
+                    where, size = (lang, ascii_, width), {}
+                    self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()), where)
+                    for day, value in zip(st["daily"]["days"], total):
+                        found = re.findall(r"%s ([%s]+) +\$(\d+\.\d\d)" % (day[-5:], marks), page)
+                        self.assertEqual([x[1] for x in found], ["%.2f" % value], where + (day,))
+                        size[value] = len(found[0][0])
+                    most = max(total)                       # 每一條都從零開始、同一個尺度；看不到的來源不影響
+                    for value, cells in size.items():
+                        self.assertLessEqual(abs(cells - value / most * size[most]), 0.5, where)
+                    for k, name in enumerate(("Claude Code", "Codex")):
+                        self.assertIn("%s %s %s" % (marks[k], name, self.m.T("today_x") % ("$%.2f" % (5.52, 3.86)[k])), page, where)
+                    if ascii_ and lang == "en":
+                        page.encode("ascii")
+        self.m.set_lang("en")
+        page = self.m.render_live(st, 72, height=23, theme_name="cyber", view="spend")
+        visible, _ = self.m.live_viewport(page, 72, 24)
+        for word in ("$300.00", "78% of full", "123% of full", "09-14", "$4.54", "09-21", "$9.38"):   # 不用捲動
+            self.assertIn(word, visible)
+
+    def test_wide_chart_lists_every_day_and_source_under_its_date(self):
+        self.addCleanup(self.m.set_lang, "en")
+        st = self.plans()
+        st["daily"]["sources"] = dict(self.DAYS)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            rows = self.m.daily_panel(st, 112)
+            self.assertTrue(all(self.m.vlen(ln) <= 112 for ln in rows))
+            dates = next(ln for ln in rows if "09-14" in ln)
+            for name, want in ((self.m.T("dc_total"), "$4.54"), ("Claude", "$2.92"), ("Codex", "$1.62")):
+                row = next(ln for ln in rows if " %s " % name in ln and "$" in ln and "14" not in ln.split("$")[0])
+                self.assertEqual(self.m.vlen(row[:row.index(want)]), self.m.vlen(dates[:dates.index("09-14")]), (lang, name))
+            page = self.m.render_live(st, 112, height=60, theme_name="cyber", view="spend")
+            self.assertNotIn("\u2592", page)                          # 同一份歷史不畫兩次
+        self.m.set_lang("en")
+        self.assertEqual(self.m.daily_panel(st, 105), [])              # 放不下整張表：改用橫條
+
+    def test_daily_rows_with_little_or_other_history(self):
+        self.m.set_lang("en")
+        self.m.set_style(color=False, theme="cyber")
+        page = lambda st: "\n".join(self.m.usage_panel(st, 72))
+        st = self.plans()
+        st["daily"]["sources"] = {}
+        self.assertNotIn("last 14 days", page(st))
+        st["daily"]["sources"] = {"claude": [0.0] * 6 + [4.54] + [0.0] * 7}      # 只有一天：只寫那一天
+        self.assertRegex(page(st), r"09-14 \u2588+ \$4\.54")
+        self.assertNotIn("09-15", page(st))
+        st["sources"].append(dict(source="cloud", cost_usd=30.0, tokens=0, requests=0, plan=None, plan_missing=False))
+        st["daily"]["sources"] = dict(self.DAYS, cloud=[0.0] * 12 + [10.0, 20.0])
+        text = page(st)
+        self.assertRegex(text, r"09-21 \u2588+\u2592+ +\$9\.38")                 # 實付的錢不加進訂閱的等值
+        self.assertRegex(text, r"09-21 \u2588+ +\$20\.00")
+        early = dict(st, sources=[])                                              # 月初還沒用，前幾天的照樣看得到
+        self.assertRegex(page(early), r"09-14 \u2588+\u2592+ +\$4\.54")
+        self.m.set_style()
 
     def test_plan_ratios_are_neutral_and_name_both_amounts(self):
         self.m.set_lang("en")

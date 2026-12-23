@@ -6539,7 +6539,7 @@ UI = {
         "l_worth_only": " - worth %s at API prices", "l_more": "50/50 what-if savings: computai --local-cost",
         "mf_tokens": "tokens", "mf_in_out": "%s in, %s out", "mf_energy": "energy", "mf_ai": "inference",
         "mf_share": "%(pct)d%% of %(hours).1fh sampled", "mf_rate": "efficiency", "mf_j": "%.1f J per output token",
-        "dc_title": "SUBSCRIPTION VALUE BY DAY", "dc_foot": "14-day total %s · busiest %s at %s · API prices",
+        "dc_total": "Total", "dc_title": "SUBSCRIPTION VALUE BY DAY", "dc_foot": "14-day total %s · busiest %s at %s · API prices",
         "na_title": "COMING UP", "na_reset": "resets", "na_out": "may run out",
         "tl_estimate": "Estimated from requests ≤5m apart. Sessions add up. A single request counts as 1m.",
         "tl_none": "No agent activity today yet.", "tl_sub": "subagents", "tl_more": "+%d more sessions",
@@ -6855,7 +6855,7 @@ UI = {
         "l_worth_only": "，照 API 價格值 %s", "l_more": "輸入輸出各半的假設節省：computai --local-cost",
         "mf_tokens": "token", "mf_in_out": "輸入 %s、輸出 %s", "mf_energy": "耗電", "mf_ai": "推論",
         "mf_share": "取樣 %(hours).1f 小時中佔 %(pct)d%%", "mf_rate": "效率", "mf_j": "每個輸出 token %.1f J",
-        "dc_title": "訂閱每日用量價值", "dc_foot": "14 天合計 %s · 最多 %s %s · 照 API 價格算",
+        "dc_total": "合計", "dc_title": "訂閱每日用量價值", "dc_foot": "14 天合計 %s · 最多 %s %s · 照 API 價格算",
         "na_title": "接下來", "na_reset": "重置", "na_out": "可能用完",
         "tl_estimate": "依相隔 ≤5 分鐘的請求推估，各列相加。單次請求計為 1 分鐘。",
         "tl_none": "今天還沒有 agent 在工作。", "tl_sub": "subagent", "tl_more": "還有 %d 個 session",
@@ -7573,9 +7573,49 @@ def value_line(st):
         T("today_x") % bold(fmt_usd(st["today_usd"])) + (sep + dim(T("sp_incl") % fmt_usd(spent)) if spent >= 0.005 else "")
 
 
-def usage_panel(st, width, big=False, tight=False):
+def day_rows(days, groups, width, top=None):
+    """每天一條橫條：日期、長條、金額排在一起，不用對座標軸就讀得到任一天。長條從零開始，全部同一個尺度；
+    兩個來源疊在同一條上，用深淺或字元分開。日期先往下、再往右。只有一天有用量就只寫那一天。
+    groups 是 [(名稱, 每天的金額), ...]。"""
+    total = [sum(v) for v in zip(*(v for _name, v in groups))]
+    if len(total) != len(days) or not any(total):
+        return []
+    active = [i for i, value in enumerate(total) if value > 0]
+    show = range(len(days)) if len(active) > 1 else active
+    # 有顏色時用白和灰分來源，▆ 上面留一點縫，上下兩列才不會黏成一塊（同 gradbar）；沒有顏色就換字元
+    marks = "#=" if _ascii else "\u2586\u2586" if _color else "\u2588\u2592"
+    tones = (CYAN, THEMES["cyber"]["magenta"])
+    rows = [" " + dim(T("d14"))]
+    for k, (name, vals) in enumerate(groups):       # 圖例在來源之間換行，記號、名字和今天的金額不拆開
+        part = "%s %s %s" % (rgb(tones[k % 2], marks[k % 2]), name, dim(T("today_x") % fmt_usd(vals[-1])))
+        if vlen(rows[-1]) + 2 + vlen(part) > width:
+            rows.append(" " + part)
+        else:
+            rows[-1] += "  " + part
+    mw = max(vlen(fmt_usd(v)) for v in total)
+    n = min(len(show), max(1, (width + 2) // 28))      # 一欄至少 25 格：日期、長條、金額；欄和欄之間三格
+    per, cw = -(-len(show) // n), (width + 2) // n - 3
+    bw, top = max(4, min(40, cw - 5 - mw - 2)), top or max(total)
+    cells = []
+    for i in show:
+        size = max(1, int(round(total[i] / top * bw))) if total[i] > 0 else 0
+        bar, run, at = "", 0.0, 0
+        for k, (_name, vals) in enumerate(groups):
+            run += vals[i]
+            end = int(round(run / total[i] * size)) if total[i] else 0
+            bar += rgb(tones[k % 2], marks[k % 2] * (end - at)) if end > at else ""
+            at = end
+        money = fmt_usd(total[i])
+        cells.append("%s %s %s" % (dim(days[i][-5:]), pad(bar, bw), " " * (mw - vlen(money)) + (bold(money) if total[i] else dim(money))))
+    for k in range(per):
+        rows.append(" " + "   ".join(cells[k::per]))
+    return rows
+
+
+def usage_panel(st, width, big=False, tight=False, history=True):
     """AI 訂閱與花費。先寫整個月要付多少，再寫本月至今的用量照 API 價格值多少（只供比較，不是帳單）。
-    方案的比例是「本月至今的等值 ÷ 整月月費」，只是比較，不是警示，所以不上狀態色。"""
+    方案的比例是「本月至今的等值 ÷ 整月月費」，只是比較，不是警示，所以不上狀態色。
+    history：訂閱最近 14 天每天的金額；同一頁已經有每日直條圖（daily_panel）時不再重複。"""
     room = width - (4 if theme().get("flat") else 2)
     lines = bill_lines(st, room, big) + ([] if tight else [""]) + [value_line(st)]
     lead = len(lines)
@@ -7583,9 +7623,18 @@ def usage_panel(st, width, big=False, tight=False):
     for r in st["limits"]:
         lim.setdefault(r["source"], []).append(r)
     daily = st.get("daily") or {"days": [], "sources": {}}
-    # 每個來源的走勢都從零到同一個峰值，和網頁花費分頁一致。
+    # 全部的長條（classic 是走勢）都從零到同一個峰值，和網頁花費分頁一致。
     top = max((v for x in st["sources"] if x["source"] != "local"
                for v in daily["sources"].get(x["source"], [])), default=0)
+    flat, groups = theme().get("flat"), {}       # 畫在哪個來源下面 -> [(名稱, 每天的金額)]
+    if flat:   # 訂閱疊在同一條、放在最後一個訂閱下面；實付的來源各自一組，兩種錢不加在一起
+        shown = [x["source"] for x in st["sources"] if x["source"] != "local"]
+        plans = [k for k in shown if k in SUBSCRIPTION_SOURCES]
+        used = [k for k in SUBSCRIPTION_SOURCES if any(daily["sources"].get(k) or [])] if history else []
+        for at, keys in [(plans[-1] if plans else None, used)] + [(k, [k]) for k in shown if k not in plans]:
+            if any(any(daily["sources"].get(k) or []) for k in keys):
+                groups[at] = [(T("src").get(k, k), daily["sources"][k]) for k in keys]
+        top = max([sum(v) for g in groups.values() for v in zip(*(vals for _name, vals in g))] + [0])
     bar_w = 16 if width >= 70 else 10
     money = max([vlen(fmt_usd(x["cost_usd"])) for x in st["sources"] if x["source"] in SUBSCRIPTION_SOURCES] + [0])
     for x in st["sources"]:
@@ -7619,7 +7668,9 @@ def usage_panel(st, width, big=False, tight=False):
             lines.append(row)
         else:  # 放不下就把月費的比例換到下一行，對齊在名字後面，不要被框線切掉
             lines.append(" %s %s" % (bold(cell(name, 14)), bits[0]))
-            lines.extend(" " * 16 + part for bit in bits[1:] for part in wrap_colored(bit, room - 16))
+            for bit in bits[1:]:
+                indent = min(16, max(3, room - vlen(bit)))
+                lines.extend(" " * indent + part for part in wrap_colored(bit, room - indent))
         for r in sorted(lim.pop(src, []), key=lambda r: r["window_minutes"] or 0) if not QUOTA_PANEL else []:
             used = r["used_percent"]
             lv = limit_level(used)
@@ -7628,7 +7679,9 @@ def usage_panel(st, width, big=False, tight=False):
             when = dim(" " + sym("\u00b7", "|") + " " + T("resets") % fmt_dur(r["resets_in"])) if r["resets_in"] is not None else ""
             lines.append("   %s %s %s%s" % (dim(cell(limit_label(r["name"]), 12)),
                                             gradbar(used, bar_w, lv if theme().get("flat") else None), state, when))
-        series = daily["sources"].get(src)
+        series = daily["sources"].get(src) if not flat else None
+        if flat and src in groups:
+            lines += day_rows(daily["days"], groups[src], room, top)
         if series and any(series):
             chart = "   %s %s %s" % (dim(cell(T("d14"), 12)), spark(series, len(series), top=top, color=CYAN),
                                        dim("$0-" + fmt_usd(top)))
@@ -7647,6 +7700,8 @@ def usage_panel(st, width, big=False, tight=False):
                                           gradbar(r["used_percent"], bar_w), T("used_pct") % r["used_percent"]))
     if len(lines) == lead:
         lines.append(dim(" " + (T("no_logs") % log_places() if st.get("ledger_empty") else T("no_usage"))))
+    if None in groups:      # 月初：這個月還沒用訂閱，前幾天的金額還是看得到
+        lines += day_rows(daily["days"], groups[None], room, top)
     if st.get("devices"):   # 多台電腦：每台這個月用了多少、多久前回報
         row = margin = " " + dim(T("dev_title")) + "  "
         for dev in st["devices"]:
@@ -7668,23 +7723,29 @@ def usage_panel(st, width, big=False, tight=False):
 
 
 def daily_panel(st, width):
-    """寬的花費分頁：訂閱每天的用量價值，一天一根直條，下面是金額和日期。不到兩天有用量就不畫。"""
+    """寬的花費分頁：訂閱每天的用量價值，一天一根直條，下面是日期、當天合計和每個來源各多少。
+    不到兩天有用量，或欄位放不下就不畫（usage_panel 會改用橫條）。"""
     daily = st.get("daily") or {}
     days = daily.get("days") or []
-    total = [sum(v) for v in zip(*(v for k, v in (daily.get("sources") or {}).items() if k in SUBSCRIPTION_SOURCES))]
-    if len(days) != len(total) or sum(v > 0 for v in total) < 2 or (width - 4) // len(days) < 7:
+    parts = [(k, v) for k, v in (daily.get("sources") or {}).items() if k in SUBSCRIPTION_SOURCES and any(v)]
+    total = [sum(v) for v in zip(*(v for _k, v in parts))]
+    names = [T("dc_total")] + [k.title() for k, _v in parts] if len(parts) > 1 else []
+    lw = max([vlen(x) + 1 for x in names] + [0])
+    if len(days) != len(total) or sum(v > 0 for v in total) < 2 or (width - 4 - lw) // len(days) < 7:
         return []
-    cw, rows, top = (width - 4) // len(days), 5, max(total)
-    money = lambda v: "-" if not v else "$%.2f" % v if v < 100 else "$" + fmt_tok(v)
+    cw, rows, top = (width - 4 - lw) // len(days), 5, max(total)
     lines = []
     for r in range(rows - 1, -1, -1):
         row = ""
         for v in total:
             n = max(0, min(8, max(1, int(round(v / top * rows * 8))) - r * 8)) if v > 0 else 0   # 這一列填幾個八分之一
             row += cell((("#" if n >= 4 or r == 0 and n else " ") if _ascii else " ▁▂▃▄▅▆▇█"[n]) * (cw - 2), cw)
-        lines.append(rgb(CYAN, row.rstrip()) if row.strip() else "")
-    lines.append(bold("".join(cell(money(v), cw) for v in total).rstrip()))
-    lines.append(dim("".join(cell(T("today") if i == len(days) - 1 else d[-5:], cw) for i, d in enumerate(days)).rstrip()))
+        lines.append(" " * lw + rgb(CYAN, row.rstrip()) if row.strip() else "")
+    money = lambda v: "$%.2f" % v if v < 100 else "$" + fmt_tok(v)
+    table = lambda name, vals: (cell(name, lw) + "".join(cell(money(v), cw) for v in vals)).rstrip()
+    lines.append(dim(" " * lw + "".join(cell(T("today") if i == len(days) - 1 else d[-5:], cw) for i, d in enumerate(days)).rstrip()))
+    lines.append(bold(table(names[0] if names else "", total)))
+    lines += [dim(table(name, v)) for name, (_k, v) in zip(names[1:], parts)]
     best = total.index(top)
     foot = T("dc_foot").replace("·", sym("·", "|")) % (fmt_usd(sum(total)), days[best][-5:], fmt_usd(top))
     return panel(bold(T("dc_title")), dim(T("d14")), lines, width, 0, foot=dim(foot))
@@ -8796,7 +8857,7 @@ def render_hud(st, width, height, frame, view):
         # 放不下時依序讓出：來源列併進框線、大數字、耗電說明，最後才是每日歷史
         for chart, hint_, big, tight in ((c, h, b, t) for c in charts for h in (len(energy_hint(st, width - 2)), 0)
                                          for b in (width >= 100, False) for t in (False, True)):
-            usage = usage_panel(st, width, big, tight)
+            usage = usage_panel(st, width, big, tight, history=not chart)
             if len(usage) + len(chart) + len(rest) + hint_ <= room:
                 break
         body += usage + chart + rest

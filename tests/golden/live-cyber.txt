@@ -51,9 +51,13 @@
 │                                                                                                  │
 │  API VALUE · MONTH TO DATE  $15.50 · today $11.50                                                │
 │  Claude Code    $14.40 · monthly fee not set (computai --setup)                                  │
-│    last 14 days ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣤⠀⠀⣿ $0-$10.40  Peak $10.40 on 09-21 · today $10.40 worth              │
 │  Codex           $1.10 · monthly fee not set (computai --setup)                                  │
-│    last 14 days ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀ $0-$10.40  Peak $1.10 on 09-21 · today $1.10 worth                │
+│  last 14 days  █ Claude Code today $10.40  ▒ Codex today $1.10                                   │
+│  09-08                   $0.00   09-13                   $0.00   09-18 ██████            $4.00   │
+│  09-09                   $0.00   09-14                   $0.00   09-19                   $0.00   │
+│  09-10                   $0.00   09-15                   $0.00   09-20                   $0.00   │
+│  09-11                   $0.00   09-16                   $0.00   09-21 ██████████████▒▒ $11.50   │
+│  09-12                   $0.00   09-17                   $0.00                                   │
 │  Local models   438k tokens · free apart from electricity · ≈ $0.67 at API prices                │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ API value is for comparison only                                                                 │
