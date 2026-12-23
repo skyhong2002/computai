@@ -5,8 +5,8 @@
 ╭─ LIMITS ─────────────────────────────────────────────────────────────────────────────────────────── 1 nearly used up ╮
 │ ▀▀▀▀█                Codex weekly limit     resets 8h20m   █▀▀▀▀ ▄▀▀▀▄          Claude Code 5-hour limit             │
 │   ▄▀                 █|░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   ▀▀▀▀▄ ▀▄▄▄▀          ███████████████|████░░░░░░░░░░░░░░░  │
-│  █                   at this pace about 98% by the reset   ▄   █ █   █          ● on pace · at this pace about 74%   │
-│  ▀    % LEFT         in 8h20m                               ▀▀▀   ▀▀▀  % LEFT   by the reset in 2h10m                │
+│  █                   ~2% left at reset in 8h20m            ▄   █ █   █          ● on pace · ~26% left at reset in    │
+│  ▀    % LEFT                                                ▀▀▀   ▀▀▀  % LEFT   2h10m                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ TODAY ───────────────────╮ ╭─ THIS MONTH ─── pay $0/mo ╮ ╭─ LOCAL INFERENCE ─── busy ╮ ╭─ POWER ─────── 2 machines ╮
 │ $ ▄█    ▄█                │ │ $ ▄█   █▀▀▀▀              │ │ ▄▀▀▀▄                     │ │   ▄█  ▀▀▀▀▄  ▄█           │

@@ -4974,7 +4974,7 @@ def dial(frac, cols=18, rows=8, color=None, track=None, label_big="", sub="", su
         for i, ln in enumerate(big):
             cv.put(c0, rows // 2 - 2 + i, ln, color, True)
     if sub:
-        cv.put(max(0, (cols - vlen(sub)) // 2), rows - 1, sub, sub_color or GREY)
+        cv.put(max(0, (cols - vlen(sub)) // 2), rows - 1, sub, sub_color or theme().get("meta", GREY))
     return cv.lines()
 
 
@@ -5828,7 +5828,7 @@ def dashboard_state(db):
                          "plan_missing": x.get("plan_missing", False),
                          "subscription": x["source"] in SUBSCRIPTION_SOURCES} for x in s["sources"]],
             "total_cost_usd": s["total_cost_usd"], "unpriced_models": s["unpriced_models"],
-            "limits": current_limits(db), "machines": latest_samples(db, t),
+            "limits": sorted(current_limits(db), key=limit_priority), "machines": latest_samples(db, t),
             "energy": energy, "cloud": latest_cloud(db), "daily": daily_costs(db, 14, t),
             "forecast": forecast(db, t, month_machines=energy),
             "alerts": machine_alerts() + idle_alerts(db, t) + cloud_alerts(db, t)}
@@ -6245,7 +6245,7 @@ UI = {
         "lc_model": "model", "lc_power": "power/1M", "lc_hw": "+hw/1M", "lc_x": "%gx cheaper",
         "lc_bench": "(from --bench)", "lc_per": "per 1M tokens; vs = how many times cheaper than the API model, / = break-even tokens a month with hardware",
         "lc_unknown": "- = power unknown for that machine; set its watts (computai --doctor) or run computai --bench",
-        "lc_saved": "This month local models saved you %s (at %s prices) and used %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
+        "lc_saved": "This month local models saved you %s (50/50 input and output at %s prices, less electricity) and used %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
         "lc_light": "If this month's %(n)d light requests had gone to %(model)s on %(machine)s: %(usd)s at API prices "
                     "and %(quota)s of your subscription usage saved, for %(elec)s of electricity",
         "lc_missing": "no exact price for %s in prices.ini, so it is not compared (add a section for it)",
@@ -6294,7 +6294,7 @@ UI = {
         "nt_test": "Notifications work. You will hear from ComputAI when a limit runs low, runs out or resets.",
         "l_title": "LOCAL MODELS", "l_state": "state", "l_now": "now", "l_today": "today", "l_month": "month",
         "l_sum": "Local tokens today %s, this month %s", "l_worth": " - worth %s at API prices, electricity about %s",
-        "l_foot": "value at %s API prices; Ollama counts need computai --proxy in front of it",
+        "l_foot": "Actual input and output at %s prices. Ollama needs computai --proxy.",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
         "tab_spend": "SPEND", "tab_attention": "ATTENTION", "more_in_tab": "more in tab 5",
         "scroll_keys": "j/k scroll · f/b page · g/G ends · q quit",
@@ -6304,13 +6304,13 @@ UI = {
         "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
         "h_busy": "%d machine(s) generating", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
         "q_title": "LIMITS", "q_wait": "resets in %s",
-        "q_eta": "at this pace it runs out in %s (resets in %s)", "q_proj": "at this pace about %(pct)d%% by the reset in %(reset)s",
+        "q_eta": "May run out in %s (reset in %s)", "q_proj": "~%(pct)s at reset in %(reset)s",
         "q_unlinked": "limits not connected yet: install and log in to the claude CLI and they are read automatically, or set Claude Code's statusLine to `computai --statusline`",
         "q_unlinked_codex": "limits not connected yet: install and log in to the codex CLI and they are read automatically",
         "q_none": "no limits yet: install and log in to the claude or codex CLI and they are read automatically",
-        "q_foot": "\u2503 = time left in the window; a bar shorter than it is burning faster than time",
-        "q_foot_used": "\u2503 = how much of the window has passed; a bar beyond it is burning faster than time",
-        "v_early": "%s %s may run out in %s before the reset in %s",
+        "q_foot": "\u2503 time left. Shorter bar = ahead of pace.",
+        "q_foot_used": "\u2503 time elapsed. Longer bar = ahead of pace.",
+        "v_early": "%s %s may run out in %s (reset in %s)",
         "v_ok": "ALL CLEAR", "v_warn": "WATCH", "v_fail": "ALERT", "v_more": "+%d more",
         "h_limits": "LIMITS", "hm_today": "TODAY", "hm_month": "THIS MONTH", "h_local": "LOCAL INFERENCE", "hm_power": "POWER",
         "h_nodes": "MACHINES", "h_attention": "NEEDS ATTENTION", "h_mix": "USAGE MIX", "h_fail": "CRITICAL", "h_warn": "WARNING",
@@ -6501,7 +6501,7 @@ UI = {
         "lc_model": "模型", "lc_power": "電費/1M", "lc_hw": "+折舊/1M", "lc_x": "便宜 %g 倍",
         "lc_bench": "（--bench 估的）", "lc_per": "每 100 萬 token；vs = 比那個 API 模型便宜幾倍，/ = 算上硬體時每個月要跑多少 token 才打平",
         "lc_unknown": "- = 那台機器的功耗不知道；設定瓦數（computai --doctor）或跑 computai --bench",
-        "lc_saved": "這個月本地模型替你省了 %s（照 %s 的價格），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
+        "lc_saved": "這個月本地模型替你省了 %s（以 %s 價格、輸入輸出各半扣除電費估算），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
         "lc_light": "這個月 %(n)d 個輕量請求如果都丟給 %(machine)s 上的 %(model)s：省下 API 價格 %(usd)s、"
                     "訂閱用量的 %(quota)s，只花 %(elec)s 的電",
         "lc_missing": "prices.ini 裡沒有 %s 的價格（要完全同名），所以沒有比較；加一節就會出現",
@@ -6550,7 +6550,7 @@ UI = {
         "nt_test": "通知可以用了。額度快用完、用完、重置的時候，ComputAI 會告訴你。",
         "l_title": "本地模型", "l_state": "狀態", "l_now": "現在", "l_today": "今天", "l_month": "本月",
         "l_sum": "本地今天 %s token、本月 %s", "l_worth": "，照 API 價格值 %s，電費約 %s",
-        "l_foot": "價值照 %s 的 API 價格算；Ollama 要在前面接 computai --proxy 才數得到",
+        "l_foot": "依實際輸入和輸出量換算 %s API 價值；Ollama 要在前面接 computai --proxy 才數得到",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
         "tab_spend": "花費", "tab_attention": "注意", "more_in_tab": "其他在分頁 5",
         "scroll_keys": "j/k 捲動 · f/b 翻頁 · g/G 首尾 · q 離開",
@@ -6560,12 +6560,12 @@ UI = {
         "h_today": "今天用量價值", "h_month": "本月 %s", "h_rate": "本地推論 tok/s",
         "h_busy": "%d 台正在推論", "h_power": "目前功耗 (W)", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
         "q_title": "額度", "q_wait": "%s 後重置",
-        "q_eta": "照目前速度 %s 後用完（%s 後才重置）", "q_proj": "照目前速度，%(reset)s 後重置時約 %(pct)d%%",
+        "q_eta": "照目前速度 %s 後用完（%s 後才重置）", "q_proj": "%(reset)s 後重置時預計%(pct)s",
         "q_unlinked": "額度還沒接上：裝好並登入 claude 程式就會自動讀，或把 Claude Code 的 statusLine 設成 computai --statusline",
         "q_unlinked_codex": "額度還沒接上：裝好並登入 codex 程式就會自動讀",
         "q_none": "還沒有額度資料：裝好並登入 claude 或 codex 程式就會自動讀",
-        "q_foot": "\u2503 標出這個週期還剩多少時間；長條比它短，代表用得比時間快",
-        "q_foot_used": "\u2503 標出這個週期過了多久；長條超過它，代表用得比時間快",
+        "q_foot": "\u2503 剩餘時間。長條較短表示用得比時間快",
+        "q_foot_used": "\u2503 已過時間。長條較長表示用得比時間快",
         "v_early": "%s %s可能在 %s 後用完，%s 後才重置",
         "v_ok": "一切正常", "v_warn": "注意", "v_fail": "警告", "v_more": "另外還有 %d 件",
         "h_limits": "額度", "hm_today": "今天", "hm_month": "本月", "h_local": "本地推論", "hm_power": "功耗",
@@ -6824,11 +6824,9 @@ def limit_label(name):
 def limit_note(r):
     """額度下面那一行：已用完就講重置時間，用太快就講幾點用完，不然講重置時大約到幾 %。
     資料太舊時後面加上「幾小時前看到的」，提醒這不一定是現在的數字。"""
-    note = _limit_note(r)
     if (r.get("age") or 0) > LIMIT_STALE:
-        old = dim(T("q_seen") % fmt_dur(r["age"]))
-        note = (note + dim(" \u00b7 ") + old) if note else old
-    return note
+        return rgb(AMBER, T("q_seen") % fmt_dur(r["age"]))
+    return _limit_note(r)
 
 
 _reset_credits = {}   # 來源 -> 還有幾次提早重置可以用（dashboard_state 時填）
@@ -6842,10 +6840,10 @@ def _limit_note(r):
     reset = fmt_dur(r["resets_in"]) if r.get("resets_in") is not None else None
     if used >= LIMIT_FAIL:
         return rgb(RED, T("q_wait") % reset) if reset else ""
-    if r.get("eta_full"):
+    if reset and r.get("eta_full") is not None and r["eta_full"] < r["resets_in"]:
         return rgb(AMBER, T("q_eta") % (fmt_dur(r["eta_full"]), reset))
-    if r.get("projected_pct") is not None:
-        return dim(T("q_proj") % {"pct": r["projected_pct"], "reset": reset})
+    if reset and r.get("projected_pct") is not None:
+        return dim(T("q_proj") % {"pct": pct_word(min(100, r["projected_pct"])), "reset": reset})
     return dim(T("resets") % reset) if reset else ""
 
 
@@ -6883,7 +6881,7 @@ def hero_panel(st, width, frame=0):
     """[01] 最上面的大字讀數：每個額度一格（大字百分比、粗量表、速度），加上今天的用量價值和本地推論速度。
     最重要的數字最大——這是整個畫面的主角。"""
     tiles = []
-    limits = sorted(st["limits"], key=lambda r: -(r["used_percent"] or 0))
+    limits = sorted(st["limits"], key=limit_priority)
     tw = 26
     for r in limits:
         used = r["used_percent"] or 0
@@ -6921,8 +6919,9 @@ def hero_panel(st, width, frame=0):
                 lines.append(" %s  %s" % (bold(name) if i == 0 else " " * vlen(name), dim(ln)))
     if not limits and not any(x["source"] in SUBSCRIPTION_SOURCES for x in st["sources"]):   # 一個額度都沒有：說怎麼接
         lines += [""] + [" " + dim(ln) for ln in wrap(T("q_none"), max(20, width - 6))]
-    full = sum(1 for r in limits if (r["used_percent"] or 0) >= LIMIT_FAIL)
-    high = sum(1 for r in limits if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
+    fresh = [r for r in limits if (r.get("age") or 0) <= LIMIT_STALE]
+    full = sum(1 for r in fresh if (r["used_percent"] or 0) >= LIMIT_FAIL)
+    high = sum(1 for r in fresh if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
     state = rgb(RED, T("n_used_up") % full) if full else rgb(AMBER, T("n_high") % high) if high else ""
     foot = dim(T("q_foot" if _limit_view == "left" else "q_foot_used").replace("\u2503", sym("\u2503", "|"))) if any(r.get("elapsed_pct") is not None for r in limits) else ""
     return panel(ptitle(1, T("q_title")), state, lines, width, 0, foot=foot, level="fail" if full else None)
@@ -6942,11 +6941,11 @@ def quota_panel(st, width):
     """額度：每個訂閱的每個視窗一條粗量表，後面是大大的百分比，下一行用白話講速度和重置時間。
     有用量卻沒有額度資料的訂閱（通常是 Claude 沒接 statusLine）也列出來，告訴你怎麼接。"""
     lines = []
-    limits = sorted(st["limits"], key=lambda r: (r["source"], r["window_minutes"] or 0))
+    limits = sorted(st["limits"], key=limit_priority)
     have = {r["source"] for r in limits}
     names = {id(r): "%s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"])) for r in limits}
     name_w = min(28, max([vlen(n) for n in names.values()] + [12]))
-    gw = max(10, min(48, width - name_w - 14))
+    gw = max(6, min(48, width - name_w - 17))
     for r in limits:
         used = r["used_percent"] or 0
         lv = limit_level(used)
@@ -6956,14 +6955,18 @@ def quota_panel(st, width):
         lines.append(" %s %s  %s" % (cell(name, name_w), limit_gauge(r, gw), pct))
         note = limit_note(r)
         if note:
-            lines.append(" " * (name_w + 2) + note)
+            indent = " " * (name_w + 2)
+            lines.extend(indent + ln for ln in wrap_colored(note, width - len(indent) - 4))
     for x in st["sources"]:
         if x["source"] in SUBSCRIPTION_SOURCES and x["source"] not in have:
-            lines.append(" %s %s" % (cell(T("src").get(x["source"], x["source"]), name_w), dim(unlinked_hint(x["source"]))))
+            name = cell(T("src").get(x["source"], x["source"]), name_w)
+            for i, ln in enumerate(wrap(unlinked_hint(x["source"]), width - name_w - 6)):
+                lines.append(" %s %s" % (name if not i else " " * name_w, dim(ln)))
     if not lines:
         return []
-    full = sum(1 for r in limits if (r["used_percent"] or 0) >= LIMIT_FAIL)
-    high = sum(1 for r in limits if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
+    fresh = [r for r in limits if (r.get("age") or 0) <= LIMIT_STALE]
+    full = sum(1 for r in fresh if (r["used_percent"] or 0) >= LIMIT_FAIL)
+    high = sum(1 for r in fresh if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
     state = rgb(RED, T("n_used_up") % full) if full else rgb(AMBER, T("n_high") % high) if high else ""
     foot = dim(T("q_foot" if _limit_view == "left" else "q_foot_used").replace("\u2503", sym("\u2503", "|"))) if any(r.get("elapsed_pct") is not None for r in limits) else ""
     return panel(bold(T("q_title")), state, lines, width, 0, foot=foot, level="fail" if full else None)
@@ -7098,18 +7101,19 @@ def alerts_panel(st, width):
     warn_ = "!" if _ascii else "⚠"
     lines = []
     worst = None
-    for a in sorted(st["alerts"], key=lambda a: alert_level(a) != "fail"):  # 嚴重的在前
-        lv = alert_level(a)
+    items = verdict(dict(st, alerts=[]))["items"]
+    items.extend((alert_level(a), a["message"]) for a in st["alerts"])
+    for lv, message in sorted(items, key=lambda item: item[0] != "fail"):
         worst = worst or lv
-        for i, ln in enumerate(wrap(a["message"], max(20, width - 6))):
+        for i, ln in enumerate(wrap(message, max(20, width - 6))):
             lines.append(" %s %s" % (rgb(tone(lv) if theme().get("flat") else RED, warn_) if i == 0 else " ", ln))
     if not lines:
         lines = [" " + rgb(GREEN, sym("\u25cf ", "* ") + T("clear"))] if theme().get("flat") else [dim(" " + T("clear"))]
-    count = "%d" % len(st["alerts"]) if st["alerts"] else ""
+    count = str(len(items)) if items else ""
     if theme().get("flat"):
         return panel(ptitle(5, T("alerts")), rgb(tone(worst), count) if count else "", lines, width, 0,
                      level="fail" if worst == "fail" else None)
-    return panel(bold(T("alerts")), dim(count) if count else "", lines, width, 100 if st["alerts"] else 0)
+    return panel(bold(T("alerts")), dim(count) if count else "", lines, width, 100 if items else 0)
 
 
 def alert_level(a):
@@ -7151,11 +7155,23 @@ LIMIT_STALE = 6 * 3600   # 額度只有在用 Claude／Codex 時才會更新；�
 QUOTA_PANEL = True  # 額度有自己的面板（quota_panel），訂閱面板就只講錢
 
 
+def limit_priority(r):
+    """先列新鮮且已耗盡的額度，再依預計耗盡時間，最後才比用量。"""
+    used = r["used_percent"] or 0
+    if (r.get("age") or 0) > LIMIT_STALE:
+        return (3, -used)
+    if used >= LIMIT_FAIL:
+        return (0, -used)
+    if r.get("eta_full") is not None and r["eta_full"] < (r.get("resets_in") or 0):
+        return (1, r["eta_full"])
+    return (2, -used)
+
+
 def verdict(st):
     """畫面最上面那一句：現在有沒有事。回傳等級（ok／warn／fail）、等級的字、
     依嚴重程度排好的事情清單（每件是 (等級, 白話句子)）。終端機和網頁共用這一份判斷。"""
     items = []
-    for r in st.get("limits") or []:
+    for r in sorted(st.get("limits") or [], key=limit_priority):
         used = r["used_percent"] or 0
         src, win = T("src").get(r["source"], r["source"]), limit_label(r["name"])
         reset = fmt_dur(r["resets_in"]) if r.get("resets_in") is not None else None
@@ -7163,6 +7179,8 @@ def verdict(st):
             items.append(("warn", T("v_used_up_old") % (src, win, fmt_dur(r["age"]))))
         elif used >= LIMIT_FAIL:
             items.append(("fail", T("v_used_up") % (src, win, reset) if reset else T("v_used_up_nr") % (src, win)))
+        elif used >= LIMIT_WARN and (r.get("age") or 0) > LIMIT_STALE:
+            items.append(("warn", "%s %s %s (%s)" % (src, win, pct_word(used), T("q_seen") % fmt_dur(r["age"]))))
         elif used >= LIMIT_WARN:
             k = "v_low" if _limit_view == "left" else "v_high"
             items.append(("warn", T(k + "_r") % (src, win, round(shown_pct(used)), reset) if reset
@@ -7217,7 +7235,7 @@ def ticker(st, width, frame=0):
     for m in st["machines"]:
         if m["ai_active"]:
             items.append("%s %s" % (m["machine"], T("t_gen") % m["recent"]["tok_s"] if m["recent"]["tok_s"] else T("busy")))
-    for r in sorted(st["limits"], key=lambda r: -(r["used_percent"] or 0)):
+    for r in sorted(st["limits"], key=limit_priority):
         txt = "%s %s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]), pct_word(r["used_percent"]))
         if r.get("resets_in") is not None:
             txt += sym(" \u00b7 ", " - ") + T("resets") % fmt_dur(r["resets_in"])
@@ -7316,6 +7334,9 @@ def verdict_line(v, width):
     rows = wrap(v["items"][0][1], max(20, width - vlen(lead) - 1))
     if len(rows) == 1 and vlen(lead + text) <= width:
         return lead + text
+    if more and vlen(lead + rows[-1] + more) <= width:
+        rows[-1] += more
+        more = ""
     pad_ = " " * vlen(lead)
     return "\n".join((lead if i == 0 else pad_) + rgb(tone(v["level"]), r) for i, r in enumerate(rows)) + \
         ("\n" + pad_ + more.lstrip(" \u00b7|").strip() if more else "")
@@ -7424,12 +7445,12 @@ def limit_station(r, width):
     side.append("")
     if r.get("resets_in") is not None:
         side.append(dim("\u21bb RESET ") + bold(rgb(CYAN, fmt_dur(r["resets_in"]))))
-    if used < LIMIT_FAIL and r.get("eta_full"):
+    if (r.get("age") or 0) > LIMIT_STALE:
+        side.append(rgb(AMBER, T("q_seen") % fmt_dur(r["age"])))
+    elif used < LIMIT_FAIL and r.get("eta_full"):
         side.append(rgb(AMBER, sym("\u25b2 ", "! ") + "EMPTY IN " + fmt_dur(r["eta_full"])))
     elif used < LIMIT_FAIL and r.get("projected_pct") is not None:
         side.append(dim("\u25b8 " + ("LEFT" if _limit_view == "left" else "USED") + " AT RESET ") + bold("%d%%" % round(shown_pct(min(100, r["projected_pct"])))))
-    if (r.get("age") or 0) > LIMIT_STALE:
-        side.append(dim(T("q_seen") % fmt_dur(r["age"])))
     return side_by_side_many([d, side], 3)
 
 
@@ -7455,8 +7476,9 @@ def local_gauges(st, width):
         return []
     rate = sum(r["tok_s"] or 0 for r in rows)
     d = dial(min(1.0, rate / 300.0), 20, 8, GREEN, GREY, "%d" % round(rate), "TOK/S")
-    big = ["", dim("MONTH TOKENS")] + [bold(rgb(CYAN, x)) for x in bigtext(fmt_tok(lo["month_tokens"]).upper())] + \
-          ["", dim("\u2248 ") + bold(rgb(GREEN, fmt_usd(lo.get("api_usd") or 0))) + dim(" FREE")]
+    tokens = fmt_tok(lo["month_tokens"])
+    big = ["", dim("MONTH TOKENS")] + big_value(tokens.rstrip("kMB"), tokens[len(tokens.rstrip("kMB")):], CYAN) + \
+          ["", dim(T("w_at_api") + " ") + bold(fmt_usd(lo.get("api_usd")))]
     top = max([r["month_tokens"] or 0 for r in rows] + [1])
     bw = max(8, min(30, width - 80))
     bars = [""]
@@ -7473,7 +7495,7 @@ def local_gauges(st, width):
 
 def render_limits_hud(st, width):
     """額度分頁：每個額度一座大錶盤，寬度夠就兩座並排。沒接上的訂閱給一個空錶盤和接法。"""
-    limits = sorted(st["limits"], key=lambda r: (r["source"], r["window_minutes"] or 0))
+    limits = sorted(st["limits"], key=limit_priority)
     have = {r["source"] for r in limits}
     col = (width - 2) // 2 if width >= 140 and len(limits) > 1 else width
     cards = [limit_station(r, col - 4) for r in limits]
@@ -7642,7 +7664,9 @@ def limit_hero(r, width, bw=None):
     reset = dim(T("m_resets") % fmt_dur(r["resets_in"])) if r.get("resets_in") is not None else ""
     head = name + " " * max(1, rw - vlen(name) - vlen(reset)) + reset if vlen(name) + vlen(reset) + 1 <= rw else name
     note = limit_note(r) or ""
-    if used < LIMIT_FAIL and not r.get("eta_full") and lv == "brand":
+    if (r.get("age") or 0) > LIMIT_STALE:
+        note = rgb(AMBER, "! ") + note
+    elif used < LIMIT_FAIL and not r.get("eta_full") and lv == "brand":
         note = rgb(GREEN, sym("\u25cf ", "* ") + T("m_pace")) + (dim(" \u00b7 ") + note if note else "")
     elif r.get("eta_full") and used < LIMIT_FAIL:
         note = rgb(AMBER, sym("\u25b2 ", "! ")) + note
@@ -7680,7 +7704,7 @@ def render_mission(st, width, height, frame):
     f = st["forecast"]
     down = sum(1 for a in st["alerts"] if a["kind"] == "machine_unreachable")
     # ── 額度橫幅 ──
-    limits = sorted(st["limits"], key=lambda r: -(r["used_percent"] or 0))
+    limits = sorted(st["limits"], key=limit_priority)
     have = {r["source"] for r in limits}
     unl = [x for x in st["sources"] if x["source"] in SUBSCRIPTION_SOURCES and x["source"] not in have]
     compact = height is not None and height < 32
@@ -7717,11 +7741,12 @@ def render_mission(st, width, height, frame):
         hint = T("src").get(x["source"], x["source"]) + " · " + T("m_unlinked") + " — " + T("h_link_" + x["source"])
         body.extend(dim(ln) for ln in wrap(hint, width - 4))
     body = [ln for k, ln in enumerate(body) if not (ln == "" and (k == 0 or body[k - 1] == ""))]
-    full = sum(1 for r in limits if (r["used_percent"] or 0) >= LIMIT_FAIL)
-    high = sum(1 for r in limits if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
-    early = sum(1 for r in limits if r.get("eta_full") and (r["used_percent"] or 0) < LIMIT_FAIL)
+    fresh = [r for r in limits if (r.get("age") or 0) <= LIMIT_STALE]
+    full = sum(1 for r in fresh if (r["used_percent"] or 0) >= LIMIT_FAIL)
+    high = sum(1 for r in fresh if LIMIT_WARN <= (r["used_percent"] or 0) < LIMIT_FAIL)
+    early = any(limit_priority(r)[0] == 1 for r in limits)
     state = rgb(RED, T("n_used_up") % full) if full else rgb(AMBER, T("n_high") % high) if high else \
-        rgb(AMBER, T("h_early")) if early else rgb(GREEN, T("m_ok"))
+        rgb(AMBER, T("h_early")) if early else rgb(AMBER, T("w_stale")) if len(fresh) < len(limits) else rgb(GREEN, T("m_ok"))
     out += mpanel(tag(T("h_limits")), body or [dim(x) for x in wrap(T("q_none"), width - 4)],
                   width, state if limits else "", level="fail" if full else None)
     # ── 四塊數字卡 ──
@@ -7949,6 +7974,8 @@ def render_hud(st, width, height, frame, view):
         right = panel(ptitle(4, T("tab_attention")), "", att, col, 0)
         body += side_by_side(left, right) if col < width else left + right
     elif view == "limits" and not _ascii:
+        if height and len(st["limits"]) * 12 > height - len(head) - 2:
+            body += quota_panel(st, width)
         body += render_limits_hud(st, width)
     elif view == "limits":
         body += hero_panel(st, width, frame)
@@ -8059,8 +8086,9 @@ def render_live(st, width=100, color=False, ascii_=False, height=None, theme_nam
             bits.append(rgb(GREEN, "%s tok/s" % rate))
         if st["cloud"]:
             bits.append("cloud " + rgb(MAG, fmt_usd(billing) + "/h"))
-        left = [" " + (ptitle(2, T("compute")) if theme().get("flat") else bold(T("compute"))) + "  " +
-                dim(sym(" \u00b7 ", " | ")).join(bits)] + left
+        title = ptitle(2, T("compute")) if theme().get("flat") else bold(T("compute"))
+        summary = title + "  " + dim(sym(" \u00b7 ", " | ")).join(bits)
+        left = ([" " + summary] if vlen(summary) < col else [" " + ln for ln in wrap_colored(summary, col - 1)]) + left
     body = side_by_side(left, right) if two else left + right
     quota = hero_panel(st, width, frame) if theme().get("flat") else quota_panel(st, width)
     body = quota + ([""] if quota else []) + body  # 額度最重要，放在最上面、整個寬度
@@ -8733,7 +8761,7 @@ function localCard(st) {   // 本地模型：每個模型一列，狀態、現�
 }
 
 function quotaCard(st) {   // 額度：粗量表、大百分比、白線標出週期過了多久，下一行講速度
-  const rows = [...st.limits].sort((a, b) => a.source.localeCompare(b.source) || (a.window_minutes || 0) - (b.window_minutes || 0));
+  const rows = st.limits;   // dashboard_state 已依耗盡時間排序
   const have = new Set(rows.map((r) => r.source));
   const foot = st.limit_view === "used" ? t.q_foot_used : t.q_foot;
   const kids = rows.map((r) => {
@@ -8747,8 +8775,8 @@ function quotaCard(st) {   // 額度：粗量表、大百分比、白線標出�
     const old = r.age > 21600 ? fmt(t.q_seen, dur(r.age)) : "";   // 太久沒更新：標出是幾小時前看到的
     if (r.used_percent >= 99.5) { note = reset ? fmt(t.q_wait, reset) : ""; cls += " lv-fail"; }
     else if (!old && reset && r.eta_full != null && r.eta_full < r.resets_in) { note = fmt(t.q_eta, dur(r.eta_full), reset); cls += " lv-warn"; }
-    else if (!old && reset && r.projected_pct != null) note = fmtn(t.q_proj, {pct: r.projected_pct, reset: reset});
-    if (old) note = note ? `${note} · ${old}` : old;
+    else if (!old && reset && r.projected_pct != null) note = fmtn(t.q_proj, {pct: fmt(left ? t.pct_left : t.used_pct, left ? Math.max(0, 100 - r.projected_pct) : Math.min(100, r.projected_pct)), reset});
+    if (old) { note = old; cls = "n lv-warn"; }
     return el("div", {class: "q"}, el("span", {class: "lab"}, `${t.src[r.source] || r.source} ${winLabel(r.name)}`), g,
               el("span", {class: "p" + (lv ? " lv-" + lv : "")}, r.used_percent >= 99.5 ? t.used_up : fmt(left ? t.pct_left : t.used_pct, Math.round(shown))),
               note ? el("span", {class: cls}, note) : null);
@@ -8756,7 +8784,8 @@ function quotaCard(st) {   // 額度：粗量表、大百分比、白線標出�
   for (const s of st.sources) if (s.subscription && !have.has(s.source))
     kids.push(el("div", {class: "q"}, el("span", {class: "lab"}, t.src[s.source] || s.source), el("span", {class: "n"}, s.source === "codex" ? t.q_unlinked_codex : t.q_unlinked)));
   if (!kids.length) return [];
-  const full = rows.filter((r) => r.used_percent >= 99.5).length, high = rows.filter((r) => r.used_percent >= 80 && r.used_percent < 99.5).length;
+  const fresh = rows.filter(r => !(r.age > 21600));
+  const full = fresh.filter(r => r.used_percent >= 99.5).length, high = fresh.filter(r => r.used_percent >= 80 && r.used_percent < 99.5).length;
   $("#quota").classList.toggle("fail", full > 0);
   return [hd(t.q_title, full ? fmt(t.n_used_up, full) : high ? fmt(t.n_high, high) : null, full ? "fail" : high ? "warn" : null),
           el("div", {class:"windows"}, ...kids), rows.some((r) => r.elapsed_pct != null) ? ft(foot) : null].filter(Boolean);

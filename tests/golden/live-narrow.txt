@@ -4,11 +4,11 @@
  today's usage worth $11.50
 
 ╭── LIMITS ──────────────────────────────────────────────────────────── 1 nearly used up ╮
-│ Claude Code 5-hour limit ████████████████████|███████░░░░░░░░░░░░░░░░░░░░  58% left    │
-│                          at this pace about 74% by the reset in 2h10m                  │
 │ Codex weekly limit       ██|░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  7% left     │
-│                          at this pace about 98% by the reset in 8h20m                  │
-╰── ┃ = time left in the window; a bar shorter than it is burning faster than time ──────╯
+│                          ~2% left at reset in 8h20m                                    │
+│ Claude Code 5-hour limit ████████████████████|███████░░░░░░░░░░░░░░░░░░░░  58% left    │
+│                          ~26% left at reset in 2h10m                                   │
+╰── ┃ time left. Shorter bar = ahead of pace. ───────────────────────────────────────────╯
 
  COMPUTE  2 machines · drawing 431 W now ······█▂█▂█▂ · GPU avg 56%
 ╭── NODE gpubox ◉ SSH AI ────────────────────────────────────── 2x nvidia · 410 W · 70°C ╮
@@ -38,8 +38,8 @@
 │ Usage value: $15.50 this month, $11.50 today (at API prices)                           │
 │ You will actually pay about $0.01 this month (plans + cloud + electricity)             │
 ╰────────────────────────────────────────────────────────────────────────────────────────╯
-╭── ALERTS ──────────────────────────────────────────────────────────────────────────────╮
-│ all clear                                                                              │
+╭── ALERTS ─────────────────────────────────────────────────────────────────────────── 1 ╮
+│ ⚠ Codex weekly limit has only 7% left - resets in 8h20m                                │
 ╰────────────────────────────────────────────────────────────────────────────────────────╯
 ╭── ADVICE ──────────────────────────────────────────────────────────────────────────────╮
 │ → Codex: example advice                                                                │

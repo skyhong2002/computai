@@ -24,6 +24,27 @@ class Verdict(unittest.TestCase):
         for change in (dict(age=21601), dict(eta_full=3600), dict(resets_in=None)):
             self.assertEqual(self.m.verdict({"limits": [dict(row, **change)]})["level"], "ok")
 
+    def test_earliest_exhaustion_heads_both_verdict_and_alerts(self):
+        self.m.set_style(False)
+        later = dict(lim("claude", "week", 65), eta_full=3000)
+        first = dict(lim("codex", "week", 50), eta_full=1200)
+        st = {"limits": [later, first], "alerts": [], "sources": []}
+        self.assertIn("Codex", self.m.verdict(st)["items"][0][1])
+        panel = "\n".join(self.m.alerts_panel(st, 72))
+        self.assertLess(panel.index("Codex"), panel.index("Claude"))
+        self.assertNotIn("all clear", panel.lower())
+        self.assertIn("1h00m", "\n".join(self.m.quota_panel(st, 72)))
+
+    def test_projected_percent_matches_display_mode_and_stops_when_old(self):
+        self.m.set_style(False)
+        r = dict(lim("claude", "5h", 45), projected_pct=81)
+        self.assertIn("19% left", self.m.limit_note(r))
+        self.m._limit_view = "used"
+        self.assertIn("81% used", self.m.limit_note(r))
+        old = dict(r, age=25000, eta_full=60)
+        self.assertNotIn("1m", self.m.limit_note(old))
+        self.assertNotIn("EMPTY IN", "\n".join(self.m.limit_station(old, 72)))
+
     def test_worst_first(self):
         st = {"limits": [lim("claude", "5h", 85), lim("codex", "week", 100, 18480)],
               "alerts": [{"kind": "idle_model", "machine": "mac", "message": "..."}],
