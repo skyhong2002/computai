@@ -211,7 +211,7 @@ class Plans(unittest.TestCase):
         report = self.m.report_data(self.db, start, end, label)
         for text in (self.m.render_analysis(report["analysis"]), self.m.render_report_text(report)):
             self.assertTrue(text.split("\n\n")[1].startswith("Conclusions\n  bill       $220.00 expected"), text)
-            order = [text.index(x) for x in ("KEEP Max 20x", "Downgrading to Max 5x would go over: about 180% of its week limit",
+            order = [text.index(x) for x in ("KEEP Max 20x", "Downgrading to Max 5x would go over: about 180% of its weekly limit",
                                              "Based on 1 limit reading, not a full 30 days", "Plan check: how", "20/5 capacity",
                                              "Month-end forecast: how", "Assumptions and data limits")]
             self.assertEqual(order, sorted(order))
@@ -254,7 +254,7 @@ class Plans(unittest.TestCase):
         text = self.report([sim])
         self.assertIn("KEEP Max 20x ($200.00/month) for now", text)
         self.assertNotIn("CAN DOWNGRADE", text)
-        self.assertIn("The week limit may run out in 4d0h (reset in 6d0h)", text)
+        self.assertIn("The weekly limit may run out in 4d0h (reset in 6d0h)", text)
 
     def test_advice_warns_about_early_depletion_and_explains_capacity(self):
         t = 10 * 86400
@@ -262,13 +262,18 @@ class Plans(unittest.TestCase):
                                         resets_at=t + 5 * 86400, window_minutes=10080)])
         analysis = self.report(self.m.simulate_plans(self.db, t=t))
         self.assertIn("KEEP Max 20x ($200.00/month), but slow down\n", analysis)
-        self.assertIn("The week limit may run out in ", analysis)
+        self.assertIn("The weekly limit may run out in ", analysis)
         self.assertLess(analysis.index("KEEP"), analysis.index("capacity"))
         self.assertIn("45% × 20/5 capacity = 180%", analysis)
         self.assertIn("target <90%", analysis)
         text = " ".join(x["text"] for x in self.m.insights(self.db, t=t))
         self.assertIn("keep Max 20x, but slow down: the weekly limit may run out early. Max 5x would go over (about 180%).", text)
         self.assertNotIn("fits that peak", text)
+        weekly = self.m.weekly(self.db, t)
+        self.assertIn("Max 5x would go over", " ".join(weekly.split()))
+        for line in weekly.splitlines():
+            if line.startswith(("> ", "  ")):
+                self.assertLessEqual(self.m.vlen(line), 100)
 
     def test_api_cheaper(self):
         self.m.add_usage(self.db, [dict(source="claude", uid="1", ts=100, model="claude-opus-5-5", output=100000)])

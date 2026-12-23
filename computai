@@ -4667,10 +4667,12 @@ def plan_conclusions(sims):
         rows, small, e = [text], smaller_plan(r) if kind == "keep" else None, r.get("early")
         if small:
             effect = "would go over" if small["projected_peak"] > 100 else "would leave at most 10% spare"
-            rows.append("Downgrading to %s %s: about %g%% of its %s limit" % (
-                small["name"], effect, small["projected_peak"], r["peak_window"]))
+            window = UI["en"]["win"].get(r["peak_window"], r["peak_window"] + " limit")
+            rows.append("Downgrading to %s %s: about %g%% of its %s" % (
+                small["name"], effect, small["projected_peak"], window))
         if e:
-            rows.append("The %s limit may run out in %s (reset in %s)" % (e["window"], fmt_dur(e["eta"]), fmt_dur(e["resets_in"])))
+            window = UI["en"]["win"].get(e["window"], e["window"] + " limit")
+            rows.append("The %s may run out in %s (reset in %s)" % (window, fmt_dur(e["eta"]), fmt_dur(e["resets_in"])))
         if kind != "unknown":
             rows.append("Based on " + plan_evidence(r))
         lines += ["  %-10s %s" % ("" if i else r["source"], row) for i, row in enumerate(rows)]
@@ -10923,7 +10925,9 @@ def weekly(db, t=None):
     lines = [T("wk_title") % (stamp(start), stamp(t)), "", "- " + T("wk_total") % fmt_usd(s["total_cost_usd"])]
     lines += ["! " + msg for _lv, msg in verdict({"limits": current_limits(db, t)})["items"]]
     lines += ["! " + a["message"] for a in idle_alerts(db, t) + cloud_alerts(db, t)]
-    lines += ["> " + x["text"] for x in insights(db, t)] + [""]
+    for x in insights(db, t):
+        lines.extend(wrap("> " + x["text"], 100, "  "))
+    lines.append("")
     for src in s["sources"]:
         top = ", ".join(m["model"] for m in src["models"][:2])
         fee = fmt_usd(src["cost_usd"])
