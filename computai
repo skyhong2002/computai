@@ -8839,26 +8839,26 @@ WEB_HTML = """<!doctype html>
 <noscript>Enable JavaScript to refresh the dashboard, or run <code>computai --once</code>.</noscript>
 <main hidden>
   <section id="start" class="card" hidden></section>
-  <section id="verdict" class="verdict" aria-live="polite"></section>
-  <div id="line"></div>
-  <div id="tiles" class="tiles"></div>
-  <section id="quota" class="card quota" hidden>
-    <div id="periods"></div>
-    <button type="button" id="expand" aria-controls="periods" aria-expanded="false" hidden></button>
+  <div id="overview" hidden>
+    <section id="verdict" tabindex="-1" class="verdict" aria-live="polite"></section>
+    <div id="line"></div>
+    <div id="tiles" class="tiles"></div>
+    <section id="quota" class="card quota" hidden>
+      <div id="periods"></div>
+      <button type="button" id="expand" aria-controls="periods" aria-expanded="false" hidden></button>
+    </section>
+    <section id="home" class="home"></section>
+    <div id="alerts"></div>
+  </div>
+  <section id="compute" aria-labelledby="h-compute" hidden>
+    <h2 class="sec" id="h-compute" tabindex="-1">Compute</h2>
+    <div id="machines" class="nodes"></div>
+    <div id="local"></div>
+    <div id="cloud"></div>
   </section>
-  <section id="home" class="home"></section>
-  <div id="alerts"></div>
-  <section class="cols">
-    <div>
-      <h2 class="sec" id="h-compute">Compute</h2>
-      <div id="machines" class="nodes"></div>
-      <div id="local"></div>
-      <div id="cloud"></div>
-    </div>
-    <div>
-      <h2 class="sec" id="h-usage">AI usage</h2>
-      <div id="usage"></div>
-    </div>
+  <section id="spend" aria-labelledby="h-usage" hidden>
+    <h2 class="sec" id="h-usage" tabindex="-1">AI usage</h2>
+    <div id="usage"></div>
   </section>
 </main>
 <footer id="foot"></footer>
@@ -8911,15 +8911,14 @@ body:has(#connection.warn:not([hidden],.initial)) header { position:static; }
 #start code { display:block; padding:10px 0; color:var(--accent); font-size:16px; }
 #start p { margin:12px 0; }
 #start p:last-child { margin-bottom:0; }
-#verdict, .sec, .cols { scroll-margin-top:88px; }
 @media (max-width:900px) {
   .brand span { display:none; }
   nav { width:100%; }
   nav a { text-align:center; flex:1; padding:10px 2px; font-size:13px; }
-  #verdict, .sec, .cols { scroll-margin-top:115px; }
 }
-@media (max-height:440px) { header { position:static; } #verdict, .sec, .cols { scroll-margin-top:8px; } }
-main { padding:12px 16px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+@media (max-height:440px) { header { position:static; } }
+main { padding:12px 16px; }
+#overview { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; }
 .tile { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
 .tile .k { color:var(--dim); font-size:12px; }
@@ -8928,11 +8927,14 @@ main { padding:12px 16px; display:grid; grid-template-columns:minmax(0,1fr); gap
 .alert { padding:6px 10px; border-radius:6px; margin:0 0 6px; border-left:4px solid var(--warn);
   background:color-mix(in srgb, var(--warn) 12%, var(--panel)); overflow-wrap:anywhere; }
 .alert.red { border-color:var(--red); background:color-mix(in srgb, var(--red) 14%, var(--panel)); }
-.cols { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
-@media (min-width: 1000px) { .cols { grid-template-columns:minmax(0,3fr) minmax(0,2fr); } }
-.cols .sec:target { border-inline-start:3px solid var(--accent); padding-inline-start:8px; }
 .att .schedule { display:flex; flex-wrap:wrap; gap:2px 16px; margin-top:3px; font-size:12px; }
-h2.sec { margin:0 0 8px; font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.1em; }
+h2.sec { margin:2px 0 12px; font-size:18px; line-height:1.4; }
+#usage { display:grid; gap:12px; align-items:start; }
+#usage > .card { margin-bottom:0; }
+@media (min-width:960px) { #usage { grid-template-columns:minmax(0,2fr) minmax(0,3fr); } }
+#machines { margin-bottom:12px; }
+#verdict, h2.sec { scroll-margin-top:120px; }
+@media print { main:not([hidden]) > #start[hidden] ~ [hidden] { display:block !important; } }
 .nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:12px; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px;
   margin-bottom:12px; min-width:0; }
@@ -9040,7 +9042,6 @@ html[data-theme="cyber"] body { font-size:13px; }
 html[data-theme="cyber"] header { background:var(--bg); }
 html[data-theme="cyber"] .brand { letter-spacing:.22em; }
 html[data-theme="cyber"] .brand span { letter-spacing:.02em; }
-html[data-theme="cyber"] h2.sec { color:var(--text); font-size:11px; letter-spacing:.16em; }
 html[data-theme="cyber"] .card, html[data-theme="cyber"] .tile { border-radius:6px; }
 html[data-theme="cyber"] .card .hd .t { font-size:11px; text-transform:uppercase; letter-spacing:.14em; }
 html[data-theme="cyber"] .card .hd .t .name { font-size:14px; text-transform:none; letter-spacing:0; }
@@ -9087,7 +9088,7 @@ html[data-theme="cyber"] .src .cost { color:var(--text); font-size:14px; }
 html[data-theme="cyber"] .svc .k { color:var(--text); }
 html[data-theme="cyber"] .gpu, html[data-theme="cyber"] .svc { border-top-style:solid; }
 main { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.cols > div, .hd > *, .src .top > *, .donut li > * { min-width:0; }
+.hd > *, .src .top > *, .donut li > * { min-width:0; }
 .verdict a { margin-left:auto; padding:4px 10px; }
 #attention { scroll-margin-top:120px; }
 .donut { gap:12px; }
@@ -9117,7 +9118,7 @@ table.mt .node-name { white-space:normal; }
   .quota .g { height:8px; }
   .quota .hd { margin-bottom:0; }
   .quota .ft { margin-top:0; }
-  main { gap:8px; }
+  #overview { gap:8px; }
 }
 @media (max-width:520px) {
   .gpu > :nth-child(4), .gpu > :nth-child(5) { display:block; grid-column:2/-1; font-size:13px; }
@@ -9139,7 +9140,11 @@ table.mt .node-name { white-space:normal; }
 }
 @container (max-width:419px) {
   .tablewrap table.mt .opt { display:none; }
-  table.mt th, table.mt td { padding:6px 2px; white-space:normal; }
+  table.mt th, table.mt td { padding:6px 2px; letter-spacing:0; }
+  table.mt td:first-child { white-space:normal; }
+}
+@container (max-width:310px) {
+  table.mt { font-size:12px; }
   .mini { display:none; }
 }
 @media (prefers-color-scheme: light) {
@@ -9289,9 +9294,9 @@ function machineCard(m, energy) {
        m.stale ? el("span", {class: "tag stale"}, fmt(t.ago, dur(m.age))) : null,
        el("span", {class: "sub"}, sub)));
   card.append(rowBar("CPU", m.cpu_pct, pct(m.cpu_pct)), spark(m.history.cpu, 300, 22));
-  if (m.mem_total) {
-    const p = 100 * (m.mem_used || 0) / m.mem_total;
-    card.append(rowBar("MEM", p, `${gib(m.mem_used || 0)}/${gib(m.mem_total)} GiB`));
+  if (m.mem_total && m.mem_used != null) {
+    const p = 100 * m.mem_used / m.mem_total;
+    card.append(rowBar("MEM", p, `${gib(m.mem_used)}/${gib(m.mem_total)} GiB`));
   }
   for (const g of m.stale ? [] : m.gpus) {
     const mem = g.mem_total ? `${gib(g.mem_used || 0, 1)}/${gib(g.mem_total)} GiB` : "";
@@ -9506,17 +9511,18 @@ function machineTable(st) {   // 機器表：狀態字＋點、CPU／GPU／記�
   const card = el("div", {class: "card"}, hd(t.h_nodes, st.machines.length ? el("span", {class:"online"}, fmt(t.h_online, st.machines.filter((m) => !m.stale).length, st.machines.length)) : null));
   if (!st.machines.length) { card.append(el("div", {class: "muted"}, t.w_no_machines)); return card; }
   const tb = el("table", {class: "mt"}), head = el("tr");
-  for (const [h, opt] of [[t.l_state, 0], [t.w_machine, 0], ["CPU", 0], ["GPU", 0], ["MEM", 1], ["W", 0], [t.lc_model || "MODEL", 1]])
+  for (const [h, opt] of [[t.l_state, 0], [t.w_machine, 0], ["CPU", 0], ["GPU", 0], ["MEM", 0], ["W", 0], [t.lc_model || "MODEL", 1]])
     head.append(el("th", opt ? {class: "opt"} : {}, h));
   tb.append(head);
   for (const m of st.machines) {
-    const mem = m.mem_total ? 100 * m.mem_used / m.mem_total : null, busy = m.ai_active, old = m.stale;
+    const mem = m.mem_total && m.mem_used != null ? 100 * m.mem_used / m.mem_total : null;
+    const old = m.stale, busy = !old && m.ai_active;
     const tr = el("tr");
     tr.append(el("td", {class: busy ? "lv-ok" : old ? "lv-warn" : ""}, busy ? "● " + t.busy : old ? "! " + t.w_stale : "○ " + t.idle),
               el("td", {class:"node-name"}, m.machine),
               el("td", {}, mini(m.cpu_pct), m.cpu_pct == null ? "-" : Math.round(m.cpu_pct) + "%"),
               el("td", {}, mini(m.gpu_util), m.gpu_util == null ? "-" : Math.round(m.gpu_util) + "%"),
-              el("td", {class: "opt"}, mem == null ? "-" : Math.round(mem) + "%"),
+              el("td", {}, mem == null ? "-" : Math.round(mem) + "%"),
               el("td", {}, m.power_w == null ? "-" : Math.round(m.power_w)),
               el("td", {class: "model opt"}, ((m.loaded || [])[0] || {}).name || ""));
     tb.append(tr);
@@ -9536,13 +9542,20 @@ function mixCard(st) {
   card.append(el("div", {class: "donut"}, donut(parts, st.total_cost_usd), ul));
   return card;
 }
+function localStamp(when) {
+  const pad = n => String(n).padStart(2, "0");
+  return {date: [when.getFullYear(), pad(when.getMonth() + 1), pad(when.getDate())].join("-"),
+          time: [when.getHours(), when.getMinutes(), when.getSeconds()].map(pad).join(":")};
+}
 function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放建議
   const items = st.verdict.items;
   const failed = st.verdict.level === "fail";
-  const card = el("div", {class: failed ? "card fail" : "card", id:"attention"},
+  const card = el("div", {class: failed ? "card fail" : "card", id:"attention", tabindex:"-1"},
     hd(t.h_attention, items.length ? fmt(t.n_open, items.length) : t.m_ok, st.verdict.level));
-  const clock = sec => new Date((st.time + sec) * 1000).toLocaleString(st.lang === "zh" ? "zh-TW" : "en-US",
-    {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+  const clock = sec => {
+    const when = localStamp(new Date((st.time + sec) * 1000));
+    return when.date + " " + when.time.slice(0, 5);
+  };
   for (const [level, message] of items) {
     const event = st.verdict.early?.[message];
     const row = el("div", {class:"att"}, el("span", {class:"w lv-" + level}, level === "fail" ? t.h_fail : t.h_warn));
@@ -9557,25 +9570,34 @@ function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放�
   if (!items.length && !(st.insights || []).length) card.append(el("div", {class: "muted"}, st.verdict.word));
   return card;
 }
-function markSection() {
-  if ($("nav").hidden) return;
-  const compute = $("#h-compute").getBoundingClientRect().top;
-  const spend = $("#h-usage").getBoundingClientRect().top;
-  const top = Math.max(0, $("header").getBoundingClientRect().bottom) + 48;
-  const bottom = window.scrollY > 0 && window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
-  const paired = Math.abs(compute - spend) < 2;
-  let active = "#verdict";
-  if (compute <= top || bottom) {
-    active = paired ? (location.hash === "#h-usage" ? "#h-usage" : "#h-compute")
-                    : (spend <= top || bottom ? "#h-usage" : "#h-compute");
-  }
+// Keep links shareable and browser history intact. A refresh must never move focus or scroll.
+function showPage(navigate) {
+  if ($("nav").hidden) { $("#notice").hidden = true; return; }
+  const hash = location.hash;
+  const active = ["#h-compute", "#h-usage"].includes(hash) ? hash : "#verdict";
+  $("#overview").hidden = active !== "#verdict";
+  $("#compute").hidden = active !== "#h-compute";
+  $("#spend").hidden = active !== "#h-usage";
   $("#notice").hidden = active === "#verdict" || !$("#notice").textContent;
-  for (const a of document.querySelectorAll("nav a")) {
-    if (a.hash === active) a.setAttribute("aria-current", "location");
-    else a.removeAttribute("aria-current");
+  for (const link of document.querySelectorAll("nav a")) {
+    if (link.hash === active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (navigate) {
+    const target = $(hash === "#attention" ? hash : active);
+    target.focus({preventScroll:true});
+    if (hash === "#attention") target.scrollIntoView({block:"start"});
+    else window.scrollTo(0, 0);
   }
 }
-for (const event of ["scroll", "resize", "hashchange"]) window.addEventListener(event, markSection);
+window.addEventListener("hashchange", () => showPage(true));
+document.addEventListener("click", event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (link && link.hash === location.hash && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    showPage(true);
+  }
+});
 
 function render(st) {
   t = st.ui || t;
@@ -9585,9 +9607,10 @@ function render(st) {
   const empty = st.ledger_empty && !st.limits.length && !st.machines.length && !st.cloud.length &&
     !st.verdict?.items.length && !st.devices?.length && !st.team?.length;
   $("main").hidden = false;
+  const entering = $("nav").hidden && !empty;
   $("nav").hidden = empty;
   $("#start").hidden = !empty;
-  for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = empty;
+  if (empty) for (const item of document.querySelectorAll("main > :not(#start)")) item.hidden = true;
   if (empty) $("#start").replaceChildren(el("h2", {}, t.w_no_usage),
     ...(st.forecast.projected_usd ? [el("p", {}, fmt(t.sum_pay, usd(st.forecast.projected_usd)))] : []),
     el("p", {}, t.w_start, el("code", {}, "computai --doctor")),
@@ -9609,11 +9632,10 @@ function render(st) {
   $("#quota").hidden = empty || !$("#periods").childElementCount;
   expand.hidden = !$("#periods .secondary");
   if (!expand.hidden) showLimits();
-  const locale = st.lang === "zh" ? "zh-TW" : "en-US";
-  const when = new Date(st.time * 1000);
-  sampleTime = when.toLocaleTimeString(locale);
-  sampleShort = when.toLocaleTimeString("en-GB", {hour:"2-digit", minute:"2-digit"});
-  sampleDate = when.toLocaleDateString(locale);
+  const stamp = localStamp(new Date(st.time * 1000));
+  sampleTime = stamp.time;
+  sampleShort = sampleTime.slice(0, 5);
+  sampleDate = stamp.date;
   $("#clock").textContent = t.w_updated + " " + sampleTime;
   $("#tiles").replaceChildren(...homeTiles(st));
   $("#home").replaceChildren(machineTable(st), mixCard(st), attentionCard(st));   // 警示和建議都在「需要處理」裡
@@ -9633,7 +9655,7 @@ function render(st) {
   }
   $("#foot").textContent = `ComputAI ${st.version} · ${st.month} · ${t.w_prices}`;
   document.title = `${st.line_text} · ComputAI`;
-  markSection();
+  showPage(entering && !!location.hash);
 }
 const connection = $("#connection"), retry = $("#connection button");
 let pending = false, sampleTime = "", sampleShort = "", sampleDate = "";
