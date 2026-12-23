@@ -3672,7 +3672,7 @@ def render_machines(report, alerts=None):
             "-" if r["j_per_token"] is None else "%.2f" % r["j_per_token"]))
         for x in r.get("loaded") or []:
             lines.append("  loaded: %s (%s:%s%s)" % (x["name"], x["service"], x["port"],
-                                                     ", %s MB" % format(x["vram_mb"], ",") if x["vram_mb"] else ""))
+                                                     ", %s MiB" % format(x["vram_mb"], ",") if x["vram_mb"] else ""))
         if r.get("offpeak_saving"):
             lines.append("  %.2f kWh of AI work ran at peak price; off-peak would save %.2f %s"
                          % (r["ai_peak_kwh"], r["offpeak_saving"], r["currency"]))
@@ -6593,7 +6593,7 @@ UI = {
         "v_budget": "this month is heading for %s, over the %s budget",
         "v_down": "%s cannot be reached", "v_idle": "%s: a model is holding memory but not being used",
         "v_cloud_idle": "%s is idle but still billing %s/h",
-        "a_hold": ", holding %s MB",
+        "a_hold": ", holding %s MiB",
         "wk_title": "ComputAI weekly report (%s - %s)", "wk_src": "%s: %s (%s tokens out%s)",
         "wk_local_fee": "%s in API fees", "wk_none": "no AI usage recorded", "wk_peaks": "limit peaks: ", "wk_machines": "machines: ",
         "wk_pct": "%g%% used", "wk_total": "total at API prices: %s",
@@ -6893,7 +6893,7 @@ UI = {
         "v_budget": "這個月預估 %s，超過 %s 的預算",
         "v_down": "%s 連不上", "v_idle": "%s：有模型佔著記憶體卻沒在用",
         "v_cloud_idle": "%s 閒著還在計費（每小時 %s）",
-        "a_hold": "，佔著 %s MB",
+        "a_hold": "，佔著 %s MiB",
         "wk_title": "ComputAI 週報（%s ～ %s）", "wk_src": "%s：%s（輸出 %s token%s）",
         "wk_local_fee": "API 費用 %s", "wk_none": "這週沒有 AI 用量", "wk_peaks": "額度最高：", "wk_machines": "機器耗電：",
         "wk_pct": "已用 %g%%", "wk_total": "等值 API 花費合計：%s",
@@ -7112,7 +7112,7 @@ def machine_panel(m, width, energy=None, error=None):
         u = g.get("util")
         mem = ""
         if g.get("mem_total"):
-            mem = "%.1f/%.0fG" % ((g.get("mem_used") or 0) / 1024.0, g["mem_total"] / 1024.0)
+            mem = "%.1f/%.0f GiB" % ((g.get("mem_used") or 0) / 1024.0, g["mem_total"] / 1024.0)
         temp = rgb(temp_color(g["temp"]), "%2.0f°" % g["temp"]) if g.get("temp") is not None else dim("  -")
         pw = dim(_num(g.get("power"), "%4.0fW", "    "))
         lines.append(" %s%s %s %s %s%s %s %s" % (label("G"), label(str(g.get("idx")).ljust(2)), gradbar(u or 0),
@@ -7137,7 +7137,7 @@ def machine_panel(m, width, energy=None, error=None):
             (sym("\u25cb", "o") + " " + T("idle") if theme().get("flat") else dim(sym("\u25cb", "o") + " " + T("idle")))
         if m.get("stale"):
             state = rgb(AMBER, "! " + T("w_stale"))
-        names = ", ".join("%s%s" % (x["name"], dim(" %s MB" % format(x["vram_mb"], ",")) if x.get("vram_mb") else "")
+        names = ", ".join("%s%s" % (x["name"], dim(" %s MiB" % format(x["vram_mb"], ",")) if x.get("vram_mb") else "")
                           for x in models) or dim(T("no_model"))
         rate = ""
         req, tok_s = svc.get("requests", m["recent"]["requests"]), svc.get("tok_s", m["recent"]["tok_s"])
@@ -7988,7 +7988,10 @@ def machine_gauges(m):
     if m.get("mem_total"):
         ds.append(small(mem / 100.0, MAG if mem < 90 else AMBER, mem, "MEM"))
     if m["power_w"] is not None:
-        ds.append(small(min(1.0, (m["power_w"] or 0) / 450.0), mg, m["power_w"], "WATT"))
+        # A host wattage reading has no universal upper bound.
+        watts = str(round(m["power_w"]))
+        digits = bigtext(watts) if len(watts) <= 4 else ["", watts, ""]
+        ds.append(["", ""] + [bold(ln.center(16)) for ln in digits] + ["", "", dim("WATT".center(16))])
     return side_by_side_many(ds, 1) if ds else []
 
 
@@ -9410,7 +9413,7 @@ function machineCard(m, energy) {
   }
   for (const s of m.services) {
     const loaded = m.loaded.filter((x) => x.service === s.kind && (x.port === undefined || x.port === s.port));
-    const models = loaded.map((x) => x.name + (x.vram_mb ? ` (${x.vram_mb.toLocaleString()} MB)` : "")).join(", ");
+    const models = loaded.map((x) => x.name + (x.vram_mb ? ` (${x.vram_mb.toLocaleString()} MiB)` : "")).join(", ");
     card.append(el("div", {class: "svc"}, el("span", {class: "k"}, `${s.kind}:${s.port}`),
       el("span", {class: m.stale ? "lv-warn" : (s.busy ?? m.ai_active) ? "ok" : "muted"}, m.stale ? "! " + t.w_stale : (s.busy ?? m.ai_active) ? "● " + t.busy : "○ " + t.idle),
       el("span", {class: "m"}, models || t.no_model),

@@ -184,7 +184,7 @@ class Dashboard(unittest.TestCase):
         self.m.set_lang("en")
         for width in (60, 71, 72, 112):
             page = self.m.render_live(self.st, width, height=90, theme_name="cyber", view="machines")
-            self.assertEqual("WATT" in page, width >= 71, width)       # 四個錶盤寬 67，加框線剛好 71
+            self.assertEqual("WATT" in page, width >= 71, width)       # 四個讀數各佔 16 欄，功耗沒有上限刻度
             self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()))
 
     def test_ascii_attention_does_not_claim_all_clear_over_a_limit_warning(self):
@@ -193,6 +193,12 @@ class Dashboard(unittest.TestCase):
         page = self.m.render_live(st, 112, height=60, ascii_=True, theme_name="cyber", view="overview")
         self.assertNotIn("all clear", page)
         self.assertIn("! Codex weekly limit may run out in 10m", page)
+
+    def test_power_readout_has_no_arbitrary_ceiling(self):
+        for value in (0, 450, 900, 12000):
+            lines = self.m.machine_gauges(dict(cpu_pct=None, gpu_util=None, mem_total=None, power_w=value))
+            self.assertIn("WATT", lines[-1])
+            self.assertFalse(any("\u2801" <= ch <= "\u28ff" for ch in "".join(lines)))
 
     def test_missing_sensors_do_not_produce_zero_dials(self):
         self.assertEqual(self.m.machine_gauges(dict(cpu_pct=None, gpu_util=None, gpus=[{}],
