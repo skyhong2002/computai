@@ -16,6 +16,14 @@ class Verdict(unittest.TestCase):
         v = self.m.verdict({"limits": [lim("claude", "5h", 42)], "alerts": [], "forecast": {}})
         self.assertEqual((v["level"], v["word"], v["items"]), ("ok", "ALL CLEAR", []))
 
+    def test_early_exhaustion_only_warns_on_fresh_projections_before_reset(self):
+        row = dict(lim("codex", "week", 60), eta_full=1800)
+        v = self.m.verdict({"limits": [row]})
+        self.assertEqual(v["level"], "warn")
+        self.assertIn("30m", v["items"][0][1])
+        for change in (dict(age=21601), dict(eta_full=3600), dict(resets_in=None)):
+            self.assertEqual(self.m.verdict({"limits": [dict(row, **change)]})["level"], "ok")
+
     def test_worst_first(self):
         st = {"limits": [lim("claude", "5h", 85), lim("codex", "week", 100, 18480)],
               "alerts": [{"kind": "idle_model", "machine": "mac", "message": "..."}],

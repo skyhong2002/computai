@@ -6305,6 +6305,7 @@ UI = {
         "q_none": "no limits yet: install and log in to the claude or codex CLI and they are read automatically",
         "q_foot": "\u2503 = time left in the window; a bar shorter than it is burning faster than time",
         "q_foot_used": "\u2503 = how much of the window has passed; a bar beyond it is burning faster than time",
+        "v_early": "%s %s may run out in %s before the reset in %s",
         "v_ok": "ALL CLEAR", "v_warn": "WATCH", "v_fail": "ALERT", "v_more": "+%d more",
         "h_limits": "LIMITS", "hm_today": "TODAY", "hm_month": "THIS MONTH", "h_local": "LOCAL INFERENCE", "hm_power": "POWER",
         "h_nodes": "MACHINES", "h_attention": "NEEDS ATTENTION", "h_mix": "USAGE MIX", "h_fail": "CRITICAL", "h_warn": "WARNING",
@@ -6554,6 +6555,7 @@ UI = {
         "q_none": "還沒有額度資料：裝好並登入 claude 或 codex 程式就會自動讀",
         "q_foot": "\u2503 標出這個週期還剩多少時間；長條比它短，代表用得比時間快",
         "q_foot_used": "\u2503 標出這個週期過了多久；長條超過它，代表用得比時間快",
+        "v_early": "%s %s可能在 %s 後用完，%s 後才重置",
         "v_ok": "一切正常", "v_warn": "注意", "v_fail": "警告", "v_more": "另外還有 %d 件",
         "h_limits": "額度", "hm_today": "今天", "hm_month": "本月", "h_local": "本地推論", "hm_power": "功耗",
         "h_nodes": "機器", "h_attention": "需要處理", "h_mix": "用量組成", "h_fail": "故障", "h_warn": "注意",
@@ -7133,6 +7135,9 @@ def verdict(st):
             k = "v_low" if _limit_view == "left" else "v_high"
             items.append(("warn", T(k + "_r") % (src, win, round(shown_pct(used)), reset) if reset
                           else T(k) % (src, win, round(shown_pct(used)))))
+        elif (reset and r.get("eta_full") is not None and r["eta_full"] < r["resets_in"]
+              and (r.get("age") or 0) <= LIMIT_STALE):
+            items.append(("warn", T("v_early") % (src, win, fmt_dur(r["eta_full"]), reset)))
     for a in st.get("alerts") or []:
         k = a["kind"]
         if k == "machine_unreachable":
