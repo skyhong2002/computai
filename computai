@@ -9480,18 +9480,23 @@ h2.sec { margin:2px 0 12px; font-size:18px; line-height:1.4; }
 .tag.ai { color:#000; background:var(--ok); border-color:var(--ok); font-weight:700; }
 .tag.stale { color:var(--warn); border-color:var(--warn); }
 .row { display:grid; grid-template-columns:56px minmax(0,1fr) minmax(64px,max-content); gap:8px; align-items:center; margin:3px 0; }
-.row.ram { grid-template-columns:56px minmax(0,1fr) 42px max-content; }
+/* Every percentage on a machine shares one scale. Extra readings never shorten the bar. */
+#machines .row:has(.bar), #machines .gpu { display:grid; grid-template-columns:56px minmax(0,1fr) 42px;
+  align-items:center; gap:3px 8px; }
+#machines .num { text-align:right; }
+.readings { grid-column:2/-1; display:flex; flex-wrap:wrap; gap:2px 14px; font-size:13px; }
+@container (min-width:520px) {
+  #machines .row:has(.bar), #machines .gpu { grid-template-columns:56px minmax(0,1fr) 42px 182px; }
+  .readings { grid-column:4; justify-content:flex-end; text-align:right; }
+}
 .row.lim { grid-template-columns:minmax(90px,max-content) minmax(0,1fr) max-content; }
 .row .lab { color:var(--dim); } .row .num { text-align:right; white-space:nowrap; }
 .bar { height:10px; background:var(--line); border-radius:5px; overflow:hidden; }
 .bar > i { display:block; height:100%; border-radius:5px; }
 .nodes .card { container-type:inline-size; }
-.gpu { display:grid; grid-template-columns:56px minmax(45px,1fr) 42px minmax(166px,max-content) 144px; gap:8px; align-items:center;
-  padding:4px 0; border-top:1px dashed var(--line); }
+.gpu { padding:4px 0; border-top:1px dashed var(--line); }
 .gpu > svg { grid-column:2/-1; }
-.gpu > span { white-space:normal; } .gpu .memory { white-space:nowrap; }
-.gpu > :nth-child(5) { text-align:right; } .gpu .model { grid-column:2 / -1; color:var(--dim); font-size:12px;
-  margin-top:-2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gpu .memory { white-space:nowrap; }
 .svc { display:flex; flex-wrap:wrap; gap:4px 10px; padding:5px 0 0; border-top:1px dashed var(--line);
   margin-top:4px; align-items:baseline; }
 .svc .k { color:var(--mag); } .svc .m { overflow-wrap:anywhere; }
@@ -9526,6 +9531,8 @@ footer { color:var(--dim); padding:8px 16px 16px; font-size:12px; }
 .receipt dt { color:var(--dim); }
 .receipt .total { font-size:16px; font-weight:700; color:var(--text); border-top:1px solid var(--line); padding-top:8px; }
 .snapshot .lv-ok, .snapshot .ok, .snapshot .verdict.ok .word { color:var(--dim) !important; }
+.snapshot #tiles .tile:nth-child(n+3) .v, .snapshot table.mt td, .snapshot #machines :is(.num,.sub,.readings,.svc,.hd .r) { color:var(--dim); }
+.snapshot :is(.mini,.bar) > i { background:var(--dim) !important; }
 .snapshot .tag.ai, .snapshot #machines .led { background:var(--line) !important; color:var(--text); }
 #periods .sample { margin-left:auto; }
 .snapshot .hd .sample + .r { margin-left:0; }
@@ -9660,10 +9667,6 @@ table.mt .node-name { white-space:normal; }
   .quota .ft { margin:0 -12px; }
   #overview { gap:8px; }
 }
-@container (max-width:550px) {
-  .gpu { grid-template-columns:56px minmax(0,1fr) 42px; }
-  .gpu > :nth-child(4), .gpu > :nth-child(5) { grid-column:2/-1; font-size:13px; text-align:left; }
-}
 .tablewrap { container-type:inline-size; }
 @container (min-width:420px) and (max-width:560px) {
   table.mt th, table.mt td { padding:5px 3px; }
@@ -9683,10 +9686,6 @@ table.mt .node-name { white-space:normal; }
   .tablewrap table.mt .opt { display:none; }
   table.mt th, table.mt td { padding:6px 2px; letter-spacing:0; }
   table.mt td:first-child { white-space:normal; }
-}
-@container (max-width:330px) {
-  .row.ram { grid-template-columns:56px minmax(0,1fr) 42px; }
-  .row.ram .muted { grid-column:2/-1; font-size:13px; }
 }
 @container (max-width:310px) {
   table.mt { font-size:12px; }
@@ -9862,19 +9861,20 @@ function machineCard(m, energy) {
     const p = 100 * m.mem_used / m.mem_total;
     const ram = rowBar("MEM", p, pct(p));
     ram.classList.add("ram");
-    ram.append(el("span", {class:"muted"}, `${gib(m.mem_used, 2)}/${gib(m.mem_total, 2)} GiB`));
+    ram.append(el("span", {class:"readings muted"}, `${gib(m.mem_used, 2)}/${gib(m.mem_total, 2)} GiB`));
     card.append(ram);
   }
   for (const g of m.stale ? [] : m.gpus) {
     const mem = g.mem_total && g.mem_used != null ? `${gib(g.mem_used, 2)}/${gib(g.mem_total, 2)} GiB` : "";
     card.append(el("div", {class: "gpu"}, el("b", {}, "G" + g.idx),
       bar(g.util),
-      el("span", {class: "num"}, pct(g.util)), el("span", {class: "muted memory"}, mem ? "VRAM " + mem : "VRAM —"),
+      el("span", {class: "num"}, pct(g.util)),
+      el("div", {class:"readings"}, el("span", {class: "muted memory"}, mem ? "VRAM " + mem : "VRAM —"),
       el("span", {class: FLAT() && g.temp >= 90 ? "lv-fail" : FLAT() && g.temp >= 80 ? "lv-warn" : "",
                   style: !FLAT() && g.temp !== null && g.temp !== undefined ? `color:${heat((g.temp - 35) * 2)}` : ""},
          g.temp == null && g.power == null ? t.w_sensors :
          (g.temp == null ? t.w_temp + " —" : g.temp.toFixed(0) + "°C") + " · " +
-         (g.power == null ? t.w_gpu_power + " —" : g.power.toFixed(0) + " W")),
+         (g.power == null ? t.w_gpu_power + " —" : g.power.toFixed(0) + " W"))),
       spark(g.history, 200, 16, {fill:false})));
   }
   const ph = m.history.power.filter((x) => x !== null);
