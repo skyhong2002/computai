@@ -64,10 +64,16 @@ class Wrapped(unittest.TestCase):
         self.m.set_lang("en")
         for export in (self.m.render_wrapped_html, self.m.render_wrapped_svg):
             body = export(w)
-            self.assertIn("Outline = future", body)
+            self.assertIn("Dot = future", body)
             self.assertIn("Line = $0", body)
             self.assertIn("TOP MODEL", body)
-        self.assertEqual(self.m.render_wrapped_svg(w).count('stroke="#bcc7d2"'), 19)
+        self.assertEqual(self.m.render_wrapped_svg(w).count("<circle "), 19)
+
+    def test_small_amounts_grow_above_the_future_and_zero_marks(self):
+        svg = self.m.svg_bars([None, 0, 0.05, 0.28, 9.38], 0, 0, 200, 47, "#fff")
+        future = 2 * float(re.search(r' r="([0-9.]+)"', svg).group(1))
+        zero, small, more, peak = map(float, re.findall(r'height="([0-9.]+)"', svg))
+        self.assertTrue(future <= zero < small < more < peak == 47)
 
     def test_cache_is_an_estimate_on_both_exports(self):
         w = self.run_wrapped()

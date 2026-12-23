@@ -6678,7 +6678,7 @@ UI = {
         "wr_hint": "Swipe or use the arrow keys", "wr_replay": "Replay",
         "wr_prev": "Previous", "wr_next": "Next",
         "wr_tagline": "where your compute and AI money goes",
-        "wr_key": "Line = $0", "wr_future": "Outline = future",
+        "wr_key": "Line = $0", "wr_future": "Dot = future",
         "wr_daily": "API value by day", "wr_monthly": "API value by month",
         "wr_days_card": "%d days, streak %d",
         "cd_30d": "last 30 days", "cd_month": "this month", "cd_year": "this year", "cd_all": "all time",
@@ -6985,7 +6985,7 @@ UI = {
         "wr_vs_value": "價值：%s。", "wr_card_k": "你的回顧",
         "wr_hint": "左右滑動或用方向鍵翻頁", "wr_replay": "重播", "wr_prev": "上一張", "wr_next": "下一張",
         "wr_tagline": "一眼看完你的算力和 AI 花費",
-        "wr_key": "橫線代表零元", "wr_future": "空框代表未來",
+        "wr_key": "橫線代表零元", "wr_future": "圓點代表未來",
         "wr_daily": "每日 API 等值", "wr_monthly": "每月 API 等值",
         "wr_days_card": "%d 天，連續 %d 天",
         "cd_30d": "近 30 天", "cd_month": "本月", "cd_year": "今年", "cd_all": "全部期間",
@@ -11466,7 +11466,7 @@ body { font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono
 .card dt { color:var(--dim); } .card dd { margin:0; text-align:right; overflow-wrap:anywhere; }
 .spark { display:flex; align-items:flex-end; gap:2px; height:44px; margin:6px 0 14px; }
 .spark i { flex:1; min-width:2px; background:var(--accent); border-radius:1px 1px 0 0; opacity:.9; }
-.spark .future { height:10px; box-sizing:border-box; border:1px solid var(--dim); background:transparent; }
+.spark .future { height:3px; background:radial-gradient(circle at center, var(--dim) 1.5px, transparent 1.6px); }
 .spark .zero { height:2px; background:var(--dim); }
 .card .tag { text-wrap:balance; margin-top:10px; color:var(--dim); font-size:12px; letter-spacing:.14em; text-transform:uppercase; }
 button { margin-top:14px; font:inherit; color:var(--fg); background:transparent; border:1px solid var(--line);
@@ -11536,7 +11536,7 @@ WRAPPED_JS = r"""
       var max = Math.max.apply(null, data.bars.concat([0.0001])), sp = el("div", "spark");
       data.bars.forEach(function (v) {
         var b = el("i", v === null ? "future" : v === 0 ? "zero" : "");
-        if (v > 0) b.style.height = Math.max(12, Math.round(100 * v / max)) + "%";
+        if (v > 0) b.style.height = (3 + 41 * v / max) + "px";
         sp.appendChild(b);
       });
       card.appendChild(el("div", "tag", data.axis));
@@ -11648,11 +11648,13 @@ def svg_bars(values, x, y, w, h, fill, gap=3, min_h=3):
     out = []
     for i, v in enumerate(values):
         if v is None:
-            bh, style = 12, 'fill="none" stroke="#bcc7d2" stroke-width="2"'
+            out.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#bcc7d2"/>' %
+                       (x + i * (bw + gap) + bw / 2, y + h - min_h / 2, min_h / 2))
+            continue
         elif v == 0:
             bh, style = min_h, 'fill="#bcc7d2"'
         else:
-            bh, style = max(min_h * 2, h * v / top), 'fill="%s"' % fill
+            bh, style = min_h + (h - min_h) * v / top, 'fill="%s"' % fill
         out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" %s/>'
                    % (x + i * (bw + gap), y + h - bh, bw, bh, style))
     return "".join(out)
