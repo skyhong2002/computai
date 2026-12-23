@@ -250,6 +250,10 @@ class WrappedHtml(unittest.TestCase):
         page = self.page()
         self.assertIn('lang="zh-Hant"', page)
         self.assertIn("夜貓子", page)
+        data = self.data(page)
+        self.assertEqual((data["prev"], data["next"], data["replay"]), ("上一張", "下一張", "重播"))
+        for control in ("prev", "next"):
+            self.assertIn('<button type="button" id="%s">' % control, page)
 
     def test_js_parses(self):
         node = shutil.which("node")

@@ -6366,7 +6366,8 @@ UI = {
         "wr_local_k": "LOCAL MODELS", "wr_local_saved": "Tokens on your own hardware. They saved you %s and used %.1f kWh.", "wr_local_p": "Tokens on your own hardware, %.1f kWh measured.",
         "wr_vs_month": "VS LAST MONTH", "wr_vs_year": "VS LAST YEAR", "wr_vs_p": "In tokens. The same stretch before had %s.",
         "wr_vs_value": "Value: %s.", "wr_card_k": "YOUR WRAPPED",
-        "wr_hint": "click, tap or press space for the next one", "wr_replay": "replay",
+        "wr_hint": "Swipe or use the arrow keys", "wr_replay": "Replay",
+        "wr_prev": "Previous", "wr_next": "Next",
         "wr_tagline": "where your compute and AI money goes",
         "wr_days_card": "%d days, streak %d",
         "cd_30d": "last 30 days", "cd_month": "this month", "cd_year": "this year", "cd_all": "all time",
@@ -6620,7 +6621,7 @@ UI = {
         "wr_local_k": "本地模型", "wr_local_saved": "個 token 跑在你自己的硬體上，替你省了 %s，花了 %.1f 度電。", "wr_local_p": "個 token 跑在你自己的硬體上，實測 %.1f 度電。",
         "wr_vs_month": "和上個月比", "wr_vs_year": "和去年比", "wr_vs_p": "以 token 計。上一段同樣長的時間是 %s。",
         "wr_vs_value": "價值：%s。", "wr_card_k": "你的回顧",
-        "wr_hint": "點一下、輕觸或按空白鍵看下一張", "wr_replay": "重播",
+        "wr_hint": "左右滑動或用方向鍵翻頁", "wr_replay": "重播", "wr_prev": "上一張", "wr_next": "下一張",
         "wr_tagline": "一眼看完你的算力和 AI 花費",
         "wr_days_card": "%d 天，連續 %d 天",
         "cd_30d": "近 30 天", "cd_month": "本月", "cd_year": "今年", "cd_all": "全部期間",
@@ -9194,7 +9195,8 @@ details th:first-child, details td:first-child { position:sticky; left:0; backgr
   .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .tile:only-child { grid-column:1/-1; }
   .tile b { font-size:20px; }
-  .chart .tick { font-size:18px; }
+  .chart .tick { font-size:17px; }
+  .chart { overflow:visible; }
   .records, .records tbody { display:block; }
   .records thead { position:absolute; width:1px; height:1px; overflow:hidden; }
   .records tbody tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
@@ -10191,7 +10193,24 @@ body { font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono
 #bars i.now { box-shadow:0 0 10px var(--accent); }
 #brand { padding:10px 16px 0; font-size:12px; letter-spacing:.3em; color:var(--dim); text-transform:uppercase; }
 #stage { flex:1; display:flex; flex-direction:column; justify-content:center; padding:16px 22px 28px; max-width:900px;
-  width:100%; margin:0 auto; min-height:0; }
+  width:100%; margin:0 auto; min-height:0; overflow:auto; justify-content:flex-start; overflow-wrap:anywhere; }
+#stage > * { flex:none; }
+#stage > :first-child { margin-top:auto; }
+#stage > :last-child { margin-bottom:auto; }
+#controls { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px;
+  width:min(100%,540px); margin:auto; padding:8px 12px; cursor:default; }
+#controls button { margin:0; min-height:44px; padding:8px 4px; font-size:14px; border-color:#57616c; }
+#controls button:disabled { opacity:.5; cursor:default; }
+#controls button:not(:disabled):hover, #controls button:focus-visible { border-color:var(--accent); }
+#controls button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#count { font-size:13px; font-variant-numeric:tabular-nums; min-width:6em; text-align:center; }
+@media (max-height:540px) {
+  #app #stage { padding:10px 18px; }
+  #stage .big { font-size:clamp(26px,10vh,48px); }
+  #stage .punch { font-size:16px; }
+  #hint { display:none; }
+  #controls { padding-bottom:max(8px,env(safe-area-inset-bottom)); }
+}
 .kicker { color:var(--accent); font-size:clamp(12px,3.4vw,18px); letter-spacing:.28em; text-transform:uppercase; }
 .big { font-weight:800; line-height:1.02; margin:.25em 0 .3em; font-size:clamp(52px,17vw,150px); letter-spacing:-.03em;
   overflow-wrap:anywhere; text-shadow:0 0 28px color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -10235,6 +10254,10 @@ WRAPPED_JS = r"""
   var accents = ["#67e8f9", "#f472b6", "#a3e635", "#fbbf24", "#a78bfa", "#fb7185"];
   var app = document.getElementById("app"), bars = document.getElementById("bars"),
       stage = document.getElementById("stage");
+  var prev = document.getElementById("prev"), next = document.getElementById("next");
+  prev.textContent = "← " + data.prev;
+  prev.onclick = function () { show(i - 1); };
+  next.onclick = function () { show(i === slides.length - 1 ? 0 : i + 1); };
   document.getElementById("hint").textContent = data.hint;
   slides.forEach(function () { bars.appendChild(document.createElement("i")); });
 
@@ -10247,6 +10270,10 @@ WRAPPED_JS = r"""
   function show(n) {
     i = Math.max(0, Math.min(slides.length - 1, n));
     var s = slides[i];
+    prev.disabled = i === 0;
+    next.textContent = i === slides.length - 1 ? "↻ " + data.replay : data.next + " →";
+    document.getElementById("count").textContent = (i + 1) + " / " + slides.length;
+    stage.scrollTop = 0;
     Array.prototype.forEach.call(bars.children, function (b, k) { b.className = k < i ? "done" : (k === i ? "now" : ""); });
     document.documentElement.style.setProperty("--accent", accents[i % accents.length]);
     stage.textContent = "";
@@ -10266,10 +10293,6 @@ WRAPPED_JS = r"""
       card.appendChild(el("div", "punch", s.punch));
       card.appendChild(el("div", "tag", "computai · " + data.tagline));
       stage.appendChild(card);
-      var again = el("button", "", data.replay);
-      again.type = "button";
-      again.addEventListener("click", function (ev) { ev.stopPropagation(); show(0); });
-      stage.appendChild(again);
       return;
     }
     stage.appendChild(el("div", "kicker", s.kicker));
@@ -10279,14 +10302,17 @@ WRAPPED_JS = r"""
       s.rows.forEach(function (r) {
         var row = el("div", "row");
         row.appendChild(el("span", "", r[0])); row.appendChild(el("b", "", r[1]));
-        var pct = parseInt(r[1], 10) || 0, u = el("u"); u.style.width = Math.max(2, pct) + "%";
-        row.appendChild(u); rows.appendChild(row);
+        if (s.id === "models") {
+          var pct = parseInt(r[1], 10) || 0, u = el("u"); u.style.width = Math.max(2, pct) + "%";
+          row.appendChild(u);
+        }
+        rows.appendChild(row);
       });
       stage.appendChild(rows);
     }
     if (s.svg) {   // 最忙那天的時間軸：當成圖片放，SVG 裡的東西不會被當成網頁執行
       var img = document.createElement("img");
-      img.className = "tl"; img.alt = "";
+      img.className = "tl"; img.alt = data.timeline;
       img.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s.svg));   // 只會是內嵌的 data:
       stage.appendChild(img);
     }
@@ -10295,7 +10321,7 @@ WRAPPED_JS = r"""
   var x0 = null, y0 = null;
   app.addEventListener("pointerdown", function (e) { x0 = e.clientX; y0 = e.clientY; });
   app.addEventListener("pointerup", function (e) {
-    if (x0 === null || (e.target.closest && e.target.closest("button"))) { x0 = null; return; }
+    if (x0 === null || (e.target.closest && e.target.closest("#controls"))) { x0 = null; return; }
     var dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { show(i + (dx < 0 ? 1 : -1)); return; }
     if (Math.abs(dx) > 10 || Math.abs(dy) > 10) return;
@@ -10303,6 +10329,10 @@ WRAPPED_JS = r"""
   });
   document.addEventListener("keydown", function (e) {
     var k = e.key;
+    if (e.altKey || e.ctrlKey || e.metaKey || (k === " " && e.target.tagName === "BUTTON")) return;
+    if ((k === "ArrowUp" || k === "ArrowDown") && stage.scrollHeight > stage.clientHeight) {
+      e.preventDefault(); stage.scrollTop += k === "ArrowUp" ? -64 : 64; return;
+    }
     if (k === "ArrowRight" || k === "ArrowDown" || k === " " || k === "PageDown") { e.preventDefault(); show(i + 1); }
     else if (k === "ArrowLeft" || k === "ArrowUp" || k === "Backspace" || k === "PageUp") { e.preventDefault(); show(i - 1); }
     else if (k === "Home") { show(0); } else if (k === "End") { show(slides.length - 1); }
@@ -10318,14 +10348,16 @@ def render_wrapped_html(w):
     import html
     slides = wrapped_slides(w)
     data = {"slides": slides, "bars": wrapped_bars(w), "hint": T("wr_hint"), "replay": T("wr_replay"),
-            "tagline": T("wr_tagline")}
+            "prev": T("wr_prev"), "next": T("wr_next"), "timeline": T("tab_timeline"), "tagline": T("wr_tagline")}
     plain = "".join("<li><b>%s</b> %s<br>%s</li>" % (html.escape(s["kicker"]), html.escape(s["big"]),
                                                     html.escape(s["punch"])) for s in slides)
     return ('<!doctype html>\n<html lang="%s"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
             '<meta name="color-scheme" content="dark"><title>%s</title>\n<style>%s</style></head>\n'
-            '<body><div id="app" tabindex="0" role="application" aria-label="%s" aria-live="polite">'
-            '<div id="bars"></div><div id="brand">computai</div><div id="stage"></div><div id="hint"></div></div>\n'
+            '<body><div id="app" tabindex="0" role="region" aria-label="%s">'
+            '<div id="bars"></div><div id="brand">computai</div><div id="stage" aria-live="polite" aria-atomic="true"></div>'
+            '<div id="controls"><button type="button" id="prev"></button><span id="count"></span>'
+            '<button type="button" id="next"></button></div><div id="hint"></div></div>\n'
             '<noscript><ol>%s</ol></noscript>\n'
             '<script type="application/json" id="wrapped-data">%s</script>\n<script>%s</script>\n</body></html>\n'
             % ("zh-Hant" if _lang == "zh" else "en", html.escape("ComputAI Wrapped " + w["label"]), WRAPPED_CSS,
