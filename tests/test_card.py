@@ -59,6 +59,11 @@ class Card(unittest.TestCase):
                 self.assertIn(want, svg)
             self.assertNotIn("secret", svg)
             self.assertNotIn(SESSION, svg)
+        self.assertIn("@media(max-width:640px)", dark)
+        compact = ET.fromstring(dark).find("{*}g[@class='summary']")
+        self.assertEqual(compact.get("display"), "none")
+        self.assertIn(c["models"][0]["model"], "".join(compact.itertext()))
+        self.assertIn("%d%%" % c["models"][0]["share_pct"], "".join(compact.itertext()))
         self.assertIn("#0a0a0f", dark)
         self.assertIn("#f7f7fb", light)
         self.assertIn("prefers-reduced-motion", dark)                    # 動畫可以被系統設定關掉

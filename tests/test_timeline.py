@@ -107,6 +107,12 @@ class Timeline(unittest.TestCase):
         self.assertIn("Claude 1", svg)
         self.assertIn("qwen3:8b", svg)
         self.assertIn("ACTIVE / TOKENS", svg)
+        root = __import__("xml.etree.ElementTree").etree.ElementTree.fromstring(svg)
+        self.assertEqual(root.get("role"), "img")
+        text = root.findall("{*}text")
+        label = next(t for t in text if t.text == "ACTIVE / TOKENS")
+        ticks = [int(t.get("y")) for t in text if t.get("text-anchor") == "middle"]
+        self.assertGreaterEqual(min(ticks) - int(label.get("y")), 26)
         self.assertNotIn("opacity=", svg)
         for width in (640, 800):
             for dark in (True, False):

@@ -5734,58 +5734,65 @@ def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
     localc = "#6fce97" if dark else "#237945"
     rows = tl["rows"]
     a, b = timeline_window(tl, t)
-    title = wrap(timeline_summary(tl["stats"], today), max(30, (width - 32) // 8))
-    legend = wrap(T("tl_legend"), max(30, (width - 32) // 7))
-    lw, rh = 154, 42
-    bw = width - lw - 118
-    axis_y = 24 + 19 * len(title) + 17 * len(legend) + 24
-    top = axis_y + 16
-    foot = wrap(T("tl_estimate"), max(30, (width - 32) // 7))
-    h = top + rh * max(1, len(rows)) + 18 + len(foot) * 17
-    x = lambda ts: lw + bw * max(0.0, min(1.0, float(ts - a) / (b - a)))
+    # 時刻獨佔一列，活動橫條用滿全寬，右欄的用量不和最後一個刻度共用空間。
+    summary = timeline_summary(tl["stats"], today)
+    columns = max(20, (width - 40) // 15)
+    title, legend, foot = [wrap(txt, columns) for txt in (summary, T("tl_legend"), T("tl_estimate"))]
+    bw, rh = width - 40, 76
+    axis_y = 114 + 31 * (len(title) + len(legend))
+    top = axis_y + 28
+    bottom = top + rh * len(rows)
+    h = bottom + 32 * len(foot) + 24
+    x = lambda ts: 20 + bw * max(0.0, min(1.0, float(ts - a) / (b - a)))
     o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" '
-         'font-family="ui-monospace, SFMono-Regular, Menlo, monospace">' % (width, h, width, h),
+         'role="img" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">' % (width, h, width, h),
+         '<title>%s</title><desc>%s</desc>' % (escape(summary), escape(T("tl_estimate"))),
          '<rect width="100%%" height="100%%" fill="%s" rx="8"/>' % bg]
-    def text_at(xx, yy, txt, color=fg, size=12, anchor="start"):
+
+    def text_at(xx, yy, txt, color=fg, size=22, anchor="start"):
         o.append('<text x="%.1f" y="%d" fill="%s" font-size="%d" text-anchor="%s">%s</text>'
                  % (xx, yy, color, size, anchor, escape(txt)))
-    text_at(16, 23, time.strftime("%Y-%m-%d", time.localtime(a)) + " · " + T("tl_asof") % time.strftime("%H:%M", time.localtime(min(t, tl["end"]))), dimc)
+
+    hm = lambda ts: time.strftime("%H:%M", time.localtime(ts))
+    text_at(20, 33, time.strftime("%Y-%m-%d", time.localtime(a)) + " · " + T("tl_asof") % hm(min(t, tl["end"])), dimc)
     for i, ln in enumerate(title):
-        text_at(16, 44 + i * 19, ln, fg, 13)
+        text_at(20, 68 + i * 31, ln, fg, 24)
     for i, ln in enumerate(legend):
-        text_at(16, 44 + len(title) * 19 + i * 17, ln, dimc, 11)
-    text_at(16, axis_y, T("tl_session"), dimc, 11)
-    text_at(width - 16, axis_y, T("tl_columns"), dimc, 11, "end")
-    for col, ts in timeline_ticks(a, b, bw, 58):
-        xx = lw + col
-        text_at(xx, axis_y, time.strftime("%H:%M", time.localtime(ts)), dimc, 10, "middle")
-        o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-dasharray="2 4"/>'
-                 % (xx, top - 5, xx, top + rh * len(rows) - 8, line))
+        text_at(20, 68 + (len(title) + i) * 31, ln, dimc)
+    text_at(20, axis_y - 31, T("tl_session"), fg)
+    text_at(width - 20, axis_y - 31, T("tl_columns"), fg, 22, "end")
+    ticks = timeline_ticks(a, b, bw, 110)
+    for col, ts in ticks:
+        text_at(max(56, min(width - 56, 20 + col)), axis_y, hm(ts), dimc, 22, "middle")
     counts = {}
     for i, r in enumerate(rows):
         y = top + i * rh
         if r["subagent"]:
-            name = "  \u21b3 " + T("tl_sub")
+            name = "  ↳ " + T("tl_sub")
         elif r["source"] == "local":
             name = r["label"].split("@")[0]
         else:
             counts[r["source"]] = counts.get(r["source"], 0) + 1
             name = "%s %d" % (r["source"].title(), counts[r["source"]])
-        text_at(16, y + 12, clip(name, 19), localc if r["source"] == "local" else fg, 11)
+        color = localc if r["source"] == "local" else fg
         first, last = r["segments"][0][0], r["segments"][-1][1]
-        text_at(16, y + 29, time.strftime("%H:%M", time.localtime(first)) + "–" + time.strftime("%H:%M", time.localtime(last)), dimc, 10)
-        o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-dasharray="2 3"/>'
-                 % (x(first), y + 9, x(last), y + 9, dimc))
+        duration = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
+        totals = "%s · %s token" % (duration, fmt_tok(r["tokens"]))
+        span = "  %s–%s" % (hm(first), hm(last))
+        text_at(20, y + 14, clip(name, min(19, max(5, bw // 14 - vlen(totals + span) - 2))) + span, color)
+        text_at(width - 20, y + 14, totals, fg, 22, "end")
+        o.append('<path d="M20 %dh%d" stroke="%s"/>' % (y + 40, bw, line))
+        for col, ts in ticks:
+            o.append('<path d="M%d %dv16" stroke="%s"/>' % (20 + col, y + 32, dimc))
+        o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-dasharray="3 4"/>'
+                 % (x(first), y + 40, x(last), y + 40, dimc))
         for sa, sb in r["segments"]:
-            o.append('<rect x="%.1f" y="%d" width="%.1f" height="8" rx="2" fill="%s"/>'
-                     % (x(sa), y + 5, max(2.0, min(bw, x(sb) - x(sa))), localc if r["source"] == "local" else fg))
-        text_at(width - 16, y + 12, fmt_dur(sum(sb - sa for sa, sb in r["segments"])), fg, 12, "end")
-        text_at(width - 16, y + 29, fmt_tok(r["tokens"]) + " token", dimc, 10, "end")
-    if tl["start"] <= t < tl["end"] and a <= t <= b:
-        o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-width="2"/>'
-                 % (x(t), top - 5, x(t), top + rh * len(rows) - 8, fg))
+            o.append('<rect x="%.1f" y="%d" width="%.1f" height="12" rx="2" fill="%s"/>'
+                     % (x(sa), y + 34, max(3.0, min(bw, x(sb) - x(sa))), color))
+        if tl["start"] <= t < tl["end"] and a <= t <= b:
+            o.append('<path d="M%.1f %dv26" stroke="%s" stroke-width="4"/>' % (x(t), y + 27, fg))
     for i, ln in enumerate(foot):
-        text_at(16, top + rh * max(1, len(rows)) + 13 + i * 17, ln, dimc, 11)
+        text_at(20, bottom + 22 + i * 32, ln, dimc)
     o.append("</svg>")
     return "\n".join(o)
 
@@ -10576,15 +10583,15 @@ def render_wrapped_svg(w):
     a('<rect x="14" y="14" width="1172" height="602" rx="18" fill="none" stroke="%s" stroke-opacity="0.55" '
       'stroke-width="2"/>' % cy)
     a('<g font-family="%s">' % svg_escape(SVG_FONT))
-    a(svg_text(60, 84, T("wr_title"), 26, cy, weight="700", spacing=6))
-    a(svg_text(1140, 84, w["label"], 26, mg, anchor="end", weight="700", spacing=4))
+    a(svg_text(60, 84, T("wr_title"), 32, cy, weight="700", spacing=6))
+    a(svg_text(1140, 84, w["label"], 32, mg, anchor="end", weight="700", spacing=4))
     if not w["tokens"]:
         a(svg_text(60, 330, T("wr_none"), 36, fg))
     else:
         a(svg_text(60, 270, fmt_tok(w["tokens"]), 170, fg, weight="800"))
-        a(svg_text(64, 312, T("wr_tokens_k"), 24, cy, spacing=6))
+        a(svg_text(64, 312, T("wr_tokens_k"), 30, cy, spacing=6))
         a(svg_text(64, 380, fmt_usd(w["api_equivalent_usd"]), 64, mg, weight="800"))
-        a(svg_text(64, 414, T("wr_value_k"), 20, dim, spacing=4))
+        a(svg_text(64, 414, T("wr_value_k"), 29, dim, spacing=2))
         rows = [(T("wr_days_k"), T("wr_days_card") % (w["active_days"], w["longest_streak"]))]
         if w["peak_hour"] is not None:
             rows.append((T("wr_hour_k"), "%02d:00" % w["peak_hour"]))
@@ -10596,7 +10603,7 @@ def render_wrapped_svg(w):
         y = 190
         for label, val in rows:
             a(svg_text(1140, y, val, 36, fg, anchor="end", weight="700"))
-            a(svg_text(1140, y + 28, label, 17, dim, anchor="end", spacing=3))
+            a(svg_text(1140, y + 32, label, 26, dim, anchor="end", spacing=2))
             y += 82
         if w["persona"]:
             a(svg_text(60, 478, persona_short(w["persona"]), 30, cy, weight="700"))
@@ -10886,6 +10893,26 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     o.append('<path d="%s" fill="none" stroke="%s" stroke-width="1.5"/>' % (frame, p["violet"]))
     o.append('<path d="M%d 1H%d" stroke="%s" stroke-width="4"/>' % (C, C + 120, p["amber"]))          # 角上的強調色塊
     o.append('<path d="M%d %dH%d" stroke="%s" stroke-width="4"/>' % (W - C - 120, H - 1, W - C, p["amber"]))
+    if c["tokens"]:
+        # 小尺寸的 README 圖保留識別色和切角，優先顯示總量、API 等值與模型佔比。
+        o.append('<style>@media(max-width:640px){.detail{display:none}.summary{display:inline}}</style>')
+        o.append('<g class="summary" display="none">')
+        o.append(text(34, 54, clip(handle, 22), 32, p["amber"], weight="800"))
+        o.append(text(W - 34, 54, period, 32, p["violet"], anchor="end"))
+        o.append(text(34, 130, fmt_tok(c["tokens"]), 64, p["text"], weight="800"))
+        o.append(text(34, 170, tx["tokens"], 28, p["violet"]))
+        o.append(text(W - 34, 130, fmt_usd(c["api_equivalent_usd"]), 44, p["text"], weight="700", anchor="end"))
+        o.append(text(W - 34, 170, tx["api"], 28, p["violet"], anchor="end"))
+        for k, model in enumerate(c["models"][:3]):
+            y = 226 + 54 * k
+            o.append(text(34, y, clip(model["model"], 23), 30, p["text"]))
+            o.append('<rect x="490" y="%d" width="252" height="14" fill="%s"/>' % (y - 17, p["track"]))
+            o.append('<rect x="490" y="%d" width="%.1f" height="14" fill="url(#ac)"/>' %
+                     (y - 17, 2.52 * model["share_pct"]))
+            o.append(text(W - 34, y, "%d%%" % model["share_pct"], 30, p["text"], anchor="end"))
+        if credit:
+            o.append(text(34, 373, "GEN BY COMPUTAI", 22, p["gray"]))
+        o.append('</g><g class="detail">')
     # 標頭：警示條紋、SYS 標籤（閃爍游標）、片假名；右邊期間、同步時間、在線
     o.append('<rect x="34" y="27" width="40" height="12" fill="url(#hz)"/>')
     o.append(text(84, 38, label, 13, p["amber"], weight="800", spacing=3))
@@ -11018,7 +11045,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
         o.append('<path d="M%.1f 361h%.1fl6 6v12h-%.1fz" fill="none" stroke="%s"/>' % (x, w_, w_ + 6, p["amber"]))
         o.append(text(x + 9, 374, label_, 10, p["amber"], weight="700", spacing=1))
         x += w_ + 12
-    o.append("</svg>\n")
+    o.append("</g></svg>\n")
     return "".join(o)
 
 
