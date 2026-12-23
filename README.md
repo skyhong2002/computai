@@ -99,6 +99,10 @@ computai --discover --add             # add every reachable machine with suggest
 
 ## Use
 
+Open **Spend** (terminal key `5`) for the estimated full-month bill and any missing costs. The plan percentage compares usage at API prices so far with the full monthly fee. The 14-day charts share a scale. Expand **Daily amounts at API prices** on the web to compare individual dates. The weekly report covers the last 168 hours, so the first and last dates may be partial days.
+
+On **Compute**, the 4-bit model estimate names the GPU with the most free memory. A multi-GPU estimate uses 90% of combined free VRAM. On a Mac with unified memory it uses 75% of free RAM.
+
 ```sh
 computai                          # live dashboard, tabs 1–6 include the timeline. j/k scroll, q quits
 computai --summary --month        # this month; --since 2026-09-01, --by project|day|session
