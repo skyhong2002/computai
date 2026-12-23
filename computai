@@ -8266,18 +8266,24 @@ footer { color:var(--dim); padding:8px 16px 16px; font-size:12px; }
 
 /* 兩個主題共用：總結列、面板的標題列／來源列、依用途的顏色 class */
 .verdict:empty, .quota:empty, #line:empty { display:none; }
-.quota .q { display:grid; grid-template-columns:minmax(120px,max-content) minmax(0,1fr) max-content; gap:2px 14px;
-  align-items:center; padding:8px 0; border-top:1px solid var(--line); }
-.quota .hd + .q { border-top:0; }
+.quota { margin-bottom:0; }
+.windows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 32px; }
+.quota .q { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 12px;
+  padding:10px 0; border-top:1px solid var(--line); }
+.quota .q:nth-child(-n+2) { border-top:0; }
 .quota .lab { font-weight:700; }
-.quota .g { position:relative; height:18px; background:#282c32; border-radius:3px; overflow:hidden; }
-.quota .g > i { position:absolute; top:0; bottom:0; left:0; background:var(--accent); }
+.quota .g { grid-column:1/-1; position:relative; height:10px; background:var(--line); border-radius:2px; overflow:hidden; }
+.quota .g > i { position:absolute; inset:0 auto 0 0; background:var(--accent); }
 .quota .g.lv-warn > i { background:var(--warn); } .quota .g.lv-fail > i { background:var(--red); }
-.quota .g > b { position:absolute; top:0; bottom:0; width:2px; background:#f5f6f7; }
-.quota .p { font-size:24px; font-weight:700; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.quota .n { grid-column:2 / -1; font-size:12px; color:var(--dim); }
-@media (max-width: 520px) { .quota .q { grid-template-columns:minmax(0,1fr) max-content; }
-  .quota .lab { grid-column:1 / -1; } .quota .n { grid-column:1 / -1; } }
+.quota .g > b { position:absolute; top:0; bottom:0; width:2px; background:white; box-shadow:0 0 0 2px #111; }
+.quota .p { grid-area:1/2; font-size:22px; font-weight:700; text-align:right; font-variant-numeric:tabular-nums; }
+.quota .n { grid-column:1/-1; font-size:13px; color:var(--dim); }
+@media (max-width:780px) {
+  .windows { grid-template-columns:minmax(0,1fr); }
+  .quota .q + .q { border-top:1px solid var(--line); }
+  .quota .p { font-size:18px; }
+  .quota .q { padding:8px 0; gap:4px; }
+}
 .verdict { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; padding:12px 14px;
   border:1px solid var(--line); border-left:4px solid var(--ok); border-radius:6px; background:var(--panel); }
 .verdict .word { font-weight:700; letter-spacing:.14em; color:var(--ok); }
@@ -8337,7 +8343,9 @@ html[data-theme="cyber"] .bar { height:8px; border-radius:2px; background:transp
 html[data-theme="cyber"] .bar > i { border-radius:1px; background:var(--accent); }
 html[data-theme="cyber"] .bar.lv-warn > i { background:var(--warn); }
 html[data-theme="cyber"] .bar.lv-fail > i { background:var(--red); }
-html[data-theme="cyber"] .verdict.warn, html[data-theme="cyber"] .verdict.fail { box-shadow:0 0 18px -6px currentColor; }
+html[data-theme="cyber"] .verdict .word { background:none; color:inherit; padding:0; }
+html[data-theme="cyber"] .verdict .head { color:var(--text); font-size:14px; }
+html[data-theme="cyber"] .verdict.ok .word { color:var(--ok); }
 html[data-theme="cyber"] .verdict.warn { color:var(--warn); } html[data-theme="cyber"] .verdict.fail { color:var(--red); }
 html[data-theme="cyber"] .verdict .more { color:var(--text); }
 html[data-theme="cyber"] .tag { border-radius:3px; }
@@ -8348,6 +8356,60 @@ html[data-theme="cyber"] .alert .ic { color:var(--warn); } html[data-theme="cybe
 html[data-theme="cyber"] .src .cost { color:var(--text); font-size:14px; }
 html[data-theme="cyber"] .svc .k { color:var(--text); }
 html[data-theme="cyber"] .gpu, html[data-theme="cyber"] .svc { border-top-style:solid; }
+main { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.cols > div, .hd > *, .src .top > *, .donut li > * { min-width:0; }
+.verdict a { margin-left:auto; padding:4px 10px; }
+#attention { scroll-margin-top:120px; }
+.donut { gap:12px; }
+.donut ul { flex:1 1 140px; }
+.donut li { display:grid; grid-template-columns:auto 1fr; gap:2px 6px; padding:4px 0; }
+.donut li b { grid-column:2; margin:0; padding:0; }
+.donut svg { width:104px; height:104px; }
+.tile .v { white-space:normal; overflow:visible; margin:4px 0; }
+table.mt .node-name { white-space:normal; }
+@media (min-width:1000px) and (max-width:1260px), (max-width:650px) {
+  .mini { display:none; }
+}
+@media (max-width:999px) {
+  .home { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .home .card:first-child { grid-column:1/-1; }
+}
+@media (max-width:650px) {
+  .home { grid-template-columns:minmax(0,1fr); }
+  .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  html[data-theme="cyber"] .tile .v { font-size:22px; }
+  .tile { padding:10px; }
+  .verdict { gap:6px; padding:8px 12px; }
+  .verdict .head { order:1; flex-basis:100%; }
+  .verdict a { padding:8px 10px; }
+}
+@media (max-width:520px) {
+  .gpu > :nth-child(4), .gpu > :nth-child(5) { display:block; grid-column:2/-1; font-size:12px; }
+}
+.tablewrap { container-type:inline-size; }
+@container (min-width:420px) and (max-width:560px) {
+  table.mt th, table.mt td { padding:5px 3px; }
+  .mini { display:none; }
+}
+@container (max-width:560px) {
+  .tablewrap table:not(.mt), .tablewrap table:not(.mt) tbody { display:block; }
+  .tablewrap thead { position:absolute; width:1px; height:1px; overflow:hidden; }
+  .tablewrap table:not(.mt) tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:10px 0; }
+  .tablewrap table:not(.mt) tr + tr { border-top:1px solid var(--line); }
+  .tablewrap table:not(.mt) td { white-space:normal; text-align:left; border:none; padding:0; }
+  .tablewrap table:not(.mt) td::before { content:attr(data-label); display:block; color:var(--dim); font-size:11px; }
+  .tablewrap table:not(.mt) td:first-child { grid-column:1/-1; font-weight:700; }
+  .tablewrap table:not(.mt) td:empty { display:none; }
+}
+@container (max-width:419px) {
+  .tablewrap table.mt .opt { display:none; }
+  table.mt th, table.mt td { padding:6px 2px; white-space:normal; }
+  .mini { display:none; }
+}
+@media (prefers-color-scheme: light) {
+  html[data-theme="classic"] { --warn:#895000; --ok:#126732; --red:#b32626; }
+  .verdict.warn .word, .verdict.fail .word, .tag.ai { color:#fff; }
+}
 """
 
 WEB_JS = r"""
@@ -8462,10 +8524,9 @@ const ft = (...kids) => el("div", {class: "ft"}, ...kids);   // 來源列：數�
 function verdictBand(v) {
   const box = $("#verdict");
   box.className = "verdict " + v.level;
-  const kids = [el("span", {class: "word"}, v.level === "ok" ? "● " + v.word : v.word)];
+  const kids = [el("span", {class: "word"}, (v.level === "ok" ? "● " : "▲ ") + v.word)];
   if (v.items.length) kids.push(el("span", {class: "head"}, v.items[0][1]));
-  if (v.items.length > 1) kids.push(el("div", {class: "more"},
-    ...v.items.slice(1).map(([lv, txt]) => el("span", {class: "lv-" + lv}, "· " + txt))));
+  if (v.items.length > 1) kids.push(el("a", {href:"#attention"}, fmt(t.v_more, v.items.length - 1)));
   if (box.textContent !== kids.map(k => k.textContent).join("")) box.replaceChildren(...kids);
 }
 let t = {src: {}};
@@ -8474,7 +8535,7 @@ const fmt = (s, ...a) => { let i = 0; return s.replace(/%%|%(\.\d)?[sdf]/g, (m, 
 
 function machineCard(m, energy) {
   const load = m.gpu_util !== null ? m.gpu_util : (m.cpu_pct || 0);
-  const temps = m.gpus.map((g) => g.temp).filter((t) => t !== null && t !== undefined);
+  const temps = m.stale ? [] : m.gpus.map((g) => g.temp).filter((t) => t !== null && t !== undefined);
   const sub = [m.gpus.length ? `${m.gpus.length}× ${m.gpus[0].model || m.gpus[0].vendor}` : t.no_gpu,
                m.power_w !== null ? Math.round(m.power_w) + " W" : null,
                temps.length ? Math.max(...temps).toFixed(0) + "°C" : null].filter(Boolean).join(" · ");
@@ -8492,7 +8553,7 @@ function machineCard(m, energy) {
     const p = 100 * (m.mem_used || 0) / m.mem_total;
     card.append(rowBar("MEM", p, `${((m.mem_used || 0) / 1024).toFixed(0)}/${(m.mem_total / 1024).toFixed(0)}G`));
   }
-  for (const g of m.gpus) {
+  for (const g of m.stale ? [] : m.gpus) {
     const mem = g.mem_total ? `${((g.mem_used || 0) / 1024).toFixed(1)}/${(g.mem_total / 1024).toFixed(0)}G` : "";
     card.append(el("div", {class: "gpu"}, el("b", {}, "G" + g.idx),
       el("div", {}, bar(g.util), spark(g.history, 200, 16, {fill: false})),
@@ -8502,10 +8563,10 @@ function machineCard(m, energy) {
          dash(g.temp, (x) => x.toFixed(0) + "°C") + " " + dash(g.power, (x) => x.toFixed(0) + "W"))));
   }
   const ph = m.history.power.filter((x) => x !== null);
-  if (ph.length) {
+  if (ph.length && !m.stale) {
     card.append(el("div", {class: "row"}, el("span", {class: "lab"}, "PWR"),
       spark(ph, 200, 18, {relative: true, color: FLAT() ? "var(--accent)" : "var(--mag)"}),
-      el("span", {class: "num"}, Math.round(m.power_w || 0) + " W")));
+      el("span", {class: "num"}, dash(m.power_w, x => Math.round(x) + " W"))));
     if (energy && energy.kwh) card.append(el("div", {class: "muted"},
       fmt(t.kwh_month, energy.kwh, energy.ai_share === null ? "-" : Math.round(energy.ai_share * 100) + "%") +
       (energy.j_per_token ? ` · ${energy.j_per_token.toFixed(2)} J/token` : "")));
@@ -8520,7 +8581,7 @@ function machineCard(m, energy) {
         : (s.tok_s ?? m.recent.tok_s) ? el("span", {class: "muted"}, fmt(t.rate_tok, s.tok_s ?? m.recent.tok_s)) : null));
   }
   if (!m.services.length) card.append(el("div", {class: "muted"}, t.no_server));
-  if (m.fits) card.append(el("div", {class: "legend"}, (m.fits.params_b ? fmt(t.fits, m.fits.free_gb, m.fits.params_b + "B")
+  if (!m.stale && m.fits) card.append(el("div", {class: "legend"}, (m.fits.params_b ? fmt(t.fits, m.fits.free_gb, m.fits.params_b + "B")
                                                        : fmt(t.fits_none, m.fits.free_gb)) + (m.fits.multi_gpu ? " " + t.fits_multi : "")));
   if (FLAT()) card.append(ft(`${m.host === "local" ? t.local : t.ssh} · ${fmt(t.sampled, dur(m.age) || "0s")}`));
   return card;
@@ -8575,30 +8636,31 @@ function localCard(st) {   // 本地模型：每個模型一列，狀態、現�
 function quotaCard(st) {   // 額度：粗量表、大百分比、白線標出週期過了多久，下一行講速度
   const rows = [...st.limits].sort((a, b) => a.source.localeCompare(b.source) || (a.window_minutes || 0) - (b.window_minutes || 0));
   const have = new Set(rows.map((r) => r.source));
+  const foot = st.limit_view === "used" ? t.q_foot_used : t.q_foot;
   const kids = rows.map((r) => {
     const lv = limitLevel(r.used_percent), reset = r.resets_in !== null ? dur(r.resets_in) : null;
     const left = st.limit_view !== "used";   // 預設像 Codex 一樣看「剩下多少」：長條越用越短
     const shown = left ? Math.max(0, 100 - r.used_percent) : r.used_percent;
     const g = el("div", {class: "g" + (lv ? " lv-" + lv : "")}, el("i", {style: `width:${Math.max(shown > 0 ? 1 : 0, Math.min(100, shown))}%`}));
     if (r.elapsed_pct !== null && r.elapsed_pct !== undefined)
-      g.append(el("b", {style: `left:calc(${left ? 100 - r.elapsed_pct : r.elapsed_pct}% - 1px)`, title: t.q_foot}));
+      g.append(el("b", {style: `left:calc(${left ? 100 - r.elapsed_pct : r.elapsed_pct}% - 1px)`, title: foot}));
     let note = reset ? fmt(t.resets, reset) : "", cls = "n";
     const old = r.age > 21600 ? fmt(t.q_seen, dur(r.age)) : "";   // 太久沒更新：標出是幾小時前看到的
     if (r.used_percent >= 99.5) { note = reset ? fmt(t.q_wait, reset) : ""; cls += " lv-fail"; }
-    else if (r.eta_full) { note = fmt(t.q_eta, dur(r.eta_full), reset); cls += " lv-warn"; }
-    else if (r.projected_pct !== null && r.projected_pct !== undefined) note = fmtn(t.q_proj, {pct: r.projected_pct, reset: reset});
+    else if (!old && reset && r.eta_full != null && r.eta_full < r.resets_in) { note = fmt(t.q_eta, dur(r.eta_full), reset); cls += " lv-warn"; }
+    else if (!old && reset && r.projected_pct != null) note = fmtn(t.q_proj, {pct: r.projected_pct, reset: reset});
     if (old) note = note ? `${note} · ${old}` : old;
     return el("div", {class: "q"}, el("span", {class: "lab"}, `${t.src[r.source] || r.source} ${winLabel(r.name)}`), g,
               el("span", {class: "p" + (lv ? " lv-" + lv : "")}, r.used_percent >= 99.5 ? t.used_up : fmt(left ? t.pct_left : t.used_pct, Math.round(shown))),
               note ? el("span", {class: cls}, note) : null);
   });
   for (const s of st.sources) if (s.subscription && !have.has(s.source))
-    kids.push(el("div", {class: "q"}, el("span", {class: "lab"}, t.src[s.source] || s.source), el("span", {class: "n"}, t.q_unlinked)));
+    kids.push(el("div", {class: "q"}, el("span", {class: "lab"}, t.src[s.source] || s.source), el("span", {class: "n"}, s.source === "codex" ? t.q_unlinked_codex : t.q_unlinked)));
   if (!kids.length) return [];
   const full = rows.filter((r) => r.used_percent >= 99.5).length, high = rows.filter((r) => r.used_percent >= 80 && r.used_percent < 99.5).length;
   $("#quota").classList.toggle("fail", full > 0);
   return [hd(t.q_title, full ? fmt(t.n_used_up, full) : high ? fmt(t.n_high, high) : null, full ? "fail" : high ? "warn" : null),
-          ...kids, rows.some((r) => r.elapsed_pct !== null && r.elapsed_pct !== undefined) ? ft(t.q_foot) : null].filter(Boolean);
+          el("div", {class:"windows"}, ...kids), rows.some((r) => r.elapsed_pct != null) ? ft(foot) : null].filter(Boolean);
 }
 
 function cloudCard(st) {
@@ -8611,7 +8673,7 @@ function cloudCard(st) {
        el("tbody", {}, ...rows))));
 }
 
-function donut(parts, size) {   // 用量組成：真的甜甜圈（SVG 圓弧），中間寫總額
+function donut(parts, amount) {   // 用量組成：真的甜甜圈（SVG 圓弧），中間寫總額
   const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 120 120");
   const total = parts.reduce((a, p) => a + p.v, 0) || 1, r = 46, c = 2 * Math.PI * r;
@@ -8628,7 +8690,8 @@ function donut(parts, size) {   // 用量組成：真的甜甜圈（SVG 圓弧�
   }
   const tx = document.createElementNS(NS, "text");
   for (const [k, v] of Object.entries({x: 60, y: 65, "text-anchor": "middle", fill: "var(--text)", "font-size": 15, "font-weight": 700})) tx.setAttribute(k, v);
-  tx.textContent = usd(total); svg.append(tx);
+  tx.textContent = usd(amount);
+  tx.setAttribute("font-size", Math.min(15, 116 / tx.textContent.length)); svg.append(tx);
   return svg;
 }
 function mini(p) { const b = el("span", {class: "mini"}), i = el("i"); i.style.width = Math.max(0, Math.min(100, p || 0)) + "%"; b.append(i); return b; }
@@ -8643,26 +8706,29 @@ function homeTiles(st) {   // 跟 TUI 總覽一樣的四塊：今天、本月、
   const who = gen.length ? `● ${gen[0].machine} · ${((gen[0].loaded || [])[0] || {}).name || ""}` : `○ ${t.idle}`;
   const watts = ms.reduce((a, m) => a + (m.power_w || 0), 0);
   const kwh = (st.energy || []).reduce((a, e) => a + (e.kwh || 0), 0);
-  const pw = tile(t.hm_power, Math.round(watts) + " W", `${kwh.toFixed(2)} kWh · ${t.m_month}`);
-  const hist = ms.length ? ms[0].history.power.map((_, i) => ms.reduce((a, m) => a + ((m.history.power || [])[i] || 0), 0)) : [];
-  if (hist.some((x) => x > 0)) pw.insertBefore(spark(hist, 200, 26, {}), pw.lastChild);
-  return [tile(t.hm_today, usd(st.today_usd), yday),
-          tile(t.hm_month, usd(st.total_cost_usd), [plans.join(" · "), `${t.m_pay} ${usd(f.projected_usd)}${t.h_per_mo}`].filter(Boolean).join(" · "),
+  const pw = tile(t.hm_power, ms.some(m => m.power_w != null) ? Math.round(watts) + " W" : "—", `${kwh.toFixed(2)} kWh · ${t.m_month}`);
+  const history = ms.map(m => m.history.power);
+  const length = Math.max(0, ...history.map(h => h.length));
+  const hist = Array.from({length}, (_, i) => history.reduce((sum, h) => sum + (h[h.length - length + i] || 0), 0));
+  if (hist.length > 1 && hist.some(x => x > 0)) pw.insertBefore(spark(hist, 200, 26, {relative:true}), pw.lastChild);
+  return [tile(t.hm_today, usd(st.today_usd), [t.h_api_value, yday !== t.h_api_value ? yday : ""].filter(Boolean).join(" · ")),
+          tile(t.hm_month, usd(st.total_cost_usd), [t.h_api_value, plans.join(" · "), `${t.m_pay} ${usd(f.projected_usd)}${t.h_per_mo}`].filter(Boolean).join(" · "),
                f.over_budget ? "fail" : null),
-          tile(t.h_local, `${Math.round(rate)}`, `tok/s · ${who}`, gen.length ? "ok" : null), ...(ms.length ? [pw] : [])];
+          ...(ms.length ? [tile(t.h_local, ms.every(m => m.stale) ? "—" : String(Math.round(rate)),
+            ms.every(m => m.stale) ? t.w_stale : `tok/s · ${who}`, gen.length ? "ok" : null), pw] : [])];
 }
 function machineTable(st) {   // 機器表：狀態字＋點、CPU／GPU／記憶體小量表、功耗、正在跑的模型
-  const card = el("div", {class: "card"}, hd(t.h_nodes, fmt(t.h_online, st.machines.filter((m) => !m.stale).length, st.machines.length)));
+  const card = el("div", {class: "card"}, hd(t.h_nodes, st.machines.length ? fmt(t.h_online, st.machines.filter((m) => !m.stale).length, st.machines.length) : null));
   if (!st.machines.length) { card.append(el("div", {class: "muted"}, t.w_no_machines)); return card; }
   const tb = el("table", {class: "mt"}), head = el("tr");
-  for (const [h, opt] of [["", 0], [t.w_machine, 0], ["CPU", 0], ["GPU", 0], ["MEM", 1], ["W", 0], [t.lc_model || "MODEL", 1]])
+  for (const [h, opt] of [[t.l_state, 0], [t.w_machine, 0], ["CPU", 0], ["GPU", 0], ["MEM", 1], ["W", 0], [t.lc_model || "MODEL", 1]])
     head.append(el("th", opt ? {class: "opt"} : {}, h));
   tb.append(head);
   for (const m of st.machines) {
     const mem = m.mem_total ? 100 * m.mem_used / m.mem_total : null, busy = m.ai_active, old = m.stale;
     const tr = el("tr");
     tr.append(el("td", {class: busy ? "lv-ok" : old ? "lv-warn" : ""}, busy ? "● " + t.busy : old ? "! " + t.w_stale : "○ " + t.idle),
-              el("td", {}, m.machine),
+              el("td", {class:"node-name"}, m.machine),
               el("td", {}, mini(m.cpu_pct), m.cpu_pct == null ? "-" : Math.round(m.cpu_pct) + "%"),
               el("td", {}, mini(m.gpu_util), m.gpu_util == null ? "-" : Math.round(m.gpu_util) + "%"),
               el("td", {class: "opt"}, mem == null ? "-" : Math.round(mem) + "%"),
@@ -8670,7 +8736,7 @@ function machineTable(st) {   // 機器表：狀態字＋點、CPU／GPU／記�
               el("td", {class: "model opt"}, ((m.loaded || [])[0] || {}).name || ""));
     tb.append(tr);
   }
-  card.append(tb);
+  card.append(el("div", {class:"tablewrap"}, tb));
   return card;
 }
 const MIX_COLORS = ["var(--text)", "var(--dim)", "var(--ok)", "var(--warn)", "var(--mag)", "var(--accent)"];
@@ -8682,16 +8748,20 @@ function mixCard(st) {
   const total = parts.reduce((a, p) => a + p.v, 0);
   const ul = el("ul", {}, ...parts.map((p) => { const dot = el("span", {class: "led"}); dot.style.background = p.color;
     return el("li", {}, dot, p.label, el("b", {}, `${usd(p.v)} ${Math.round(100 * p.v / total)}%`)); }));
-  card.append(el("div", {class: "donut"}, donut(parts), ul));
+  card.append(el("div", {class: "donut"}, donut(parts, st.total_cost_usd), ul));
   return card;
 }
 function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放建議
-  const red = (a) => a.kind === "cloud_idle_billing" || a.kind === "machine_unreachable";
-  const al = [...st.alerts].sort((a, b) => red(b) - red(a));
-  const card = el("div", {class: "card"}, hd(t.h_attention, al.length ? fmt(t.n_open, al.length) : t.m_ok, al.length ? (al.some(red) ? "fail" : "warn") : "ok"));
-  for (const a of al) card.append(el("div", {class: "att"}, el("span", {class: "w " + (red(a) ? "lv-fail" : "lv-warn")}, red(a) ? t.h_fail : t.h_warn), a.message));
+  const items = st.verdict.items;
+  const failed = st.verdict.level === "fail";
+  const card = el("div", {class: failed ? "card fail" : "card", id:"attention"},
+    hd(t.h_attention, items.length ? fmt(t.n_open, items.length) : t.m_ok, st.verdict.level));
+  for (const [level, message] of items)
+    card.append(el("div", {class:"att"}, el("span", {class:"w lv-" + level}, level === "fail" ? t.h_fail : t.h_warn), message));
+  for (const a of st.alerts) if (!items.some(([, msg]) => msg === a.message))
+    card.append(el("div", {class:"att"}, a.message));
   for (const x of (st.insights || []).slice(0, 4)) card.append(el("div", {class: "att"}, el("span", {class: "w"}, t.h_tip), x.text));
-  if (!al.length && !(st.insights || []).length) card.append(el("div", {class: "muted"}, t.m_ok));
+  if (!items.length && !(st.insights || []).length) card.append(el("div", {class: "muted"}, st.verdict.word));
   return card;
 }
 function render(st) {
@@ -8724,6 +8794,12 @@ function render(st) {
   $("#cloud").replaceChildren(...(cc ? [cc] : []));
   const lc = localCard(st);
   $("#usage").replaceChildren(...(lc ? [lc] : []), usageCard(st));
+  for (const table of document.querySelectorAll(".tablewrap table:not(.mt)")) {
+    const headers = Array.from(table.rows[0].cells, cell => cell.textContent);
+    for (const row of Array.from(table.rows).slice(1)) {
+      Array.from(row.cells).forEach((cell, i) => { cell.dataset.label = headers[i] || t.w_at_api; });
+    }
+  }
   $("#foot").textContent = `ComputAI ${st.version} · ${st.month} · ${t.w_prices}`;
   document.title = `${st.line_text} · ComputAI`;
 }
