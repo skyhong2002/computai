@@ -193,6 +193,10 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("all clear", page)
         self.assertIn("! Codex weekly limit may run out in 10m", page)
 
+    def test_missing_sensors_do_not_produce_zero_dials(self):
+        self.assertEqual(self.m.machine_gauges(dict(cpu_pct=None, gpu_util=None, gpus=[{}],
+                                                    mem_total=None, power_w=None)), [])
+
     def test_dials_are_dropped_when_they_do_not_fit(self):
         self.m.set_lang("en")
         for view, mark in (("machines", "WATT"), ("local", "TOK/S")):

@@ -6852,8 +6852,8 @@ def machine_panel(m, width, energy=None, error=None):
             mem = "%.1f/%.0fG" % ((g.get("mem_used") or 0) / 1024.0, g["mem_total"] / 1024.0)
         temp = rgb(temp_color(g["temp"]), "%2.0f°" % g["temp"]) if g.get("temp") is not None else dim("  -")
         pw = dim(_num(g.get("power"), "%4.0fW", "    "))
-        lines.append(" %s%s %s %s %s %s %s %s" % (label("G"), label(str(g.get("idx"))), gradbar(u or 0),
-                                                 _num(u, "%3.0f%%", "  -"), spark(g.get("history"), sp_w),
+        lines.append(" %s%s %s %s %s %s %s %s" % (label("G"), label(str(g.get("idx")).ljust(2)), gradbar(u or 0),
+                                                 _num(u, "%5.0f%%", "     -"), spark(g.get("history"), sp_w),
                                                  dim(mem), temp, pw))
     ph = [p for p in m["history"]["power"] if p is not None]
     if ph:
@@ -7665,13 +7665,16 @@ def machine_gauges(m):
     gpus = m.get("gpus") or []
     mem = (100.0 * (m["mem_used"] or 0) / m["mem_total"]) if m.get("mem_total") else 0
     mg = MAG   # 錶盤一律白，只有記憶體快滿才變色
-    ds = [small((m["cpu_pct"] or 0) / 100.0, CYAN, m["cpu_pct"] or 0, "CPU")]
-    if gpus:
-        ds.append(small((m["gpu_util"] or 0) / 100.0, mg, m["gpu_util"] or 0, "GPU"))
-    ds.append(small(mem / 100.0, MAG if mem < 90 else AMBER, mem, "MEM"))
+    ds = []
+    if m["cpu_pct"] is not None:
+        ds.append(small(m["cpu_pct"] / 100.0, CYAN, m["cpu_pct"], "CPU"))
+    if gpus and m["gpu_util"] is not None:
+        ds.append(small(m["gpu_util"] / 100.0, mg, m["gpu_util"], "GPU"))
+    if m.get("mem_total"):
+        ds.append(small(mem / 100.0, MAG if mem < 90 else AMBER, mem, "MEM"))
     if m["power_w"] is not None:
         ds.append(small(min(1.0, (m["power_w"] or 0) / 450.0), mg, m["power_w"], "WATT"))
-    return side_by_side_many(ds, 1)
+    return side_by_side_many(ds, 1) if ds else []
 
 
 def local_gauges(st, width):
