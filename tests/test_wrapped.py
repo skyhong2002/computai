@@ -81,6 +81,15 @@ class Wrapped(unittest.TestCase):
             self.assertIn(heading, cache["kicker"])
             self.assertIn(note, self.m.render_card_svg(c, lang=lang))
 
+    def test_weekday_and_hour_explain_different_measures(self):
+        w = self.run_wrapped()
+        for lang, basis, hour in (("en", "API prices", "requests by local hour"),
+                                  ("zh", "API 等值", "本地時間")):
+            self.m.set_lang(lang)
+            slides = {x["id"]: x for x in self.m.wrapped_slides(w)}
+            self.assertIn(basis, slides["weekday"]["punch"])
+            self.assertIn(hour, slides["hour"]["punch"])
+
     def test_period_parsing(self):
         self.assertEqual(self.m.wrapped_period("2026")[2:], ("2026", "year"))
         self.assertEqual(self.m.wrapped_period("2026-9")[3], "month")

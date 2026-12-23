@@ -6631,9 +6631,9 @@ UI = {
         "wr_words_p": "About %s copies of The Lord of the Rings, or %s hours of non-stop reading.",
         "wr_days_k": "ACTIVE DAYS", "wr_days_big": "%d days", "wr_days_p": "Longest streak: %d days in a row.",
         "wr_busy_k": "BUSIEST DAY", "wr_busy_p": "%s of API-equivalent usage in a single day.",
-        "wr_weekday_k": "FAVOURITE WEEKDAY", "wr_weekday_p": "The day you leaned on AI the most.",
+        "wr_weekday_k": "BUSIEST WEEKDAY", "wr_weekday_p": "Highest total usage at API prices across all occurrences of this weekday.",
         "wr_wd": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-        "wr_hour_k": "PEAK HOUR",
+        "wr_hour_k": "PEAK HOUR", "wr_hour_p": "Most recorded requests by local hour.",
         "wr_persona_night_owl": "Night owl: your best work starts after midnight.",
         "wr_persona_early_bird": "Early bird: first prompt before the coffee.",
         "wr_persona_nine_to_five": "Nine to five: steady office-hours engineer.",
@@ -6933,9 +6933,9 @@ UI = {
         "wr_words_p": "大約是 %s 套《魔戒》，或是 %s 小時不間斷的閱讀量。",
         "wr_days_k": "活躍天數", "wr_days_big": "%d 天", "wr_days_p": "最長連續 %d 天。",
         "wr_busy_k": "最忙的一天", "wr_busy_p": "一天之內用掉價值 %s 的用量。",
-        "wr_weekday_k": "最愛的星期", "wr_weekday_p": "你最依賴 AI 的那一天。",
+        "wr_weekday_k": "用量最高的星期", "wr_weekday_p": "把期間內每個星期幾的 API 等值分別加總，這一天最高。",
         "wr_wd": ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"],
-        "wr_hour_k": "最忙的時段",
+        "wr_hour_k": "最忙的時段", "wr_hour_p": "按本地時間逐小時統計，這個時段記錄的請求數最多。",
         "wr_persona_night_owl": "夜貓子：最好的作品都在午夜之後。",
         "wr_persona_early_bird": "早起的鳥：咖啡還沒喝，第一個 prompt 就送出去了。",
         "wr_persona_nine_to_five": "朝九晚五：穩定的上班族工程師。",
@@ -11234,7 +11234,7 @@ def wrapped_slides(w):
     if w["busiest_weekday"] is not None:
         add("weekday", T("wr_weekday_k"), T("wr_wd")[w["busiest_weekday"]], T("wr_weekday_p"))
     if w["peak_hour"] is not None:
-        add("hour", T("wr_hour_k"), "%02d:00" % w["peak_hour"], T("wr_persona_" + w["persona"]))
+        add("hour", T("wr_hour_k"), "%02d:00" % w["peak_hour"], T("wr_hour_p") + " " + T("wr_persona_" + w["persona"]))
     if w["top_models"]:
         add("models", T("wr_model" if len(w["top_models"]) == 1 else "wr_models_k"), w["top_models"][0]["model"], T("wr_models_p"),
             [[m["model"], "%d%%" % m["share_pct"] if m["share_pct"] else "<1%"] for m in w["top_models"]])
@@ -11622,10 +11622,8 @@ def render_wrapped_svg(w):
             a(svg_text(60, 478, persona_short(w["persona"]), 39, cy, weight="700"))
         bars = wrapped_bars(w)
         a(svg_bars(bars, 60, 505, 1080, 47, cy))
-    a(svg_text(60, 595, "computai", 30, cy, weight="700", spacing=3))
-    if w["tokens"]:
         axis = wrapped_axis(w, bars)
-        a(svg_text(1140, 595, axis, min(30, 1300 // vlen(axis)), dim, anchor="end"))
+        a(svg_text(600, 596, axis, min(40, 1860 // vlen(axis)), fg, anchor="middle"))
     a("</g></svg>\n")
     return "".join(t)
 
@@ -11790,7 +11788,7 @@ CARD_FONT = "'JetBrains Mono','Fira Code','SF Mono',Menlo,Consolas,'Liberation M
 # （外框、標籤、警示條紋、最忙的日子）和熱力圖四階。全部是 cyberpunk 系；[card] colors = #起,#迄 自訂。
 CARD_BASE = {
     "dark": {"bg": "#0a0a0f", "panel": "#12121a", "frame": "#2a2a38", "grid_op": ".05", "text": "#f2f2f7",
-             "gray": "#8a8aa0", "green": "#39ff88", "track": "#1e1e2a", "empty": "#16161f", "ink": "#0a0a0f"},
+             "gray": "#b3b4c6", "green": "#39ff88", "track": "#1e1e2a", "empty": "#16161f", "ink": "#0a0a0f"},
     "light": {"bg": "#f7f7fb", "panel": "#ffffff", "frame": "#d6d6e4", "grid_op": ".05", "text": "#14141c",
               "gray": "#5e5e72", "green": "#0f8a4a", "track": "#e6e6f0", "empty": "#ececf4", "ink": "#ffffff"},
 }
@@ -11876,9 +11874,9 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
         return svg_text(x, y, s_, size, fill, **kw)
 
     def tab(x, y, s_):              # 反白的區段標籤：強調色底、底色字
-        w_ = 6.6 * vlen(s_) + 14
+        w_ = 7.3 * vlen(s_) + 14
         return ('<path d="M%.1f %.1fh%.1fl6 6v8h-%.1fz" fill="%s"/>' % (x, y - 11, w_, w_ + 6, p["amber"]) +
-                text(x + 6, y, s_, 9, p["ink"], weight="800", spacing=1.5))
+                text(x + 6, y, s_, 11, p["ink"], weight="800", spacing=.6))
     frame = "M%d 1H%d V%d L%d %d H1 V%d Z" % (C, W - 1, H - C, W - C, H - 1, C)
     o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" role="img" aria-label="%s">'
          % (W, H, W, H, e("%s · %s · %s tokens · %s agent hours" % (label, period, fmt_tok(c["tokens"]), ops.get("agent_hours", 0)))),
@@ -11951,11 +11949,11 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     o.append('<text class="g2" x="38" y="136" font-size="62" font-weight="800" fill="%s" opacity=".75">%s</text>' % (p["violet"], big))
     o.append('<text x="34" y="136" font-size="62" font-weight="800" fill="%s">%s</text>' % (p["text"], big))
     o.append(text(34, 160, fmt_usd(c["api_equivalent_usd"]), 12, p["text"], weight="700", spacing=1))
-    o.append(text(34 + 8.4 * vlen(fmt_usd(c["api_equivalent_usd"])) + 10, 160, tx["api"], 10, p["gray"], spacing=1))
+    o.append(text(34 + 8.4 * vlen(fmt_usd(c["api_equivalent_usd"])) + 10, 160, tx["api"], 12, p["gray"], spacing=.5))
     if c.get("value_ratio"):
         vr = "%.1fx" % c["value_ratio"]
         o.append(text(34, 177, vr, 12, p["amber"], weight="800", spacing=1))
-        o.append(text(34 + 8.4 * len(vr) + 10, 177, tx["value"], 10, p["gray"], spacing=1))
+        o.append(text(34 + 8.4 * len(vr) + 10, 177, tx["value"], 12, p["gray"], spacing=.5))
     stats = [(tx["hours"], "%sh" % ("%.0f" % ops["agent_hours"] if ops.get("agent_hours", 0) >= 10 else ops.get("agent_hours", 0))),
              (tx["parallel"], "x%d" % ops.get("peak_parallel", 0)),
              (tx["run"], fmt_dur(ops.get("longest_run", 0)) if ops.get("longest_run") else "-"),
@@ -11963,7 +11961,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     for k, (lab, val) in enumerate(stats):
         x, y = 34 + (k % 2) * 140, 206 + (k // 2) * 44
         o.append('<path d="M%d %dv30" stroke="%s" stroke-width="2"/>' % (x, y - 12, p["violet"]))
-        o.append(text(x + 10, y, lab, 9, p["gray"], spacing=1.5))
+        o.append(text(x + 10, y, lab, 12, p["gray"], spacing=.6))
         o.append(text(x + 10, y + 20, val, 19, p["text"], weight="800"))
     # 中：13 週熱力圖（直角格子、掃描光）、艦隊佔比
     o.append(tab(330, 76, tx["activity"]))
@@ -11977,13 +11975,13 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
         k = 0 if not v else 1 if r <= .25 else 2 if r <= .5 else 3 if r <= .8 else 4
         o.append('<rect x="%d" y="%d" width="14" height="14" fill="%s"/>' % (330 + col * 18, 88 + row * 18, p["heat"][k]))
     o.append('<g clip-path="url(#hm)"><rect class="sc" x="300" y="88" width="40" height="128" fill="url(#sw)"/></g>')
-    o.append(text(330, 233, tx["less"], 9, p["gray"]))
+    o.append(text(330, 233, tx["less"], 11, p["gray"]))
     for k in range(5):
         o.append('<rect x="%d" y="224" width="10" height="10" fill="%s"/>' % (358 + k * 14, p["heat"][k]))
-    o.append(text(432, 233, tx["more"], 9, p["gray"]))
+    o.append(text(432, 233, tx["more"], 11, p["gray"]))
     fleet = ops.get("fleet") or []
     if fleet:
-        o.append(text(330, 258, tx["fleet"], 9, p["amber"], weight="800", spacing=1.5))
+        o.append(text(330, 258, tx["fleet"], 11, p["amber"], weight="800", spacing=.5))
         x, cols_ = 372, (p["violet"], p["to"], p["amber"], p["gray"])
         for k, f in enumerate(fleet[:4]):
             w_ = max(2, 194 * f["pct"] / 100.0)
@@ -11991,7 +11989,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
             x += w_
         o.append(text(330, 274, "  ".join("%s %s" % (tx["src"].get(f["source"], f["source"].upper()),
                                                      "%d%%" % f["pct"] if f["pct"] else "<1%") for f in fleet[:4]),
-                      9, p["gray"], spacing=1))
+                      11, p["gray"], spacing=.3))
     # 右：分段等級環、稱號、請求數和子代理
     o.append(tab(606, 76, tx["rank"]))
     cx, cy, rr = 656, 156, 44
@@ -12006,7 +12004,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
              'stroke-dasharray="%.1f %.1f" transform="rotate(-90 %d %d)"/></mask>'
              '<circle %s stroke-width="8" mask="url(#xp)"/><circle class="rg" %s stroke-width="14" opacity=".3" mask="url(#xp)"/></g>'
              % (cx, cy, rr, seg * filled, circ, cx, cy, arc, arc))
-    o.append(text(cx, cy - 12, "LV", 10, p["gray"], anchor="middle", spacing=2))
+    o.append(text(cx, cy - 12, "LV", 12, p["gray"], anchor="middle", spacing=1))
     o.append(text(cx, cy + 16, str(c["level"]), 30, p["text"], anchor="middle", weight="800"))
     words = c["rank"].split(" ")
     lines = [" ".join(words[:len(words) // 2 + len(words) % 2]), " ".join(words[len(words) // 2 + len(words) % 2:])] \
@@ -12014,11 +12012,11 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     for k, ln in enumerate(lines):
         o.append(text(716, 116 + k * 20, ln, 16, p["amber"], weight="800", spacing=1))
     y0 = 116 + len(lines) * 20 + 4
-    o.append(text(716, y0, tx["xp"] % (c["xp_pct"], c["level"] + 1), 10, p["gray"], spacing=1))
-    o.append(text(716, y0 + 16, tx["all"] % fmt_tok(c["all_tokens"]), 10, p["gray"], spacing=1))
+    o.append(text(716, y0, tx["xp"] % (c["xp_pct"], c["level"] + 1), 12, p["gray"], spacing=.5))
+    o.append(text(716, y0 + 16, tx["all"] % fmt_tok(c["all_tokens"]), 12, p["gray"], spacing=.5))
     for k, (lab, val) in enumerate(((tx["prompts"], fmt_tok(ops.get("prompts", 0))), (tx["subagents"], str(ops.get("subagents", 0))))):
         x = 606 + k * 130
-        o.append(text(x, 238, lab, 9, p["gray"], spacing=1.5))
+        o.append(text(x, 238, lab, 12, p["gray"], spacing=.6))
         o.append(text(x, 258, val, 17, p["text"], weight="800"))
     # 分隔線：近 30 天的脈搏
     pv = c["pulse"]
@@ -12033,7 +12031,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
         o.append(text(x, 316, clip_text(m["model"], 22), 12, p["text"], weight="700"))
         o.append('<rect x="%d" y="322" width="190" height="4" fill="%s"/>' % (x, p["track"]))
         o.append('<rect x="%d" y="322" width="%.1f" height="4" fill="url(#ac)"/>' % (x, 190 * m["share_pct"] / 100.0))
-        o.append(text(x + 198, 327, "%d%%" % m["share_pct"] if m["share_pct"] else "<1%", 10, p["gray"]))
+        o.append(text(x + 198, 327, "%d%%" % m["share_pct"] if m["share_pct"] else "<1%", 12, p["gray"]))
     # 一行事實 + 成就徽章
     facts = []
     if c.get("persona"):
@@ -12052,7 +12050,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
         facts.pop()
     o.append(text(34, 350, sep.join(facts), 11, p["text"], spacing=1))
     if credit:   # 小小的署名：別人看到卡片才知道去哪裡拿
-        o.append(text(W - 34, 350, "GEN BY COMPUTAI", 9, p["gray"], anchor="end", spacing=2))
+        o.append(text(W - 34, 350, "GEN BY COMPUTAI", 11, p["gray"], anchor="end", spacing=1))
     x = 34
     for b in c["badges"]:
         label_ = "◆ " + (card_persona(b[8:], lang) if b.startswith("persona:") else b)
