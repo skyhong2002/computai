@@ -2538,6 +2538,13 @@ def render_devices(devs):
     return "\n".join(lines)
 
 
+def source_rounding(s):
+    """Difference between the displayed total and the sum of displayed source amounts."""
+    def shown(v):
+        return round(v) if abs(v) >= 1000 else round(v, 2)
+    return round(shown(s["total_cost_usd"]) - sum(shown(x["cost_usd"]) for x in s["sources"]), 2)
+
+
 def render_summary(s, ledger_empty=False):
     rng = s["range"]
     first, last = day_label(rng["start"]), day_label(rng["end"] - 1)
@@ -2579,6 +2586,8 @@ def render_summary(s, ledger_empty=False):
                 "?" if p["value_ratio"] is None else "%.1f" % p["value_ratio"]))
         lines.append("")
     lines.append("Total API-equivalent: %s" % fmt_usd(s["total_cost_usd"]))
+    if source_rounding(s):
+        lines.append(T("round_note"))
     if any(src["source"] == "local" for src in s["sources"]):
         lines.append("Local rows show API fees. Electricity and hypothetical API value are separate.")
     if s["unpriced_models"]:
@@ -6508,6 +6517,7 @@ UI = {
         "w_snapshot": "Last sample", "w_last_seen": "Last seen", "w_retrying": "Retry every %ss",
         "w_now_power": "Instant power · kWh pending", "w_pw_wait": "Keep monitoring for another sample to calculate kWh.",
         "w_pw_none": "Power unavailable. Run computai --doctor to check sensors.",
+        "round_note": "Source amounts and totals are rounded separately.",
         "w_return": "%sx plan value", "w_early": "May run out %s", "w_resets": "Resets %s",
         "w_history": "Last known readings", "w_at_time": "As of %s",
         "w_asof": "Countdowns from %s", "w_host": "Host",
@@ -6803,6 +6813,7 @@ UI = {
         "w_snapshot": "上次取樣", "w_last_seen": "上次記錄", "w_retrying": "每 %s 秒重試",
         "w_now_power": "瞬間功率 · 等待累計度數", "w_pw_wait": "保持監測，等下次取樣後計算累計度數。",
         "w_pw_none": "缺少功率讀數，請用 computai --doctor 檢查感測器。",
+        "round_note": "各來源金額及合計分別四捨五入。",
         "w_return": "用量價值為月費 %s 倍", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
         "w_history": "上次的讀數", "w_at_time": "取樣 %s",
         "w_asof": "倒數以 %s 為準", "w_host": "整機",
@@ -7444,6 +7455,8 @@ def usage_panel(st, width):
                  + (dim("  " + T("no_energy")) if st["machines"] and energy_missing(st) else ""))
     if theme().get("flat"):   # 真的要付的錢在前；等值價值緊鄰下框線的「照 API 價格算」
         lines.append(value)
+    if source_rounding(st):
+        lines.append(" " + dim(T("round_note")))
     room = width - (4 if theme().get("flat") else 2)
     lines = [part for line in lines for part in
              ([line] if vlen(line) <= room else wrap_colored(line, room, "   "))]
@@ -9351,6 +9364,10 @@ function billCard(st) {
   return el("div", {class:"card"}, hd(t.bill, st.month), receipt, ft(basis));
 }
 
+function sourceRounding(st) {
+  const cents = v => Math.abs(v) >= 1000 ? Math.round(v) * 100 : Math.round(Number(v.toFixed(2)) * 100);
+  return cents(st.total_cost_usd) !== st.sources.reduce((sum, s) => sum + cents(s.cost_usd), 0);
+}
 function usageCard(st) {
   const card = el("div", {class: "card"});
   card.append(hd(t.h_api_value, usd(st.total_cost_usd)));
@@ -9373,7 +9390,10 @@ function usageCard(st) {
       el("span", {class: d.error || d.stale ? "lv-warn" : ""}, `${d.name} ${usd(d.cost_usd)}` +
          (d.error ? ` (${t.dev_error})` : d.stale ? ` (${fmt(t.dev_stale, d.age === null ? "?" : dur(d.age))})` : ""))])));
   if (!st.sources.length && !st.limits.length) card.append(el("div", {class: "muted"}, t.w_no_usage));
-  else card.append(FLAT() ? ft(t.api_equiv) : el("div", {class: "legend"}, t.api_equiv));
+  else {
+    const note = t.api_equiv + (sourceRounding(st) ? " · " + t.round_note : "");
+    card.append(FLAT() ? ft(note) : el("div", {class:"legend"}, note));
+  }
   return card;
 }
 
@@ -9540,6 +9560,7 @@ function mixCard(st) {
   const ul = el("ul", {}, ...parts.map((p) => { const dot = el("span", {class: "led"}); dot.style.background = p.color;
     return el("li", {}, dot, p.label, el("b", {}, `${usd(p.v)} ${Math.round(100 * p.v / total)}%`)); }));
   card.append(el("div", {class: "donut"}, donut(parts, st.total_cost_usd), ul));
+  if (sourceRounding(st)) card.append(ft(t.round_note));
   return card;
 }
 function localStamp(when) {
@@ -10150,6 +10171,9 @@ def render_report_html(r, theme_name=None):
         key = src["source"]
         label = " API value" if key in SUBSCRIPTION_SOURCES else " API fees" if key == "local" else " charges"
         overview.append(price_line(names.get(key, key) + label, src["cost_usd"]))
+    delta = source_rounding(s)
+    if delta:
+        overview.append(price_line("Rounding difference", delta))
     overview.append("<small>For comparison only. Excludes plan fees and electricity.</small></div></div>")
     h = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -10175,13 +10199,15 @@ def render_report_html(r, theme_name=None):
         h.append('<div class="legend">' + "".join('<span><i class="s-%s" style="background:var(--s%d)"></i>%s</span>'
                                                   % (k, REPORT_SERIES.index(k) + 1, names[k]) for k in used) + "</div>")
         h.append(_svg_days(r["days"]))
-        h.append('<details><summary>Daily breakdown</summary><div class="wrap" tabindex="0" role="region" '
+        h.append('<details><summary>Daily breakdown</summary>'
+                 '<p class="muted">Daily totals add the amounts shown. Period totals use values before daily rounding.</p>'
+                 '<div class="wrap" tabindex="0" role="region" '
                  'aria-label="Daily usage value"><table><tr><th>Day</th>%s<th>Total</th></tr>'
                  % "".join("<th>%s</th>" % names[k] for k in used))
         for d in r["days"]:
             h.append("<tr><td>%s</td>%s<td>%s</td></tr>" % (
-                e(d["day"]), "".join("<td>%s</td>" % fmt_usd(d[k]) for k in used),
-                fmt_usd(sum(round(d[k], 2) for k in used))))
+                e(d["day"]), "".join("<td>$%.2f</td>" % d[k] for k in used),
+                "$%.2f" % sum(round(d[k], 2) for k in used)))
         h.append("</table></div></details>")
 
     def records(title, labels, rows):
@@ -10254,6 +10280,8 @@ def weekly(db, t=None):
             readings.append(T("no_energy") + " × %d" % (len(energy) - len(readings)))
         lines.append("- " + T("wk_machines") + ", ".join(readings))
     lines.append("- " + T("wk_total") % fmt_usd(s["total_cost_usd"]))
+    if source_rounding(s):
+        lines.append("  " + T("round_note"))
     for a in idle_alerts(db, t) + cloud_alerts(db, t):
         lines.append("! " + a["message"])
     for x in insights(db, t):

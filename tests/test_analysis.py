@@ -41,6 +41,27 @@ class CacheReport(unittest.TestCase):
         self.assertIn("Usage at API prices", page)
         self.assertIn("Est. month-end bill", page)
         self.assertEqual(r["days"][0]["claude"], 4.376)
+        self.assertIn("before daily rounding", page)
+        r["days"][0]["claude"] = 1004.376
+        self.assertIn("<td>$1004.38</td><td>$2.45</td><td>$1006.83</td>", self.m.render_report_html(r))
+
+    def test_source_rounding_does_not_change_the_ledger(self):
+        r = self.m.report_data(self.db, *self.m.month_range())
+        s = r["summary"]
+        s["sources"] = [dict(source=k, models=[], cost_usd=v) for k, v in (("claude", 77.664), ("codex", 33.604))]
+        s["total_cost_usd"] = 111.268
+        page = self.m.render_report_html(r)
+        self.assertIn("Rounding difference", page)
+        self.assertIn("<strong>$0.01</strong>", page)
+        self.assertIn("<b>$111.27</b>", page)
+        self.assertEqual(s["total_cost_usd"], 111.268)
+        self.assertEqual(self.m.source_rounding(s), 0.01)
+        s["sources"][0]["cost_usd"] = 77.666
+        s["sources"][1]["cost_usd"] = 33.606
+        s["total_cost_usd"] = 111.272
+        self.assertEqual(self.m.source_rounding(s), -0.01)
+        s["total_cost_usd"] = 111.28
+        self.assertNotIn("Rounding difference", self.m.render_report_html(r))
 
     def test_rewrites_and_waste(self):
         self.m.add_usage(self.db, [
