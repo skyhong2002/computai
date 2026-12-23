@@ -322,6 +322,8 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
   - **AI subscriptions & spend**: value at API prices versus the monthly fee, and what you actually pay.
   - **ALERTS** and **ADVICE**.
 
+  Wide terminals also show upcoming resets and estimated exhaustion in time order, monthly readings per machine,
+  and a 14-day chart of subscription usage at API prices when there is room and data for at least two days.
   On a short screen, the footer shows the visible row range. Use `j` and `k` to scroll down and up,
   `f` and `b` to page forward and back, or `g` and `G` to jump to the top and bottom.
   Switching tabs returns to the top. Both themes support scrolling.
@@ -427,8 +429,8 @@ Once a day, `computai`, `--web` or `--watch` rewrites the two card SVGs there an
 - **Carbon**: kWh × `[energy] grid_kg_per_kwh`. The default is Taiwan's 2024 electricity emission factor,
   0.474 kg CO2e/kWh (Energy Administration, MOEA, published 2025-04-14); set your own grid's factor or 0.
 
-The local models tab and Wrapped carry the one-line version: "This month local models saved you $17 and used
-0.6 kWh".
+The local models tab values recorded input and output tokens at API prices when available.
+Use `--local-cost` for the 50/50 comparison. A power reading alone cannot determine energy use.
 
 ## Local model benchmark
 
@@ -497,7 +499,7 @@ Tab 6 (and `computai --timeline`) draws the day's activity from timestamps and t
 snapshot time and hourly scale appear above numbered Claude/Codex sessions and explicitly labeled local models.
 Remote sessions include `@laptop`, subagents sit below their parent, and `↶` marks continuation from yesterday.
 
-- The legend shows minutes per cell. Estimated activity fills less than 25% (`▂`), 25–75% (`▄`), or over 75% (`▇`) of that interval. `·` marks gaps, `│` marks hours and `┃` marks now. ASCII uses `-`, `=` and `#` for the same three levels.
+- The legend shows minutes per cell. Estimated activity fills less than 25% (`▂`), 25–75% (`▄`), or over 75% (`▇`) of that interval. `·` marks gaps, `│` marks time ticks at the interval in the legend and `┃` marks now. ASCII uses `-`, `=` and `#` for the same three levels.
 - Wide terminals show accumulated activity and tokens on the right. A second line shows each row's first-to-last activity range; accumulated time excludes gaps.
 - The summary separates Claude/Codex hours from local inference hours. Both add across rows, including concurrent sessions.
 - Requests up to five minutes apart form a segment, with a one-minute minimum for isolated requests. This estimates activity rather than task content or exact runtime.

@@ -20,7 +20,7 @@
 │   last 14 days ▁▁▁▁▁▁▁▁▁▁▄▁▁█ today $10.40 worth                                       │
 │ Codex          used $1.10 worth · monthly fee not set (computai --setup)               │
 │   last 14 days ▁▁▁▁▁▁▁▁▁▁▁▁▁█ today $1.10 worth                                        │
-│ Local models   438k tokens · free apart from electricity                               │
+│ Local models   438k tokens · free apart from electricity · ≈ $0.67 at API prices       │
 │                                                                                        │
 │ Usage value: $15.50 this month, $11.50 today (at API prices)                           │
 │ You will actually pay about $0.01 this month (plans + cloud + electricity)             │

@@ -148,6 +148,31 @@ class Timeline(unittest.TestCase):
                     self.assertIn(word, text, (lang, width))
                 self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
 
+    def test_legend_names_the_tick_spacing_that_is_drawn(self):
+        seen = set()
+        base = self.m.timeline_data(self.db, prices={})
+        for hours in (4, 10, 24):
+            tl = dict(base, rows=[dict(base["rows"][0], events=[(DAY, 1), (DAY + hours * 3600, 1)])])
+            a, b = self.m.timeline_window(tl, DAY)
+            for lang, unit in (("en", "every %dh"), ("zh", "每 %d 小時")):
+                self.m.set_lang(lang)
+                for ascii_ in (False, True):
+                    self.m.set_style(False, ascii_)
+                    for width in (56, 68, 108, 156):
+                        lines = self.m.render_timeline(tl, width, t=DAY)
+                        axis = next(ln for ln in lines if self.m.T("tl_session") in ln)
+                        marks = [int(x) for x in re.findall(r"(\d\d):00", axis)]
+                        step = marks[1] - marks[0]                          # 從畫出來的刻度量，不是從程式算
+                        seen.add(step)
+                        self.assertIn(("| " if ascii_ else "│ ") + unit % step + " ", "\n".join(lines[:6]), (hours, lang, width))
+                self.m.set_style(False, False)
+                for width in (640, 800):
+                    svg = self.m.render_timeline_svg(tl, t=DAY, width=width)
+                    marks = [int(x) for x in re.findall(r'text-anchor="middle">(\d\d):00<', svg)]
+                    text = "".join(re.findall(r"<text[^>]*>([^<]*)</text>", svg))
+                    self.assertIn("│" + (unit % (marks[1] - marks[0])).replace(" ", ""), text.replace(" ", ""), (hours, lang, width))
+        self.assertGreater(len(seen), 2)
+
     def test_ascii_timeline_has_its_own_legend_and_no_other_characters(self):
         self.m.set_style(False, True)
         tl = self.m.timeline_data(self.db, prices={})

@@ -210,10 +210,164 @@ class Dashboard(unittest.TestCase):
         cost = {"month": {"local_tokens": 20, "saved_usd": 0.36, "compare": "cloud", "kwh": 0.1, "co2_kg": None},
                 "light": {"requests": 0}}
         page = self.m.render_live(dict(self.st, local=lo, local_cost=cost), 112, height=60, theme_name="cyber", view="local")
+        self.assertIn("$0.20", page)                    # 有實際輸入輸出：不再放各半的猜測，只指路
+        self.assertNotIn("$0.36", page)
+        self.assertNotIn("WHAT-IF", page)
+        self.assertIn("computai --local-cost", page)
+        light = {"requests": 7, "api_usd": 1.23, "quota_share": 0.1, "local_elec_usd": 0.01}
+        tips = dict(cost, light=light, best={"model": "q", "machine": "mac"})
+        page = self.m.render_live(dict(self.st, local=lo, local_cost=tips), 112, height=60, theme_name="cyber", view="local")
         actual, guess = page.split("WHAT-IF")
-        self.assertIn("$0.20", actual)
+        self.assertIn("7 light requests", guess)         # 輕量請求的建議留著
+        self.assertNotIn("$0.36", page)
+        unpriced = dict(lo, compare=None, api_usd=0, rows=[dict(row, api_usd=None)])
+        page = self.m.render_live(dict(self.st, local=unpriced, local_cost=cost), 112, height=60, theme_name="cyber", view="local")
+        actual, guess = page.split("WHAT-IF")
         self.assertNotIn("$0.36", actual)
-        self.assertIn("$0.36", guess)
+        self.assertIn("$0.36", guess)                    # 算不出實際價值時才用假設
+
+    def local(self, **change):
+        row = dict(model="q", machine="mac", busy=False, tok_s=0, today_tokens=10, month_tokens=20, api_usd=0.2)
+        return dict(dict(rows=[row], today_tokens=10, month_tokens=20, api_usd=0.2, power_usd=None, compare="cloud"), **change)
+
+    def test_actual_api_value_reaches_every_output_and_is_never_cut(self):
+        sources = [dict(source="local", tokens=20, cost_usd=0)]
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            st = dict(self.st, local=self.local(), sources=sources, energy=[])
+            words = self.m.T("w_at_api").split()
+            for kw in (dict(theme_name="cyber"), dict(theme_name="classic"), dict(theme_name="cyber", view="spend"),
+                       dict(theme_name="cyber", view="overview", ascii_=True)):
+                for width in (60, 72, 112):
+                    page = self.m.render_live(st, width, **kw)
+                    self.assertIn("$0.20", page, (lang, width, kw))
+                    self.assertTrue(all(w in page for w in words), (lang, width, kw))
+            self.m.set_style(color=False, theme="cyber")
+            for width in range(60, 113):
+                text = " ".join(ln.strip("\u2502 ") for ln in self.m.local_panel(st, width))
+                squash = lambda x: re.sub(r"[\s\u2502]", "", x)
+                for want in (self.m.T("l_worth_only") % "$0.20", self.m.T("no_energy"), "computai --local-cost"):
+                    self.assertIn(squash(want), squash(text), (lang, width))
+        self.m.set_lang("en")
+
+    def test_watts_do_not_become_measured_energy(self):
+        self.st.update(forecast={"projected_usd": 300.0}, daily={"days": [], "sources": {}})   # 其他金額都不是 0
+        base = {"machine": "mac", "kwh": 0.0, "ai_kwh": 0.0, "ai_share": None, "covered_hours": 0.0, "energy_cost_usd": 0.0,
+                "input_tokens": 0, "output_tokens": 0, "j_per_token": None}
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            word = self.m.T("no_energy")
+            for energy in ([], [base], [dict(base, energy_measured=False)]):
+                st = dict(self.st, energy=energy, local=self.local())
+                for kw in (dict(theme_name="cyber"), dict(theme_name="classic")) + tuple(
+                        dict(theme_name="cyber", view=v, height=60) for v in ("overview", "machines", "local", "spend")):
+                    for width in (72, 112, 160):
+                        page = self.m.render_live(st, width, **kw)
+                        if (kw.get("view"), width) != ("overview", 72):       # 窄版總覽只寫瓦數，沒有度數可以標
+                            self.assertIn(word, page, (lang, kw, width))
+                        self.assertNotIn("0.00 kWh", page)
+                        self.assertNotIn("0.00 \u5ea6", page)
+                        self.assertNotIn("$0.00", page)
+            real = dict(base, energy_measured=True, covered_hours=2.0, ai_share=0.0)      # 量到 0 度是真的讀數
+            page = self.m.render_live(dict(self.st, energy=[real], local=self.local(power_usd=0.0)), 112, height=60,
+                                      theme_name="cyber", view="machines")
+            self.assertIn("0.00 kWh", page)
+            self.assertNotIn(word, page)
+        self.m.set_lang("en")
+
+    def test_missing_exchange_rate_keeps_energy_without_inventing_a_price(self):
+        self.m.set_lang("en")
+        e = {"machine": "mac", "energy_measured": True, "kwh": 1.5, "ai_share": 0.5, "covered_hours": 3.0, "energy_cost_usd": None,
+             "input_tokens": 0, "output_tokens": 0, "j_per_token": None}
+        st = dict(self.st, energy=[e], local=self.local(), forecast={"projected_usd": 300.0}, daily={"days": [], "sources": {}})
+        for view in ("overview", "machines"):
+            page = self.m.render_live(st, 112, height=60, theme_name="cyber", view=view)
+            self.assertIn("1.50 kWh", page)
+            self.assertNotIn("$0.00", page)
+            self.assertNotIn("Energy unmeasured", page)
+        self.assertNotIn("Energy unmeasured", "\n".join(self.m.local_panel(st, 112)))
+
+    def test_one_sample_is_a_reading_not_a_trend(self):
+        self.m.set_lang("en")
+        self.m.set_style(color=False, theme="cyber")
+        machine = self.st["machines"][0]
+        dots = lambda text: [c for c in text if "\u2800" <= c <= "\u28ff"]
+        one = "\n".join(self.m.machine_panel(machine, 112))
+        self.assertEqual(dots(one), [])
+        self.assertIn("load ", one)
+        two = dict(machine, history=dict(machine["history"], cpu=[10, 20]))
+        self.assertTrue(dots("\n".join(self.m.machine_panel(two, 112))))
+
+    def test_wide_machine_panel_adds_measured_month_numbers(self):
+        e = {"machine": "mac", "energy_measured": True, "kwh": 12.4, "ai_share": 0.63, "covered_hours": 210.5, "energy_cost_usd": 1.98,
+             "input_tokens": 100000, "output_tokens": 20000, "j_per_token": 3.1}
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            self.m.set_style(color=False, theme="cyber")
+            for width in (60, 79, 100, 112, 149):
+                rows = self.m.machine_panel(self.st["machines"][0], width, e)
+                text = "\n".join(rows)
+                self.assertTrue(all(self.m.vlen(ln) == width for ln in rows), (lang, width))
+                self.assertIn("12.40", text)                           # 寬窄都看得到，而且只寫一次
+                self.assertEqual(text.count("12.40"), 1)
+                for word in ("$1.98", "100k", "210.5", "3.1 J"):
+                    self.assertEqual(word in text, width >= 100, (lang, width, word))
+        self.m.set_lang("en")
+
+    def test_wide_spend_chart_needs_two_days_and_room(self):
+        self.m.set_lang("en")
+        days = ["2026-09-%02d" % d for d in range(8, 22)]
+        title = "SUBSCRIPTION VALUE BY DAY"
+        def page(values, width=112, height=60, **kw):
+            daily = {"days": days, "sources": {"claude": values, "cloud": [50.0] * 14}}
+            return self.m.render_live(dict(self.st, daily=daily), width, height=height, theme_name="cyber", view="spend", **kw)
+        self.assertNotIn(title, page([0.0] * 13 + [5.0]))         # 只有一天：不畫走勢
+        values = [0.0] * 10 + [2.5, 0.0, 10.0, 5.0]
+        text = page(values)
+        self.assertIn(title, text)
+        self.assertIn("14-day total $17.50", text)                 # 雲端實付不混進訂閱的等值
+        self.assertIn("busiest 09-20 at $10.00", text)
+        self.assertLess(text.index(title), text.index("ALERTS"))
+        for kw in (dict(width=72), dict(height=20)):
+            self.assertNotIn(title, page(values, **kw))
+        ascii_ = "\n".join(self.m.daily_panel(dict(self.st, daily={"days": days, "sources": {"claude": values}}), 112)) \
+            if self.m.set_style(ascii_=True, theme="cyber") is None else ""
+        ascii_.encode("ascii")
+        self.assertIn("#####", ascii_)
+        self.m.set_style()
+
+    def test_limits_schedule_is_in_clock_order_and_skips_old_forecasts(self):
+        limits = self.quotas()
+        limits[0].update(resets_in=3 * 86400, eta_full=7200)
+        limits[1].update(age=7 * 3600, eta_full=60, resets_in=3600)     # 舊讀數：重置時間照寫，不預測
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            rows = self.m.limits_ahead(dict(self.st, limits=limits[:2]), 112)[1:-1]
+            self.assertEqual(len(rows), 3)
+            self.assertEqual([self.m.T("na_out") in ln for ln in rows], [False, True, False])
+            clock = lambda s: __import__("time").strftime("%m-%d %H:%M", __import__("time").localtime(self.st["time"] + s))
+            for ln, sec in zip(rows, (3600, 7200, 3 * 86400)):
+                self.assertIn(clock(sec), ln)
+        self.m.set_lang("en")
+        for width, height, shown in ((112, 60, True), (112, 23, False), (72, 70, False)):
+            page = self.m.render_live(dict(self.st, limits=limits), width, height=height, theme_name="cyber", view="limits")
+            self.assertEqual("COMING UP" in page, shown, (width, height))
+            self.assertLessEqual(len(page.splitlines()), height)
+
+    def test_every_overview_limit_states_its_reset_once_and_outside_the_title(self):
+        limits = self.quotas()
+        limits[0].update(eta_full=600)
+        limits[1].update(age=7 * 3600)
+        limits[2].update(projected_pct=None)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            self.m.set_style(color=False, theme="cyber")
+            for r in limits + [dict(limits[3], used_percent=100)]:
+                for width in (52, 70, 108):
+                    rows = self.m.limit_hero(r, width)
+                    self.assertNotIn("2h00m", rows[0], (lang, width))
+                    self.assertEqual("".join(rows[1:]).count("2h00m"), 1, (lang, width))
+        self.m.set_lang("en")
 
     def test_used_up_quota_states_its_reset_once(self):
         self.m.set_lang("en")
@@ -562,14 +716,16 @@ class Hud(unittest.TestCase):
                    "sources": [{"source": "codex", "tokens": 1000}], "alerts": [], "today_usd": 9.5,
                    "forecast": {}}
 
-    def test_ticker_scrolls_and_fits(self):
-        a, b = self.m.ticker(self.st, 60, 0), self.m.ticker(self.st, 60, 5)
-        self.assertNotEqual(a, b)
-        self.assertIn("wsl generating 296 tok/s", a)
-        self.assertTrue(self.m.vlen(a) <= 60 and self.m.vlen(b) <= 60)
-        wide = self.m.ticker(self.st, 400, 3)                    # 比一圈還寬：接縫不能重複或缺字
-        self.assertNotIn("wswsl", wide)
-        self.assertNotIn("ww", wide.replace("worth", ""))
+    def test_static_summary_only_has_whole_items_in_priority_order(self):
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            full = self.m.ticker(self.st, 400)[2:].split("  \u25c6  ")
+            self.assertEqual(len(full), 3)
+            for width in range(20, 130):
+                line = self.m.ticker(self.st, width)
+                self.assertLessEqual(self.m.vlen(line), width)
+                got = line[2:].split("  \u25c6  ") if line else []
+                self.assertEqual(got, full[:len(got)], (lang, width))      # 不切一半，也不跳過前面的
 
     def test_boot_reveals_real_checks(self):
         partial = self.m.render_boot(self.st, 80, 30, 2)
