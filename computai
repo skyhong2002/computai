@@ -5307,7 +5307,7 @@ def fits(m):
 
 def fit_label(f):
     if f.get("unified"):
-        return T("fits_shared") % f["free_gb"] + (" ~%gB (4-bit)" % f["params_b"] if f["params_b"] else " " + T("fits_small"))
+        return T("fits_shared") % f["free_gb"] + (T("fits_model") % f["params_b"] if f["params_b"] else T("fits_small"))
     if f["multi_gpu"] and f.get("pooled_gib") is not None:
         return T("fits_pool") % (f["pooled_gib"], "%gB" % f["params_b"])
     gpu = "G%s " % f["gpu_idx"] if f.get("gpu_idx") is not None else ""
@@ -6403,8 +6403,9 @@ UI = {
         "no_machines": "no machines yet: add them under [machines] in config.ini",
         "foot": ["q quit", "-n SEC refresh", "computai --web for the browser", "--analyze for advice"],
         "plan_unset": "monthly fee not set (computai --setup)", "gpus_n": "%d GPUs", "fits": "%.1f GiB free: room for a ~%s model (4-bit)",
-        "fits_shared": "75%% of free RAM ≈ %.1f GiB ·", "fits_small": "no model fits",
-        "fits_pool": "90%% of free VRAM across GPUs ≈ %.1f GiB · ~%s (4-bit)",
+        "fits_shared": "75%% of free RAM ≈ %.1f GiB · ", "fits_small": "no model fits",
+        "fits_model": "fits a ~%gB model (4-bit)",
+        "fits_pool": "90%% of free VRAM ≈ %.1f GiB pooled · fits ~%s (4-bit)",
         "fits_none": "%.1f GiB free: not enough for another model", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "Local models",
                                      "cloud": "Cloud GPUs", "anthropic-api": "Anthropic API",
                                      "openai-api": "OpenAI API"},
@@ -6599,7 +6600,7 @@ UI = {
         "em_doctor": "check what was found and what still needs setup", "em_sync": "import new usage into the ledger",
         "t_gen": "generating %s tok/s", "b_linking": "linking logs and machines...", "b_ready": "SYSTEM READY",
         "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
-        "h_busy": "%d machine(s) generating", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
+        "h_busy": "Machines generating: %d", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
         "q_title": "LIMITS", "q_wait": "resets in %s",
         "q_basis": "Recent = pace of the last hour. Bar and \u2503 = the whole cycle so far.",
         "q_basis_cards": "Forecast = pace of the last hour's readings, or the cycle average if too few. So far = whole cycle.",
@@ -6724,8 +6725,9 @@ UI = {
         "no_machines": "還沒有機器：在 config.ini 的 [machines] 加上去",
         "foot": ["q 離開", "-n 秒數 更新間隔", "computai --web 開網頁版", "--analyze 看建議"],
         "plan_unset": "還沒設月費（computai --setup）", "gpus_n": "%d 張 GPU", "fits": "還有 %.1f GiB：放得下約 %s 的模型（4-bit）",
-        "fits_shared": "剩餘 RAM 的 75%% 約 %.1f GiB ·", "fits_small": "放不下其他模型",
-        "fits_pool": "跨卡可用 VRAM 的 90%% 約 %.1f GiB · 約 %s（4-bit）",
+        "fits_shared": "剩餘 RAM 的 75%% 約 %.1f GiB，", "fits_small": "放不下其他模型",
+        "fits_model": "可放約 %gB 的模型（4-bit）",
+        "fits_pool": "跨卡剩餘 VRAM 的 90%% 約 %.1f GiB，可放約 %s 的模型（4-bit）",
         "fits_none": "還有 %.1f GiB：放不下別的模型了", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "本地模型",
                                       "cloud": "雲端 GPU", "anthropic-api": "Anthropic API",
                                       "openai-api": "OpenAI API"},
@@ -9304,6 +9306,7 @@ h2.sec { margin:2px 0 12px; font-size:18px; line-height:1.4; }
 .tag.ai { color:#000; background:var(--ok); border-color:var(--ok); font-weight:700; }
 .tag.stale { color:var(--warn); border-color:var(--warn); }
 .row { display:grid; grid-template-columns:56px minmax(0,1fr) minmax(64px,max-content); gap:8px; align-items:center; margin:3px 0; }
+.row.ram { grid-template-columns:56px minmax(0,1fr) 42px max-content; }
 .row.lim { grid-template-columns:minmax(90px,max-content) minmax(0,1fr) max-content; }
 .row .lab { color:var(--dim); } .row .num { text-align:right; white-space:nowrap; }
 .bar { height:10px; background:var(--line); border-radius:5px; overflow:hidden; }
@@ -9484,7 +9487,8 @@ table.mt .node-name { white-space:normal; }
   #overview { gap:8px; }
 }
 @container (max-width:550px) {
-  .gpu { grid-template-columns:56px minmax(0,1fr) 42px; }
+  .gpu, .row.ram { grid-template-columns:56px minmax(0,1fr) 42px; }
+  .row.ram .muted { grid-column:2/-1; font-size:13px; }
   .gpu > :nth-child(4), .gpu > :nth-child(5) { grid-column:2/-1; font-size:13px; text-align:left; }
 }
 .tablewrap { container-type:inline-size; }
@@ -9662,7 +9666,10 @@ function machineCard(m, energy) {
   card.append(rowBar("CPU", m.cpu_pct, pct(m.cpu_pct)), spark(m.history.cpu, 300, 22));
   if (m.mem_total && m.mem_used != null) {
     const p = 100 * m.mem_used / m.mem_total;
-    card.append(rowBar("MEM", p, `${gib(m.mem_used, 2)}/${gib(m.mem_total, 2)} GiB`));
+    const ram = rowBar("MEM", p, pct(p));
+    ram.classList.add("ram");
+    ram.append(el("span", {class:"muted"}, `${gib(m.mem_used, 2)}/${gib(m.mem_total, 2)} GiB`));
+    card.append(ram);
   }
   for (const g of m.stale ? [] : m.gpus) {
     const mem = g.mem_total && g.mem_used != null ? `${gib(g.mem_used, 2)}/${gib(g.mem_total, 2)} GiB` : "";

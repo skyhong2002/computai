@@ -31,11 +31,11 @@
 │  G0  ███░░░░░░░░░    22% ⠀⠀⠀⠀⣀⣀⣀⣀⣀⣀ 1.71/16.00 GiB   -        inference  0% of 0.1h sampled      │
 │  PWR    21 W ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿                                                                    │
 │  ollama:11434 ○ idle qwen3:0.6b 981 MiB                                                          │
-│  75% of free RAM ≈ 1.8 GiB · ~1.5B (4-bit)                                                       │
+│  75% of free RAM ≈ 1.8 GiB · fits a ~1.5B model (4-bit)                                          │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ SSH · read 1m ago                                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ LOCAL MODELS ────────────────────────────────────────────────────────── 1 machine(s) generating ╮
+╭─ LOCAL MODELS ─────────────────────────────────────────────────────────── Machines generating: 1 ╮
 │  model          machine state      now         today     month   API value                       │
 │  Qwen/Qwen3-32B gpubox  ⠋ busy     -           438k      438k    ≈ $0.67                         │
 │  qwen3:0.6b     mac     ○ idle     -           0         0                                       │

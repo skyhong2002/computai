@@ -26,7 +26,7 @@ o ComputAI  2026-09-21 14:13:20
 | G0  [###.........]    22% ....------ 1.71/16.00 GiB   -                                |
 | PWR    21 W ..........======  0.00 kWh this month, AI 0%                               |
 | ollama:11434 o idle qwen3:0.6b 981 MiB                                                 |
-| 75% of free RAM ~ 1.8 GiB | ~1.5B (4-bit)                                              |
+| 75% of free RAM ~ 1.8 GiB | fits a ~1.5B model (4-bit)                                 |
 +----------------------------------------------------------------------------------------+
 +-- AI SUBSCRIPTIONS & SPEND 2026-09 ------------------ API value is for comparison only +
 | EST. BILL | FULL MONTH 2026-09  $0.01                                                  |

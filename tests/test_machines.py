@@ -76,6 +76,10 @@ class Snapshot(unittest.TestCase):
             self.assertIn("43.2 GiB", self.m.fit_label(pooled))
             self.assertIn("75%", self.m.fit_label(mac))
             self.assertIn("1.8 GiB", self.m.fit_label(mac))
+            for sample in (mac, pooled):
+                self.assertIn("fits" if lang == "en" else "可放", self.m.fit_label(sample))
+                self.assertIn("4-bit", self.m.fit_label(sample))
+            self.assertNotIn("4-bit", self.m.fit_label(dict(mac, params_b=None)))
 
     def test_gpu_model_name(self):
         g = self.m.parse_gpu("0, GPU-x, 38, 2729, 16376, 35, 32.38, NVIDIA GeForce RTX 4070 Ti SUPER")
