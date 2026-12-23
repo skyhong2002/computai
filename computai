@@ -6170,6 +6170,7 @@ def dashboard_state(db):
     for limit in st["limits"]:
         limit["speeding_up"] = speeding_up(limit)
     for machine in st["machines"]:
+        machine["level"] = machine_level(machine, st["alerts"])
         if machine.get("fits"):
             machine["fit_label"] = fit_label(machine["fits"])
     st["verdict"] = verdict(st)
@@ -8522,8 +8523,16 @@ def attention_cards(st, width, room=12):
     v = verdict(st)
     lines = []
     for lv, txt in v["items"]:
-        lines.append(tag(T("h_fail") if lv == "fail" else T("h_warn"), tone(lv)))
-        lines += wrap(txt, width)
+        event = v["early"].get(txt)
+        if event and st.get("time") is not None:
+            # The banner already shows the countdown. Give the user local clock times here.
+            lines.extend(wrap_colored(rgb(tone(lv), event["name"]), width))
+            for key, field in (("w_early", "eta"), ("w_resets", "reset")):
+                clock = time.strftime("%m-%d %H:%M", time.localtime(st["time"] + event[field]))
+                lines.extend(wrap(T(key) % clock, width))
+        else:
+            lines.append(tag(T("h_fail") if lv == "fail" else T("h_warn"), tone(lv)))
+            lines += wrap(txt, width)
         lines.append("")
     tips = st.get("insights") or []
     shown = 0
@@ -8751,19 +8760,20 @@ def render_mission(st, width, height, frame):
                dim(energy) + ecost if measured else dim(energy_word(st))], tw,
               dim(T("h_machines_n") % len(ms)))
     tiles = [t1, t2, t3, t4] if n == 4 else [t1, t2]   # 窄的時候只留錢；推論和功耗在分頁 3、4
+    devs = st.get("devices") or []
+    bad = sum(1 for d in devs if d["stale"] or d["error"])
     if compact:
         totals = T("hm_today") + " " + bold(today) + "  " + T("hm_month") + " " + bold(fmt_usd(st["total_cost_usd"]))
         # 要付的錢放標題、排第一；等值價值在下面，不混在一起
         out += mpanel(tag(T("hm_month")) + sym(" \u00b7 ", " | ") + bill_line,
-                      wrap_colored(dim(T("api_short") + "  ") + totals, width - 4), width)
+                      wrap_colored(dim(T("api_short") + "  ") + totals, width - 4), width,
+                      rgb(AMBER, T("w_partial")) if bad else "")
         tiles = []
     for i in range(0, len(tiles), n):
         out += side_by_side_many(tiles[i:i + n], 1)
     if not compact:
         info = []
-        devs = st.get("devices") or []
         if devs:
-            bad = sum(1 for d in devs if d["stale"] or d["error"])
             info.append(dim(T("dev_n") % len(devs)) + (rgb(AMBER, " · " + T("dev_n_stale") % bad) if bad else ""))
         ratios = [T("src").get(x["source"], x["source"]) + " " + bold(fee_pct(x["plan"]))
                   for x in st["sources"] if x.get("plan") and fee_pct(x["plan"])]
@@ -9835,13 +9845,14 @@ function machineCard(m, energy) {
   const sub = [m.gpus.length ? `${m.gpus.length}× ${m.gpus[0].model || m.gpus[0].vendor}` : t.no_gpu,
                m.power_w !== null ? t.w_host + " " + Math.round(m.power_w) + " W" : null,
                temps.length ? Math.max(...temps).toFixed(0) + "°C" : null].filter(Boolean).join(" · ");
-  const card = el("div", {class: "card", style: FLAT() ? "" : `border-color:${heat(load)}55`},
+  const border = m.level === "fail" ? "var(--red)" : m.stale || m.level === "warn" ? "var(--warn)" : "var(--ok)";
+  const card = el("div", {class: "card", style: FLAT() ? "" : "border-color:" + border},
     FLAT() ? hd([t.node + " ", el("span", {class: "name"}, m.machine),
                  m.stale ? null : m.ai_active ? el("span", {class: "lv-ok"}, "  ● " + t.busy) : el("span", {class:"muted"}, "  ○ " + t.idle),
                  m.stale ? el("span", {class: "lv-warn"}, "  " + fmt(t.ago, dur(m.age))) : null], sub)
     : el("h3", {}, el("span", {class: "led", style: `background:${heat(load)}`}), m.machine,
        el("span", {class: "tag"}, m.host === "local" ? t.local : t.ssh),
-       m.ai_active ? el("span", {class: "tag ai"}, "AI") : null,
+       m.ai_active && !m.stale ? el("span", {class: "tag ai"}, "AI") : null,
        m.stale ? el("span", {class: "tag stale"}, fmt(t.ago, dur(m.age))) : null,
        el("span", {class: "sub"}, sub)));
   card.append(rowBar("CPU", m.cpu_pct, pct(m.cpu_pct)), spark(m.history.cpu, 300, 22));

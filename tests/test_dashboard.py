@@ -251,6 +251,19 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(border("MACHINES", height=12, alerts=[idle, down]), "fail")
         self.assertEqual(border("AI SUBSCRIPTIONS", forecast=over), "fail")
 
+    def test_overview_uses_local_alert_times_and_flags_compact_partial_usage(self):
+        import time
+        r = dict(self.quotas()[0], used_percent=42, eta_full=7200, resets_in=36000)
+        st = dict(self.st, limits=[r], alerts=[], devices=[dict(stale=True, error="")])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width in (60, 72):
+                page = self.m.render_live(st, width, height=24, theme_name="cyber", view="overview")
+                self.assertIn(self.m.T("w_partial"), page)
+            wide = self.m.render_live(st, 112, height=38, theme_name="cyber", view="overview")
+            for sec in (7200, 36000):
+                self.assertIn(time.strftime("%m-%d %H:%M", time.localtime(st["time"] + sec)), wide)
+
     def test_narrow_overview_lists_only_what_the_status_line_does_not_say(self):
         self.addCleanup(self.m.set_lang, "en")
         a = dict(self.quotas()[0], used_percent=60.0, resets_in=4 * 86400, eta_full=3600)
