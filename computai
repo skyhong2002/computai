@@ -6092,6 +6092,8 @@ def dashboard_state(db):
             "alerts": machine_alerts() + idle_alerts(db, t) + cloud_alerts(db, t)}
     row = db.execute("SELECT value FROM meta WHERE key = 'codex_reset_credits'").fetchone()
     _reset_credits["codex"] = st["reset_credits"] = _int(row[0]) if row else 0
+    for limit in st["limits"]:
+        limit["speeding_up"] = speeding_up(limit)
     for machine in st["machines"]:
         if machine.get("fits"):
             machine["fit_label"] = fit_label(machine["fits"])
@@ -6607,6 +6609,8 @@ UI = {
         "tl_marks": ["gap", "every %dh", "now", "from the day before"],
         "q_speed": "Recent", "q_avg": "Cycle avg", "q_clock": "CYCLE", "q_hyp": "WHAT-IF",
         "q_recent": "Recent pace (≤1h)", "q_cycle": "Cycle average", "q_estimate": "Forecast",
+        "q_normal": "On pace overall", "q_fast": "Over pace overall", "q_faster": "Faster in the last hour",
+        "w_partial": "Usage may be partial", "w_bad_data": "File error", "w_more": "+%d more",
         "q_time_left": "time left", "q_time_used": "time elapsed",
         "q_due": "May run out in %s", "q_due_reset": "Reset in %s", "q_by_reset": "~%s at reset",
         "w_snapshot": "Last sample", "w_last_seen": "Last seen", "w_retrying": "Retry every %ss",
@@ -6618,7 +6622,7 @@ UI = {
         "w_oldest": "Oldest sample %s", "w_read": "Sampled %s",
         "w_daily": "Daily amounts at API prices", "w_mtd": "This month · API value", "w_chart": "Charts", "w_sum": "Total", "w_day": "Date", "w_peak": "Peak %s on %s",
         "w_scale": "Shared scale $0–%s", "w_ratio": "Month to date · %s of the monthly fee",
-        "w_return": "%s of plan fees so far", "w_early": "May run out %s", "w_resets": "Resets %s",
+        "w_return": "%s of fees so far", "w_early": "May run out %s", "w_resets": "Resets %s",
         "w_history": "Last known readings", "w_at_time": "As of %s",
         "w_asof": "Countdowns from %s", "w_host": "Host",
         "w_fees": "Plan fees", "w_metered": "Variable charges to date", "w_remaining": "Est. remaining charges",
@@ -6923,6 +6927,8 @@ UI = {
         "tl_marks": ["請求空檔", "每 %d 小時", "現在", "從前一天接續"],
         "q_speed": "近期", "q_avg": "週期平均", "q_clock": "週期", "q_hyp": "假設情境",
         "q_recent": "近期速度（近一小時內）", "q_cycle": "週期平均", "q_estimate": "預測",
+        "q_normal": "累計進度正常", "q_fast": "累計用量超前", "q_faster": "近一小時用得更快",
+        "w_partial": "用量可能不完整", "w_bad_data": "檔案異常", "w_more": "另有 %d 台",
         "q_time_left": "剩餘時間", "q_time_used": "已過時間",
         "q_due": "預計 %s 後用完", "q_due_reset": "%s 後重置", "q_by_reset": "重置時約%s",
         "w_snapshot": "上次取樣", "w_last_seen": "上次記錄", "w_retrying": "每 %s 秒重試",
@@ -9155,7 +9161,10 @@ WEB_HTML = """<!doctype html>
       <div id="periods"></div>
       <button type="button" id="expand" aria-controls="periods" aria-expanded="false" hidden></button>
     </section>
-    <section id="home" class="home"></section>
+    <section id="home" class="home">
+      <div></div><div></div>
+      <div id="attention" tabindex="-1"></div>
+    </section>
     <div id="alerts"></div>
   </div>
   <section id="compute" aria-labelledby="h-compute" hidden>
@@ -9435,6 +9444,7 @@ main { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .hd > *, .src .top > *, .donut li > * { min-width:0; }
 .verdict a { margin-left:auto; padding:10px; }
 #attention { scroll-margin-top:120px; }
+#attention:focus { outline:2px solid var(--text); outline-offset:2px; }
 .donut { gap:12px; }
 .donut ul { flex:1 1 140px; }
 .donut li { display:grid; grid-template-columns:auto 1fr; gap:2px 6px; padding:4px 0; }
@@ -9813,7 +9823,9 @@ function quotaCard(st) {   // 額度：粗量表、大百分比、白線標出�
     let note = null;
     if (old) note = el("span", {class:"n lv-warn"}, fmt(t.q_seen, dur(r.age)));
     else if (reset && r.used_percent < 99.5 && (early || r.projected_pct != null)) {
-      const basis = r.pace_basis === "recent" ? t.q_recent : r.pace_basis === "cycle" ? t.q_cycle : t.q_estimate;
+      const basis = early && r.pace_basis === "recent" && r.speeding_up
+        ? (r.used_percent > r.elapsed_pct ? t.q_fast : t.q_normal) + " · " + t.q_faster
+        : r.pace_basis === "recent" ? t.q_recent : r.pace_basis === "cycle" ? t.q_cycle : t.q_estimate;
       const forecast = early ? fmt(t.q_due, dur(r.eta_full)) :
         fmt(t.q_by_reset, fmt(left ? t.pct_left : t.used_pct, left ? Math.max(0, 100 - r.projected_pct) : Math.min(100, r.projected_pct)));
       note = el("span", {class:"n"}, el("b", {class:early ? "lv-warn" : ""}, forecast), el("span", {}, basis));
@@ -9906,7 +9918,15 @@ function homeTiles(st) {   // 跟 TUI 總覽一樣的四塊：今天、本月、
     month.append(el("div", {class:"s"}, fmt(t.w_return, feePct(ratio))));
   }
   if (ms.length) pw.lastChild.append(el("div", {class:"online"}, fmt(t.h_online, ms.filter(m => !m.stale).length, ms.length)));
-  return [tile(t.hm_today + " · " + t.api_short, usd(st.today_usd), yday), month,
+  const today = tile(t.hm_today + " · " + t.api_short, usd(st.today_usd), yday);
+  const issues = (st.devices || []).filter(d => d.stale || d.error);
+  if (issues.length) {
+    const d = issues.find(d => d.error) || issues[0];
+    const status = d.error ? t.w_bad_data : d.age == null ? t.w_stale : fmt(t.ago, dur(d.age));
+    const more = issues.length > 1 ? " · " + fmt(t.w_more, issues.length - 1) : "";
+    today.append(el("div", {class:"s lv-warn"}, t.w_partial, el("div", {}, d.name + " · " + status + more)));
+  }
+  return [today, month,
           ...(ms.length ? [tile(t.h_local, ms.every(m => m.stale) ? "—" : String(Math.round(rate)),
             ms.every(m => m.stale) ? t.w_stale : `tok/s · ${who}`, gen.length ? "ok" : null), pw] : [])];
 }
@@ -9955,8 +9975,9 @@ function localStamp(when) {
 function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放建議
   const items = st.verdict.items;
   const failed = st.verdict.level === "fail";
-  const card = el("div", {class: failed ? "card fail" : "card", id:"attention", tabindex:"-1"},
-    hd(t.h_attention, items.length ? fmt(t.n_open, items.length) : t.m_ok, st.verdict.level));
+  const card = $("#attention");
+  card.className = failed ? "card fail" : "card";
+  card.replaceChildren(hd(t.h_attention, items.length ? fmt(t.n_open, items.length) : t.m_ok, st.verdict.level));
   const clock = sec => {
     const when = localStamp(new Date((st.time + sec) * 1000));
     return when.date + " " + when.time.slice(0, 5);
@@ -9973,7 +9994,6 @@ function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放�
     card.append(el("div", {class:"att"}, a.message));
   for (const x of (st.insights || []).slice(0, 4)) card.append(el("div", {class: "att"}, el("span", {class: "w"}, t.h_tip), x.text));
   if (!items.length && !(st.insights || []).length) card.append(el("div", {class: "muted"}, st.verdict.word));
-  return card;
 }
 // Keep links shareable and browser history intact. A refresh must never move focus or scroll.
 function showPage(navigate) {
@@ -10043,7 +10063,10 @@ function render(st) {
   sampleDate = stamp.date;
   $("#clock").textContent = t.w_updated + " " + sampleTime;
   $("#tiles").replaceChildren(...homeTiles(st));
-  $("#home").replaceChildren(machineTable(st), mixCard(st), attentionCard(st));   // 警示和建議都在「需要處理」裡
+  const home = $("#home");
+  home.children[0].replaceWith(machineTable(st));
+  home.children[1].replaceWith(mixCard(st));
+  attentionCard(st);   // 保留警示面板本身，更新讀數時鍵盤焦點才不會消失
   const energy = Object.fromEntries(st.energy.map((e) => [e.machine, e]));
   $("#machines").replaceChildren(...(st.machines.length ? st.machines.map((m) => machineCard(m, energy[m.machine]))
     : [el("div", {class: "card muted"}, t.w_no_machines)]));
