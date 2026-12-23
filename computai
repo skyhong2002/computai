@@ -12067,7 +12067,7 @@ def card_palette(style="netrunner", mode="dark", colors=None):
 CARD_TXT = {
     "en": {"usage": "AI_OPS", "kana": "エージェント稼働ログ", "tokens": "TOKENS", "api": "AT API PRICES",
            "value": "OF PLAN FEES TO DATE", "hours": "AGENT HOURS", "parallel": "PEAK PARALLEL", "run": "LONGEST RUN",
-           "cache_hit": "CACHE HIT", "activity": "ACTIVITY // 13W", "less": "LESS", "more": "MORE", "fleet": "FLEET",
+           "cache_hit": "CACHE HIT", "activity": "ACTIVITY // 13W", "less": "LESS", "more": "MORE", "fleet": "TOKEN SHARE", "other": "OTHER",
            "rank": "RANK", "xp": "XP %d%% > LV.%d", "all": "ALL-TIME %s TOK", "prompts": "PROMPTS", "subagents": "SUBAGENTS",
            "loadout": "LOADOUT", "streak": "STREAK %dD", "rigs": "%d RIGS", "peak": "PEAK %02d:00", "cache": "EST. CACHE SAVINGS %s AT API RATES",
            "sync": "SYNC %s", "online": "ONLINE", "none": "NO SIGNAL // NO USAGE YET",
@@ -12075,7 +12075,7 @@ CARD_TXT = {
            "src": {"claude": "CLAUDE", "codex": "CODEX", "local": "LOCAL", "anthropic": "ANTHROPIC API", "openai": "OPENAI API"}},
     "zh": {"usage": "AI_OPS", "kana": "エージェント稼働ログ", "tokens": "TOKEN", "api": "照 API 價格",
            "value": "至今佔方案費用", "hours": "AGENT 工時", "parallel": "最多同時", "run": "最長連續",
-           "cache_hit": "快取命中", "activity": "活動 // 13 週", "less": "少", "more": "多", "fleet": "艦隊",
+           "cache_hit": "快取命中", "activity": "活動 // 13 週", "less": "少", "more": "多", "fleet": "TOKEN 佔比", "other": "其他",
            "rank": "等級", "xp": "XP %d%% > LV.%d", "all": "累計 %s TOK", "prompts": "請求", "subagents": "子代理",
            "loadout": "裝備", "streak": "連續 %d 天", "rigs": "%d 台裝置", "peak": "高峰 %02d:00", "cache": "快取節省 %s（按 API 價格推估）",
            "sync": "同步 %s", "online": "在線", "none": "沒有訊號 // 還沒有用量",
@@ -12218,19 +12218,26 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     o.append('<g clip-path="url(#hm)"><rect class="sc" x="300" y="88" width="40" height="128" fill="url(#sw)"/></g>')
     o.append(text(330, 233, tx["less"], 11, p["gray"]))
     for k in range(5):
-        o.append('<rect x="%d" y="224" width="10" height="10" fill="%s"/>' % (358 + k * 14, p["heat"][k]))
-    o.append(text(432, 233, tx["more"], 11, p["gray"]))
+        o.append('<rect x="%d" y="224" width="10" height="10" fill="%s"/>' % (366 + k * 14, p["heat"][k]))
+    o.append(text(441, 233, tx["more"], 11, p["gray"]))
     fleet = ops.get("fleet") or []
     if fleet:
-        o.append(text(330, 258, tx["fleet"], 11, p["amber"], weight="800", spacing=.5))
-        x, cols_ = 372, (p["violet"], p["to"], p["amber"], p["gray"])
-        for k, f in enumerate(fleet[:4]):
-            w_ = max(2, 194 * f["pct"] / 100.0)
-            o.append('<rect x="%.1f" y="250" width="%.1f" height="8" fill="%s"/>' % (x, w_ - 2, cols_[k]))
+        o.append(text(330, 247, tx["fleet"], 11, p["amber"], weight="800", spacing=.5))
+        if len(fleet) > 4:
+            fleet = fleet[:3] + [{"source": "other", "pct": sum(f["pct"] for f in fleet[3:])}]
+        cols_ = (p["violet"], p["to"], p["amber"], p["gray"])
+        # 圖例依長條順序排列。極小的來源也留一格，各區段合計不超出熱力圖寬度。
+        sizes = [max(1, f["pct"]) for f in fleet]
+        x = 420
+        for k, f in enumerate(fleet):
+            w_ = 144 * sizes[k] / sum(sizes)
+            o.append('<rect x="%.1f" y="240" width="%.1f" height="7" fill="%s"/>' % (x, max(1, w_ - 1), cols_[k]))
             x += w_
-        o.append(text(330, 274, "  ".join("%s %s" % (tx["src"].get(f["source"], f["source"].upper()),
-                                                     "%d%%" % f["pct"] if f["pct"] else "<1%") for f in fleet[:4]),
-                      11, p["gray"], spacing=.3))
+            left, y = 330 + (k % 2) * 126, 262 + (k // 2) * 14
+            name = tx["other"] if f["source"] == "other" else tx["src"].get(f["source"], f["source"].upper())
+            o.append('<rect x="%d" y="%d" width="7" height="7" fill="%s"/>' % (left, y - 7, cols_[k]))
+            o.append(text(left + 11, y, clip_text(name, 10), 11, p["gray"]))
+            o.append(text(left + 111, y, "%d%%" % f["pct"] if f["pct"] else "<1%", 11, p["text"], anchor="end"))
     # 右：分段等級環、稱號、請求數和子代理
     o.append(tab(606, 76, tx["rank"]))
     cx, cy, rr = 656, 156, 44

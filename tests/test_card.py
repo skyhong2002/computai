@@ -25,6 +25,20 @@ class Card(unittest.TestCase):
     def card(self, period="30d"):
         return self.m.card_data(self.db, period, PRICES, {}, t=self.t)
 
+    def test_token_share_legend_matches_bar_and_groups_small_sources(self):
+        card = self.card()
+        card["ops"]["fleet"] = [dict(source=k, pct=n) for k, n in
+                                zip(("claude", "codex", "local", "anthropic", "openai"), (70, 20, 5, 3, 2))]
+        for lang, label, other in (("en", "TOKEN SHARE", "OTHER"), ("zh", "TOKEN 佔比", "其他")):
+            svg = self.m.render_card_svg(card, lang=lang)
+            self.assertIn(label, svg)
+            self.assertIn(other, svg)
+            rects = [x for x in ET.fromstring(svg).iter() if x.tag.endswith("}rect") and x.get("height") == "7"]
+            bar = [r.get("fill") for r in rects if r.get("y") == "240"]
+            keys = [r.get("fill") for r in rects if r.get("y") in ("255", "269")]
+            self.assertEqual(len(bar), 4)
+            self.assertEqual(bar, keys)
+
     def test_periods(self):
         sept = 4 * 3100000 + 500000 + 4000
         self.assertEqual(self.card("30d")["tokens"], sept + 1000000)      # 8/20 的那筆還在 30 天內
