@@ -2241,8 +2241,10 @@ def limit_pace(db, r, t):
     rate = None
     if len(rows) >= 2 and rows[-1]["ts"] - rows[0]["ts"] >= 600:
         rate = max(0.0, (rows[-1]["used_percent"] - rows[0]["used_percent"]) / (rows[-1]["ts"] - rows[0]["ts"]))
+        out["pace_basis"] = "recent"
     elif elapsed >= 0.05 * win:
         rate = used / elapsed
+        out["pace_basis"] = "cycle"
     if rate is None:
         return out
     out["projected_pct"] = round(min(999.0, used + rate * left))

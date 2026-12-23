@@ -89,16 +89,19 @@ class Pace(unittest.TestCase):
         self.assertEqual(r["elapsed_pct"], 50.0)
         self.assertEqual(r["eta_full"], 6000)
         self.assertEqual(r["projected_pct"], 120)
+        self.assertEqual(r["pace_basis"], "cycle")
 
     def test_recent_rate_wins(self):
         # 最近一小時從 30% 到 31%：很慢，重置時只會到 ~34%
         r = self.pace([(15400, 30.0), (19000, 31.0)], 19000)
         self.assertIsNone(r["eta_full"])
         self.assertEqual(r["projected_pct"], 34)
+        self.assertEqual(r["pace_basis"], "recent")
 
     def test_used_up(self):
         r = self.pace([(19000, 100.0)], 19000)
         self.assertEqual(r["eta_full"], 0)
+        self.assertNotIn("pace_basis", r)
 
 
 class StaleLimits(unittest.TestCase):
