@@ -99,7 +99,7 @@ All commands accept `--json`. Ranges: `--month [YYYY-MM]`, `--since YYYY-MM-DD`,
 | `computai` | On a terminal: the live dashboard. Otherwise the same as `--summary`. |
 | `--summary [--by model\|project\|session\|day]` | Totals per source and model, API-equivalent cost, plan comparison, limits, machines, cloud and alerts. |
 | `--sync` | Import new usage and print how many rows were added per source. |
-| `--line [--sep " · "]` | One line: each subscription's fullest limit window and today's cost. Re-reads logs at most every 30 s. |
+| `--line [--sep " · "]` | Shows each subscription’s most urgent limit window and today’s API value. Exhausted windows appear first, followed by the earliest forecast depletion, then highest usage. Re-reads logs at most every 30 s. |
 | `--statusline` | For Claude Code's `statusLine`: records Claude's limits from stdin, prints `--line`. |
 | `--live [-n SEC]` | Live terminal dashboard: one panel per machine (bars and sparklines for CPU, memory, every GPU and power, plus its inference servers), AI usage with limit bars and 14-day cost trends, and alerts. Two columns on wide terminals, one line per machine when the window is short. `q` quits. |
 | `--once` | Print the live dashboard once and exit (reads logs and samples machines first). |

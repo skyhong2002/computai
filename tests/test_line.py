@@ -28,12 +28,12 @@ class Line(unittest.TestCase):
         r = self.sb.run("--line", **self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
         # 5 小時視窗在 NOW 之前就重置了（0%），每週視窗最後一筆是 10%
-        self.assertEqual(r.stdout.strip(), "Codex 90% left｜today $0.0")
+        self.assertEqual(r.stdout.strip(), "Codex week 90% left (seen 11d14h ago)｜today $0.0")
 
     def test_statusline_records_claude_limits(self):
         r = self.statusline("max.json")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(r.stdout.startswith("Claude 58% left｜"), r.stdout)
+        self.assertTrue(r.stdout.startswith("Claude 5h 58% left｜"), r.stdout)
         # 之後單純的 --line 也看得到 Claude 的額度
         d = json.loads(self.sb.run("--line", "--json", **self.env).stdout)
         claude = [p for p in d["limits"] if p["source"] == "claude"][0]
@@ -43,6 +43,17 @@ class Line(unittest.TestCase):
         r = self.statusline("no-limits.json")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("Claude", r.stdout)
+
+    def test_earlier_exhaustion_wins_over_a_higher_used_percentage(self):
+        from unittest.mock import patch
+        m = helpers.load()
+        normal = dict(source="claude", name="5h", used_percent=45, resets_in=7200, stale=False)
+        urgent = dict(normal, name="week", used_percent=42, resets_in=345600, eta_full=172800)
+        with patch.object(m, "current_limits", return_value=[normal, urgent]), patch.object(m, "summary", return_value={"total_cost_usd": 0}):
+            line = m.render_line(m.line_parts(None))
+        self.assertIn("Claude week 58% left", line)
+        self.assertIn("2d0h", line)
+        self.assertIn("week", m.render_limits([normal, urgent]).splitlines()[1])
 
     def test_used_direction_is_explicit(self):
         m = helpers.load()

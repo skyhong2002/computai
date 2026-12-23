@@ -2255,13 +2255,21 @@ def limit_pace(db, r, t):
 
 def render_limits(limits):
     lines = []
-    for r in limits:
+    for r in sorted(limits, key=limit_priority):
         when = "reset since last seen" if r["stale"] else (
-            "resets in " + fmt_dur(r["resets_in"]) if r["resets_in"] is not None else "")
-        lines.append("  %-7s %-24s %5.0f%% used  %s%s" % (
-            r["source"], cell(r["name"], 24),
-            r["used_percent"], when, ("  (plan %s)" % r["plan"]) if r["plan"] else ""))
-    return "\n".join(["Limits"] + lines) if lines else ""
+            T("resets") % fmt_dur(r["resets_in"]) if r["resets_in"] is not None else "")
+        notes = [when]
+        if limit_priority(r)[0] == 3:
+            notes.append(T("q_seen") % fmt_dur(r["age"]))
+        elif limit_priority(r)[0] == 1:
+            notes.append("! " + T("q_due") % fmt_dur(r["eta_full"]))
+        elif r.get("projected_pct") is not None:
+            notes.append(T("q_by_reset") % pct_word(min(100, r["projected_pct"])))
+        if r.get("plan"):
+            notes.append("(plan %s)" % r["plan"])
+        lines.append("  %-7s %s %s  %s" % (r["source"], cell(r["name"], 9),
+                     cell(pct_word(r["used_percent"]), 10), "  ".join(x for x in notes if x)))
+    return "\n".join([T("q_title")] + lines) if lines else ""
 
 
 BREAKDOWNS = {
@@ -4680,9 +4688,13 @@ def line_parts(db):
         rows = [r for r in limits if r["source"] == src]
         if not rows:
             continue
-        top = max(rows, key=lambda r: r["used_percent"])
+        top = min(rows, key=limit_priority)
         part = {"source": src, "label": label, "used_percent": top["used_percent"],
                 "window": top["name"], "resets_in": top["resets_in"]}
+        if limit_priority(top)[0] == 1:
+            part["eta_full"] = top["eta_full"]
+        if limit_priority(top)[0] == 3:
+            part["age"] = top["age"]
         parts.append(part)
     start, end = today_range()
     s = summary(db, start, end, label="today")
@@ -4725,9 +4737,14 @@ def read_statusline_stdin():
 def render_line(info, sep="\uff5c"):
     out = []
     for p in info["limits"]:
-        txt = (T("line_left") % (p["label"], round(shown_pct(p["used_percent"]))) if _limit_view == "left"
-               else p["label"] + " " + T("used_pct") % round(p["used_percent"]))
-        if p["used_percent"] >= 90 and p["resets_in"] is not None:
+        name = p["label"] + (" " + p["window"] if p.get("window") else "")
+        txt = (T("line_left") % (name, round(shown_pct(p["used_percent"]))) if _limit_view == "left"
+               else name + " " + T("used_pct") % round(p["used_percent"]))
+        if p.get("age") is not None:
+            txt += " (" + T("q_seen") % fmt_dur(p["age"]) + ")"
+        elif p.get("eta_full") is not None:
+            txt += " ! " + T("q_due") % fmt_dur(p["eta_full"])
+        elif p["used_percent"] >= 90 and p["resets_in"] is not None:
             txt += " (%s)" % fmt_dur(p["resets_in"])
         out.append(txt)
     v = info["today_usd"]

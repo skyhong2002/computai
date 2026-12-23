@@ -102,7 +102,7 @@ computai --discover --add             # add every reachable machine with suggest
 ```sh
 computai                          # live dashboard, tabs 1–6 include the timeline. j/k scroll, q quits
 computai --summary --month        # this month; --since 2026-09-01, --by project|day|session
-computai --line                   # Claude 42%｜Codex 100% (1d0h)｜today $6.9
+computai --line                   # Claude 5h 58% left｜Codex week 0% left (1d0h)｜today $6.9
 computai --analyze                # forecast, plan check, cache waste, energy
 computai --web                    # http://127.0.0.1:8765/ (phone layout) and /metrics
 computai --report --month 2026-09 --html september.html
