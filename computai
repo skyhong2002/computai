@@ -12277,6 +12277,8 @@ def render_lab(rows, total, srcs):
                      " %9s %12s" % ("%.2f" % r["kwh"] if energy_measured(r) else "-", fmt_usd(r.get("total_cost_usd"))))
     if not all(map(energy_measured, rows)):
         lines.append("- = " + T("no_energy"))
+    if len(srcs) > 1:
+        lines.append(T("round_note"))
     return "\n".join(lines)
 
 

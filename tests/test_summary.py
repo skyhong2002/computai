@@ -190,6 +190,7 @@ class Lab(unittest.TestCase):
             self.assertEqual([r["who"] for r in rows], ["alice", "bob"])
             self.assertEqual(total["sources"]["claude"]["cost_usd"], 25.5)
             self.assertIn("total", m.render_lab(rows, total, srcs))
+            self.assertIn(m.T("round_note"), m.render_lab(rows, total, srcs + ["codex"]))
             db.close()
         finally:
             sb.close()
