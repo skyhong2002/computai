@@ -103,17 +103,18 @@ class Timeline(unittest.TestCase):
                         self.assertLessEqual(len(lines), height)
                         self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
 
-    def one_row(self, segments, width=108):
+    def one_row(self, segments, width=108, continued=False):
         """只有一列、06:00–16:00 的時間軸：回傳（圖例, 那一列的圖, 一格幾秒）。"""
         a = DAY + 6 * 3600
         segs = [(a + x, a + y) for x, y in segments]
         row = {"key": "k", "source": "claude", "label": "x", "device": "", "subagent": False, "parent": None, "tokens": 10,
-               "cost_usd": 0, "continued": False, "segments": segs, "events": [(a, 5), (a + 36000, 5)]}
+               "cost_usd": 0, "continued": continued, "segments": segs, "events": [(a, 5), (a + 36000, 5)]}
         tl = {"start": DAY, "end": DAY + 86400, "rows": [row], "stats": self.m.timeline_stats([row], DAY, DAY + 86400)}
         lines = self.m.render_timeline(tl, width, t=a + 36000)
-        lw = min(30, max(16, self.m.vlen("Claude 1 · x")), width // 3)
+        label = (self.m.sym("\u21b6", "<") if continued else "") + "Claude 1 · x"
+        lw = min(30, max(16, self.m.vlen(label)), width // 3)
         bw = width - lw - (16 if width >= 90 else 7) - 4
-        bar = next(ln for ln in lines if ln.startswith(" Claude 1"))[lw + 2:lw + 2 + bw]
+        bar = next(ln for ln in lines if ln.startswith(" " + label[:8]))[lw + 2:lw + 2 + bw]
         return lines, bar, 36000.0 / bw
 
     def test_cell_height_shows_the_active_share(self):
@@ -140,7 +141,7 @@ class Timeline(unittest.TestCase):
         for lang in ("en", "zh"):
             self.m.set_lang(lang)
             for width in (56, 68, 108, 156):
-                lines, _, cell = self.one_row([(0, 60)], width)
+                lines, _, cell = self.one_row([(0, 60), (30000, 30060)], width, continued=True)
                 text = "\n".join(lines[:5])
                 minutes = ("%.0fm" if cell >= 600 else "%.1fm") % (cell / 60)
                 self.assertIn("≈ " + minutes, text)
@@ -169,8 +170,7 @@ class Timeline(unittest.TestCase):
                 for width in (640, 800):
                     svg = self.m.render_timeline_svg(tl, t=DAY, width=width)
                     marks = [int(x) for x in re.findall(r'text-anchor="middle">(\d\d):00<', svg)]
-                    text = "".join(re.findall(r"<text[^>]*>([^<]*)</text>", svg))
-                    self.assertIn("│" + (unit % (marks[1] - marks[0])).replace(" ", ""), text.replace(" ", ""), (hours, lang, width))
+                    self.assertIn(">" + unit % (marks[1] - marks[0]) + "<", svg, (hours, lang, width))
         self.assertGreater(len(seen), 2)
 
     def test_ascii_timeline_has_its_own_legend_and_no_other_characters(self):
@@ -180,9 +180,108 @@ class Timeline(unittest.TestCase):
             lines = self.m.render_timeline(tl, width)
             text = "\n".join(lines)
             text.encode("ascii")
-            self.assertIn("- <25%  = 25-75%  # >75%", text)
-            self.assertIn("! now", text)
+            self.assertIn("+ <25%  = 25-75%  # >75%", text)
+            self.assertIn("^ now", text)
             self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
+
+    def past(self, extra=0):
+        """已經結束的一天：主 session、subagent、本地模型，最後一個請求在 23:59；extra 是再多幾個短 session。"""
+        tl = self.m.timeline_data(self.db, prices={})
+        qwen = next(r for r in tl["rows"] if r["source"] == "local")
+        qwen.update(events=[(DAY + 86340, 5)], segments=[(DAY + 86340, DAY + 86400)])
+        for i in range(extra):
+            at = DAY + 36000 + i * 60
+            tl["rows"].append(dict(tl["rows"][0], key="x%d" % i, events=[(at, 1)], segments=[(at, at + 60)], continued=False))
+        tl["stats"] = self.m.timeline_stats(tl["rows"], tl["start"], tl["end"])
+        return tl
+
+    def test_past_day_has_no_now_and_ends_at_24(self):
+        tl = self.past()
+        for lang, words in (("en", ("now", "as of", "today")), ("zh", ("現在", "截至", "今日"))):
+            self.m.set_lang(lang)
+            for ascii_ in (False, True):
+                self.m.set_style(False, ascii_)
+                for width in (60, 80, 112):
+                    text = "\n".join(self.m.render_timeline(tl, width, t=tl["end"]))
+                    for word in words + ("┃", "^", "–00:00", "-00:00"):
+                        self.assertNotIn(word, text, (lang, width, ascii_))
+                    self.assertIn("24:00", text)
+            self.m.set_style(False, False)
+            for today in (True, False):
+                svg = self.m.render_timeline_svg(tl, t=tl["end"], width=640, today=today)
+                self.assertIn("2026-09-22", svg)
+                self.assertNotIn('class="now"', svg)
+                for word in words + ("–00:00",):
+                    self.assertNotIn(word, svg, (lang, today))
+
+    def test_legend_lists_only_the_marks_that_are_drawn(self):
+        for ascii_, gap, now_, cont in ((False, "· gap", "┃ now", "↶ from"), (True, ". gap", "^ now", "< from")):
+            self.m.set_style(False, ascii_)
+            plain = "\n".join(self.one_row([(0, 60)])[0])
+            self.assertNotIn(gap, plain)
+            self.assertNotIn(cont, plain)
+            self.assertIn(now_, plain)
+            full = "\n".join(self.one_row([(0, 60), (30000, 30060)], continued=True)[0])
+            for word in (gap, now_, cont):
+                self.assertIn(word, full)
+        self.m.set_style(False, False)
+        for t in (NOW, DAY + 86400):
+            for rows in (slice(None), slice(-1, None)):        # 全部；只有一個沒有空檔、沒有跨日的 session
+                tl = self.m.timeline_data(self.db, prices={})
+                tl["rows"] = tl["rows"][rows]
+                svg = self.m.render_timeline_svg(tl, t=t)
+                for word, mark in ((">gap<", 'class="gap"'), (">now<", 'class="now"'), (">activity<", 'class="activity"')):
+                    self.assertEqual(word in svg, mark in svg, (word, t))
+                self.assertEqual("↶ from" in svg, "↶ Claude" in svg)
+
+    def test_every_tick_has_its_own_time(self):
+        base = self.m.timeline_data(self.db, prices={})
+        for hours in (4, 5, 7, 10, 13, 17, 24):
+            tl = dict(base, rows=[dict(base["rows"][0], events=[(DAY, 1), (DAY + hours * 3600 - 1, 1)])])
+            for width in (56, 68, 80, 108, 156):
+                lines = self.m.render_timeline(tl, width, t=DAY + 86400)
+                at = next(i for i, ln in enumerate(lines) if "SESSION / MODEL" in ln)
+                labels = re.findall(r"\d\d:00", lines[at])
+                self.assertEqual(lines[at + 1].count("│"), len(labels), (hours, width))
+                self.assertEqual(len(set(int(b[:2]) - int(a[:2]) for a, b in zip(labels, labels[1:]))), 1, (hours, width))
+
+    def test_activity_is_never_covered_by_now_or_ticks(self):
+        low = "▂"
+        for width in (56, 108, 156):
+            _, bar, cell = self.one_row([(0, 60), (35940, 36000)], width)        # 剛好在第一條刻線和「現在」上
+            self.assertEqual((bar[0], bar[-1]), (low, low), width)
+            _, bar, _ = self.one_row([(36000, 36060)], width)                     # 請求就發生在現在這一刻
+            self.assertEqual(bar[-1], low, width)
+        lines = self.one_row([(36000, 36060)])[0]
+        rule = next(ln for ln in lines if ln.startswith(" ───"))
+        self.assertEqual(rule.count("┃"), 1)                                      # 「現在」還是看得到，在橫線上
+
+    def test_svg_activity_stays_visible_and_apart_from_other_marks(self):
+        tl = self.m.timeline_data(self.db, prices={})
+        qwen = next(r for r in tl["rows"] if r["source"] == "local")
+        qwen.update(events=[(NOW, 5)], segments=[(NOW, NOW + 60)])                # 最後一分鐘的 Qwen
+        for width in (640, 800):
+            svg = self.m.render_timeline_svg(tl, t=NOW, width=width)
+            green = re.findall(r'class="activity" x="([\d.]+)" y="(\d+)" width="([\d.]+)" height="12" rx="2" fill="#6fce97"', svg)
+            self.assertEqual(len(green), 1)
+            x, y, w = (float(v) for v in green[0])
+            self.assertGreaterEqual(w, 4)
+            self.assertLessEqual(x + w, width - 20)
+            nows = [(float(a) + 3.5, float(b)) for a, b in re.findall(r'class="now" d="M([\d.]+) (\d+)h10', svg)]
+            line = next(a for a, b in nows if b == y - 6)                        # 同一列的「現在」，線在活動右邊
+            self.assertGreaterEqual(line, x + w)
+            self.assertGreater(svg.index(green[0][0]), svg.index('class="now"'))
+            lanes = {int(v) for v in re.findall(r'class="activity" x="[\d.]+" y="(\d+)"', svg)}
+            ticks = {int(v) for v in re.findall(r'class="tick" d="M[\d.]+ (\d+)v6', svg)}
+            self.assertFalse([1 for a in lanes for b in ticks if b < a + 12 and a < b + 6 and b != min(ticks)])
+
+    def test_past_svg_keeps_every_row_for_scrolling(self):
+        tl = self.past(extra=12)
+        svg = self.m.render_timeline_svg(tl, t=tl["end"], width=640, today=False)
+        self.assertNotIn("more sessions", svg)
+        self.assertEqual(svg.count('class="activity"'), 1 + sum(len(r["segments"]) for r in tl["rows"]))
+        self.assertIn(self.m.timeline_summary(tl["stats"], False), svg)
+        __import__("xml.etree.ElementTree").etree.ElementTree.fromstring(svg)
 
     def test_window_stays_in_day(self):
         tl = self.m.timeline_data(self.db, prices={})
@@ -195,7 +294,7 @@ class Timeline(unittest.TestCase):
         __import__("xml.etree.ElementTree").etree.ElementTree.fromstring(svg)   # 是合法的 XML
         for name in ("alpha", "beta", "laptop", "gpubox", "/w/"):
             self.assertNotIn(name, svg)
-        self.assertIn("━ activity", svg)                       # SVG 依實際長度畫，圖例不變
+        self.assertIn(">activity<", svg)
         self.assertIn("Claude 1", svg)
         self.assertIn("qwen3:8b", svg)
         self.assertIn("ACTIVE / TOKENS", svg)

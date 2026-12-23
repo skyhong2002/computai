@@ -5687,8 +5687,9 @@ def timeline_summary(st, today=True):
     local = src.get("local", 0)
     agents = st["agent_seconds"] - local
     def duration(seconds):
-        return fmt_dur(seconds) if 0 < seconds < 180 else T("tl_hours") % (seconds / 3600.0)
-    return T("tl_sum" if today else "tl_sum_day") % (duration(agents), duration(local))
+        return fmt_dur(seconds) if seconds < 180 else T("tl_hours") % (seconds / 3600.0)
+    return " · ".join([T("tl_sum" if today else "tl_sum_day")] +
+                      [T(k) % duration(v) for k, v in (("tl_agents", agents), ("tl_infer", local)) if v > 0])
 
 
 def timeline_notes(st):
@@ -5704,10 +5705,21 @@ def timeline_notes(st):
     return notes
 
 
-def timeline_ticks(a, b, columns, spacing):
+def timeline_clock(ts, tl):
+    """時刻；範圍結束的午夜寫 24:00，才不會看成同一天的 00:00。"""
+    text = time.strftime("%H:%M", time.localtime(ts))
+    return "24:00" if text == "00:00" and ts >= tl["end"] else text
+
+
+def timeline_ticks(a, b, columns, label, gap, center=False):
+    """刻度：挑最小的間隔，讓每一條刻線都寫得下自己的時刻（頭尾的字往內縮）。label 是一個時刻的寬度、gap 是最小間距。"""
     hours = max(1, int((b - a) // 3600))
-    step = next((s for s in (1, 2, 3, 4, 6, 12, 24) if columns * s / float(hours) >= spacing), 24)
-    return [(min(columns - 1, int(h * columns / float(hours))), a + h * 3600) for h in range(0, hours + 1, step)]
+    for step in (1, 2, 3, 4, 6, 12, 24):
+        ticks = [(min(columns - 1, int(h * columns / float(hours))), a + h * 3600) for h in range(0, hours + 1, step)]
+        at = [max(0, min(columns - label, col - (label / 2.0 if center else 0))) for col, _ts in ticks]
+        if all(q - p >= label + gap for p, q in zip(at, at[1:])):
+            break
+    return ticks
 
 
 def tick_hours(ticks, a, b):
@@ -5717,47 +5729,33 @@ def tick_hours(ticks, a, b):
 
 def render_timeline(tl, width, height=None, t=None):
     """一格的高度表示那段時間裡有多少比例在活動，零星的請求才不會看起來像一直在忙；點是請求間隔。
-    比例尺（一格幾分鐘、三種高度各代表多少）寫在圖例。活動時間、範圍和用量的算法不受畫法影響。"""
+    比例尺（一格幾分鐘、三種高度各代表多少）寫在圖例；圖例只列畫面上真的有的記號。
+    整點和現在的線畫在橫線上；列裡活動優先，最後一分鐘的請求不會被線蓋掉。活動時間、範圍和用量的算法不受畫法影響。"""
     t = now() if t is None else t
     width = max(24, width)
     rows, st = tl["rows"], tl["stats"]
-    hm = lambda ts: time.strftime("%H:%M", time.localtime(ts))
+    hm = lambda ts: timeline_clock(ts, tl)
     today = tl.get("start", 0) <= t < tl.get("end", 0)
-    lines = [" " + bold(ln) for ln in wrap(timeline_summary(st, today), width - 2)]
+    head = [" " + bold(ln) for ln in wrap(timeline_summary(st, today), width - 2)]
     if not rows:
-        return lines[:height] if height else lines
+        return head[:height] if height else head
     a, b = timeline_window(tl, t)
-    lines.append(" " + dim(clip(time.strftime("%Y-%m-%d", time.localtime(a)) + "  " + hm(a) + "–" + hm(b) +
-                                   "  ·  " + T("tl_asof") % hm(min(t, tl["end"])), width - 2)))
+    when = time.strftime("%Y-%m-%d", time.localtime(a)) + "  " + hm(a) + "–" + hm(b)
+    if today:      # 過去的日子整天都結束了，沒有「截至幾點」
+        when += "  ·  " + T("tl_asof") % hm(t)
+    head.append(" " + dim(clip(when, width - 2)))
     labels = timeline_labels(rows)
     lw = min(30, max(16, max(vlen(x) for x in labels)), width // 3)
     mw = 16 if width >= 90 else 7
     bw = width - lw - mw - 4
     span = float(b - a) / bw
-    fills = (sym("▂", "-"), sym("▄", "="), sym("▇", "#"))   # 一格裡活動 <25%、25–75%、>75%
-    gap_, hour_, now_ = sym("·", "."), sym("│", "|"), sym("┃", "!")
-    scale = T("tl_scale") % (((("%.0fm" if span >= 600 else "%.1fm") % (span / 60.0)),) + fills)
-    ticks = timeline_ticks(a, b, bw, 7)
-    marks = T("tl_marks") % (gap_, hour_, tick_hours(ticks, a, b), now_, sym("↶", "<"))
-    legend = [scale + "   " + marks] if vlen(scale + marks) + 3 <= width - 2 else wrap(scale, width - 2) + wrap(marks, width - 2)
-    lines += [" " + dim(ln) for ln in legend] + [""] * (len(legend) == 1)   # 圖例折成兩行就省掉空白列
-    axis = [" "] * bw
-    prev = -1
-    for col, ts in ticks:
-        lab = hm(ts)
-        pos = min(col, bw - len(lab))
-        if pos > prev:
-            axis[pos:pos + len(lab)] = lab
-            prev = pos + len(lab)
-    lines.append(" %s %s %s" % (cell(T("tl_session"), lw), dim("".join(axis)), cell(T("tl_columns") if mw == 16 else "token", mw, tail=True)))
-    lines.append(" " + dim(sym("─", "-") * (width - 2)))
-    footer = [" " + dim(ln) for note in timeline_notes(st) for ln in wrap(note, width - 2)]
-    footer += [" " + dim(ln) for ln in wrap(T("tl_estimate").replace("≤", sym("≤", "<=")), width - 2)]
-    room = max(1, (height - len(lines) - len(footer) - 1)) if height else len(rows) * 2
-    detailed = room >= len(rows) * 2
-    keep = min(len(rows), max(1, (room - (1 if room < len(rows) else 0)) // (2 if detailed else 1)))
-    # 保留主 session 與 subagent 的相鄰關係，避免隱藏主列後留下孤立的子列。
-    for r, label in zip(rows[:keep], labels[:keep]):
+    fills = (sym("▂", "+"), sym("▄", "="), sym("▇", "#"))   # 一格裡活動 <25%、25–75%、>75%
+    gap_, hour_, now_ = sym("·", "."), sym("│", "|"), sym("┃", "^")
+    ticks = timeline_ticks(a, b, bw, 5, 2)
+    guides = {col for col, _ts in ticks}
+    nc = min(bw - 1, int((t - a) / span)) if today and a <= t <= b else None
+    bars = []       # (畫好的一列, 有沒有畫到空檔的點)
+    for r in rows:
         first, last = r["segments"][0][0], r["segments"][-1][1]
         active = {}     # 第幾格 -> 那一格裡活動了幾秒
         for sa, sb in r["segments"]:
@@ -5765,22 +5763,66 @@ def render_timeline(tl, width, height=None, t=None):
             hi = max(lo + 1, min(bw, int(math.ceil((sb - a) / span))))
             for k in range(lo, hi):
                 active[k] = active.get(k, 0.0) + max(0.0, min(sb, a + (k + 1) * span) - max(sa, a + k * span))
-        guides = {col for col, _ts in ticks}
-        nc = int((t - a) / span) if a <= t < b and today else -1
-        bar = []
+        bar, gaps = [], False
         for k in range(bw):
-            if k == nc:
-                bar.append(rgb((111, 206, 151), now_) if r["source"] == "local" else now_)
-            elif k in active:
+            if k in active:
                 share = active[k] / span
                 ch = fills[0 if share < 0.25 else 1 if share <= 0.75 else 2]
                 bar.append(rgb((111, 206, 151), ch) if r["source"] == "local" else bold(ch))
+            elif k == nc:
+                bar.append(now_)
             elif k in guides:
                 bar.append(dim(hour_))
             elif first <= a + k * span < last:
                 bar.append(dim(gap_))
+                gaps = True
             else:
                 bar.append(" ")
+        bars.append(("".join(bar), gaps))
+    scale = T("tl_scale") % (((("%.0fm" if span >= 600 else "%.1fm") % (span / 60.0)),) + fills)
+
+    def top(n):
+        """圖例和時刻；n 是下面會列出幾列，沒列出來的記號不寫。"""
+        words = T("tl_marks")
+        marks = [gap_ + " " + words[0]] if any(g for _bar, g in bars[:n]) else []
+        if len(ticks) > 1:
+            marks.append(hour_ + " " + words[1] % tick_hours(ticks, a, b))
+        if nc is not None:
+            marks.append(now_ + " " + words[2])
+        if any(r["continued"] for r in rows[:n]):
+            marks.append(sym("↶", "<") + " " + words[3])
+        legend = [scale + "   " + "   ".join(marks)]
+        if vlen(legend[0]) > width - 2:
+            legend = wrap(scale, width - 2) + [""]
+            for m in marks:       # 在記號之間換行，記號和它的說明不分開
+                if legend[-1] and vlen(legend[-1] + "   " + m) > width - 2:
+                    legend.append("")
+                legend[-1] += ("   " if legend[-1] else "") + m
+        axis = [" "] * bw
+        for col, ts in ticks:
+            pos = max(0, min(col, bw - 5))
+            axis[pos:pos + 5] = hm(ts)[:bw]
+        rule = [sym("─", "-")] * (width - 2)
+        for col in guides:
+            rule[lw + 1 + col] = hour_
+        rule = "".join(rule)
+        if nc is not None:
+            at = lw + 1 + nc
+            rule = dim(rule[:at]) + now_ + dim(rule[at + 1:])
+        else:
+            rule = dim(rule)
+        return head + [" " + dim(ln) for ln in legend] + [""] * (len(legend) == 1) + [   # 圖例折成兩行就省掉空白列
+            " %s %s %s" % (cell(T("tl_session"), lw), dim("".join(axis)),
+                           cell(T("tl_columns") if mw == 16 else "token", mw, tail=True)), " " + rule]
+    footer = [" " + dim(ln) for note in timeline_notes(st) for ln in wrap(note, width - 2)]
+    footer += [" " + dim(ln) for ln in wrap(T("tl_estimate").replace("≤", sym("≤", "<=")), width - 2)]
+    room = max(1, (height - len(top(len(rows))) - len(footer) - 1)) if height else len(rows) * 2
+    detailed = room >= len(rows) * 2
+    keep = min(len(rows), max(1, (room - (1 if room < len(rows) else 0)) // (2 if detailed else 1)))
+    lines = top(keep)
+    # 保留主 session 與 subagent 的相鄰關係，避免隱藏主列後留下孤立的子列。
+    for r, label, (bar, _gaps) in zip(rows[:keep], labels[:keep], bars):
+        first, last = r["segments"][0][0], r["segments"][-1][1]
         dur = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
         meta = (dur.rjust(8) + " " + fmt_tok(r["tokens"]).rjust(7)) if mw == 16 else fmt_tok(r["tokens"]).rjust(mw)
         short, extra = label, ""
@@ -5788,7 +5830,7 @@ def render_timeline(tl, width, height=None, t=None):
             short, sep, extra = label.partition(" · ")
             if not sep:
                 short, _, extra = label.partition(" ")
-        lines.append(" %s %s %s" % (cell(short, lw), "".join(bar), meta))
+        lines.append(" %s %s %s" % (cell(short, lw), bar, meta))
         if detailed:
             detail = hm(first) + "–" + (T("tl_now") if today and first <= t < last else hm(last))
             if mw != 16:
@@ -5806,75 +5848,116 @@ def render_timeline(tl, width, height=None, t=None):
 
 
 def render_timeline_svg(tl, t=None, width=800, dark=True, today=True):
-    """可分享的時間軸：不含專案、機器名稱；明確標示刻度、活動、累計與 token。"""
+    """可分享的時間軸：不含專案、機器名稱；明確標示刻度、活動、累計與 token。
+    每列是一把尺：活動在尺的上面、整點刻線垂在下面、現在是帶箭頭的線，三種記號不會重疊；圖例用同樣的圖形，只列圖上有的。
+    過去的日子不標現在。回顧頁和獨立匯出都保留所有列。"""
     from xml.sax.saxutils import escape
     t = now() if t is None else t
     bg, fg, dimc, line = ("#0b0b0c", "#f5f5f5", "#aaaaaa", "#3a3a3a") if dark else ("#ffffff", "#111111", "#555555", "#dddddd")
     localc = "#6fce97" if dark else "#237945"
-    rows = tl["rows"]
     a, b = timeline_window(tl, t)
-    # 時刻獨佔一列，活動橫條用滿全寬，右欄的用量不和最後一個刻度共用空間。
-    summary = timeline_summary(tl["stats"], today)
-    font = min(28, max(16, width // 28))
-    columns = max(20, (width - 40) * 8 // (font * 5))
-    bw, rh = width - 40, 76
-    ticks = timeline_ticks(a, b, bw, 5 * font)
-    title, legend, foot = [wrap(txt, columns) for txt in (summary, T("tl_legend") % tick_hours(ticks, a, b), T("tl_estimate"))]
-    axis_y = 130 + 36 * (len(title) + len(legend))
-    top = axis_y + 34
-    bottom = top + rh * len(rows)
-    h = bottom + 36 * len(foot) + 24
-    x = lambda ts: 20 + bw * max(0.0, min(1.0, float(ts - a) / (b - a)))
-    o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" '
-         'role="img" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">' % (width, h, width, h),
-         '<title>%s</title><desc>%s</desc>' % (escape(summary), escape(T("tl_estimate"))),
-         '<rect width="100%%" height="100%%" fill="%s" rx="8"/>' % bg]
-
-    def text_at(xx, yy, txt, color=fg, size=font, anchor="start"):
-        o.append('<text x="%.1f" y="%d" fill="%s" font-size="%d" text-anchor="%s">%s</text>'
-                 % (xx, yy, color, size, anchor, escape(txt)))
-
-    hm = lambda ts: time.strftime("%H:%M", time.localtime(ts))
-    text_at(20, 37, time.strftime("%Y-%m-%d", time.localtime(a)) + " · " + T("tl_asof") % hm(min(t, tl["end"])), dimc)
-    for i, ln in enumerate(title):
-        text_at(20, 76 + i * 36, ln, fg)
-    for i, ln in enumerate(legend):
-        text_at(20, 76 + (len(title) + i) * 36, ln, dimc)
-    text_at(20, axis_y - 37, T("tl_session"), fg)
-    text_at(width - 20, axis_y - 37, T("tl_columns"), fg, font, "end")
-    for col, ts in ticks:
-        text_at(max(2 * font, min(width - 2 * font, 20 + col)), axis_y, hm(ts), dimc, font, "middle")
-    counts = {}
-    for i, r in enumerate(rows):
-        y = top + i * rh
+    today = today and tl["start"] <= t < tl["end"] and a <= t <= b
+    names, counts = [], {}      # 編號照全部的列算，和終端機一致
+    for r in tl["rows"]:
         if r["subagent"]:
-            name = "  ↳ " + T("tl_sub")
+            name = "↳ " + T("tl_sub")
         elif r["source"] == "local":
             name = r["label"].split("@")[0]
         else:
             counts[r["source"]] = counts.get(r["source"], 0) + 1
             name = "%s %d" % (r["source"].title(), counts[r["source"]])
+        names.append(("↶ " if r["continued"] else "") + name)
+    seconds = lambda r: sum(sb - sa for sa, sb in r["segments"])
+    rows = list(zip(tl["rows"], names))
+    summary = timeline_summary(tl["stats"], today)
+    font = min(28, max(16, width // 28))
+    lh, rh = int(font * 1.4), font + 34
+    columns = max(20, (width - 40) * 8 // (font * 5))
+    left, right = 20, width - 26            # 右邊留一點給「現在」的箭頭
+    bw = right - left
+    ticks = timeline_ticks(a, b, bw, 3 * font, font, center=True)
+    x = lambda ts: left + bw * max(0.0, min(1.0, float(ts - a) / (b - a)))
+    hm = lambda ts: timeline_clock(ts, tl)
+    o = []
+
+    def text_at(xx, yy, txt, color=fg, anchor="start"):
+        o.append('<text x="%.1f" y="%d" fill="%s" font-size="%d" text-anchor="%s">%s</text>'
+                 % (xx, yy, color, font, anchor, escape(txt)))
+
+    # 圖例和每一列用同一組圖形；mid 是活動橫條的中線
+    def activity(xx, w, mid, color):
+        o.append('<rect class="activity" x="%.1f" y="%d" width="%.1f" height="12" rx="2" fill="%s"/>' % (xx, mid - 6, w, color))
+
+    def gap(x1, x2, mid):
+        o.append('<path class="gap" d="M%.1f %dH%.1f" stroke="%s" stroke-width="2" stroke-dasharray="2 5"/>' % (x1, mid, x2, dimc))
+
+    def tick(xx, mid):
+        o.append('<path class="tick" d="M%.1f %dv6" stroke="%s" stroke-width="2"/>' % (xx, mid + 8, dimc))
+
+    def now_mark(xx, mid):
+        o.append('<path class="now" d="M%.1f %dh10l-3.5 5v17h-3v-17z" fill="%s"/>' % (xx - 5, mid - 12, fg))
+
+    y = 10 + font
+    text_at(left, y, time.strftime("%Y-%m-%d", time.localtime(a)) + (" · " + T("tl_asof") % hm(t) if today else ""), dimc)
+    for ln in wrap(summary, columns):
+        y += lh
+        text_at(left, y, ln)
+    words = T("tl_marks")
+    legend = []         # (圖形寬度, 怎麼畫, 說明)
+    if rows:
+        legend.append((22, lambda xx, mid: activity(xx, 22, mid, fg), T("tl_active")))
+    if any(len(r["segments"]) > 1 for r, _name in rows):
+        legend.append((28, lambda xx, mid: gap(xx, xx + 28, mid), words[0]))
+    if len(ticks) > 1:
+        legend.append((4, lambda xx, mid: tick(xx + 2, mid - 11), words[1] % tick_hours(ticks, a, b)))
+    if today and rows:
+        legend.append((10, lambda xx, mid: now_mark(xx + 5, mid), words[2]))
+    if any(r["continued"] for r, _name in rows):
+        legend.append((0, None, "↶ " + words[3]))
+    xx, y = left, y + lh
+    for w, draw, word in legend:
+        full = w + (8 if w else 0) + vlen(word) * font * 0.625
+        if xx > left and xx + full > width - 20:
+            xx, y = left, y + lh
+        if draw:
+            draw(xx, y - int(font * 0.35))
+        text_at(xx + w + (8 if w else 0), y, word, dimc)
+        xx += full + font
+    y += lh + 6
+    text_at(left, y, T("tl_session"))
+    text_at(width - 20, y, T("tl_columns"), anchor="end")
+    y += lh
+    for col, ts in ticks:
+        text_at(max(left + 1.5 * font, min(right - 1.5 * font, left + col)), y, hm(ts), dimc, "middle")
+    y += 8
+    for r, name in rows:
         color = localc if r["source"] == "local" else fg
         first, last = r["segments"][0][0], r["segments"][-1][1]
-        duration = fmt_dur(sum(sb - sa for sa, sb in r["segments"]))
-        totals = "%s · %s token" % (duration, fmt_tok(r["tokens"]))
-        span = "  %s–%s" % (hm(first), T("tl_now") if today and first <= t < last else hm(last))
-        text_at(20, y + 14, clip(name, min(19, max(5, columns - vlen(totals + span) - 3))) + span, color)
-        text_at(width - 20, y + 14, totals, fg, font, "end")
-        o.append('<path d="M20 %dh%d" stroke="%s"/>' % (y + 40, bw, line))
-        for col, ts in ticks:
-            o.append('<path d="M%d %dv16" stroke="%s"/>' % (20 + col, y + 32, dimc))
-        o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-dasharray="3 4"/>'
-                 % (x(first), y + 40, x(last), y + 40, dimc))
-        for sa, sb in r["segments"]:
-            o.append('<rect x="%.1f" y="%d" width="%.1f" height="12" rx="2" fill="%s"/>'
-                     % (x(sa), y + 34, max(3.0, min(bw, x(sb) - x(sa))), color))
-        if tl["start"] <= t < tl["end"] and a <= t <= b:
-            o.append('<path d="M%.1f %dv26" stroke="%s" stroke-width="4"/>' % (x(t), y + 27, fg))
-    for i, ln in enumerate(foot):
-        text_at(20, bottom + 24 + i * 36, ln, dimc)
-    o.append("</svg>")
-    return "\n".join(o)
+        totals = "%s · %s" % (fmt_dur(seconds(r)), fmt_tok(r["tokens"]))
+        period = " %s–%s" % (hm(first), T("tl_now") if today and first <= t < last else hm(last))
+        room = max(5, columns - vlen(totals + period) - 2)
+        text_at(left, y + font, (name if vlen(name) <= room else clip(name, room - 1) + "…") + period, color)
+        text_at(width - 20, y + font, totals, anchor="end")
+        mid = y + font + 18
+        o.append('<path d="M%d %dH%d" stroke="%s"/>' % (left, mid + 8, right, line))
+        for col, _ts in ticks:
+            tick(left + col, mid)
+        if len(r["segments"]) > 1:
+            gap(x(first), x(last), mid)
+        if today:
+            now_mark(x(t) + 2, mid)
+        for sa, sb in r["segments"]:        # 最後畫活動；一分鐘也看得到，貼著右緣的往左靠
+            w = max(4.0, x(sb) - x(sa))
+            activity(min(x(sa), right - w), w, mid, color)
+        y += rh
+    for ln in wrap(T("tl_estimate"), columns):
+        text_at(left, y + font, ln, dimc)
+        y += lh
+    h = y + 16
+    return "\n".join(['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" '
+                      'role="img" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">' % (width, h, width, h),
+                      '<title>%s</title><desc>%s</desc>' % (escape(summary), escape(T("tl_estimate"))),
+                      '<rect width="100%%" height="100%%" fill="%s" rx="8"/>' % bg] + o + ["</svg>"])
 
 
 def daily_costs(db, days=14, t=None):
@@ -6354,10 +6437,10 @@ UI = {
         "gd_limit": "%s: %d%% left, resets in %s", "gd_budget": "this month is heading for $%d, over the $%d budget",
         "gd_hint": "Prefer fewer, smaller subagents and finish what is open.",
         "gd_strict": "Strict mode: no new subagents until it resets. Finish in this session or check with the user.",
-        "tl_now": "now", "tl_hours": "%.1fh", "tl_sum": "Accumulated today · Claude/Codex %s · local inference %s",
-        "tl_sum_day": "Accumulated · Claude/Codex %s · local inference %s", "tl_top": "Peak API-equivalent hour: %s (%s)",
+        "tl_now": "now", "tl_hours": "%.1fh", "tl_sum": "Accumulated today",
+        "tl_sum_day": "Accumulated", "tl_agents": "Claude/Codex %s", "tl_infer": "local inference %s", "tl_top": "Peak API-equivalent hour: %s (%s)",
         "tl_local": "Local", "tl_asof": "as of %s", "tl_session": "SESSION / MODEL",
-        "tl_columns": "ACTIVE / TOKENS", "tl_legend": "━ activity   · gaps   │ every %dh   ┃ now   ↶ from yesterday",
+        "tl_columns": "ACTIVE / TOKENS", "tl_active": "activity",
         "l_worth_only": " - worth %s at API prices", "l_more": "50/50 what-if savings: computai --local-cost",
         "mf_tokens": "tokens", "mf_in_out": "%s in, %s out", "mf_energy": "energy", "mf_ai": "inference",
         "mf_share": "%(pct)d%% of %(hours).1fh sampled", "mf_rate": "efficiency", "mf_j": "%.1f J per output token",
@@ -6416,7 +6499,7 @@ UI = {
         "q_bal_left": "QUOTA LEFT", "q_bal_used": "QUOTA USED", "q_span_left": "TIME LEFT", "q_span_used": "TIME USED",
         "q_faster": "used %d pts faster than time", "q_slower": "used %d pts slower than time", "q_even": "used in step with time",
         "tl_scale": "1 cell ≈ %s, active: %s <25%%  %s 25–75%%  %s >75%%",
-        "tl_marks": "%s gap   %s every %dh   %s now   %s from yesterday",
+        "tl_marks": ["gap", "every %dh", "now", "from the day before"],
         "q_speed": "Recent", "q_avg": "Cycle avg", "q_clock": "CYCLE", "q_hyp": "WHAT-IF",
         "q_recent": "Recent pace (≤1h)", "q_cycle": "Cycle average", "q_estimate": "Forecast",
         "q_time_left": "time left", "q_time_used": "time elapsed",
@@ -6648,10 +6731,10 @@ UI = {
         "gd_limit": "%s 剩 %d%%，%s 後重置", "gd_budget": "這個月預估 $%d，超過預算 $%d",
         "gd_hint": "少派、派小一點的 subagent，先把手上的做完。",
         "gd_strict": "嚴格模式：重置前不再派新的 subagent。在這個 session 裡做完，或先問使用者。",
-        "tl_now": "現在", "tl_hours": "%.1f 小時", "tl_sum": "今日累計 · Claude/Codex %s · 本地推論 %s",
-        "tl_sum_day": "當日累計 · Claude/Codex %s · 本地推論 %s", "tl_top": "API 等值最高時段：%s（%s）",
+        "tl_now": "現在", "tl_hours": "%.1f 小時", "tl_sum": "今日累計",
+        "tl_sum_day": "當日累計", "tl_agents": "Claude/Codex %s", "tl_infer": "本地推論 %s", "tl_top": "API 等值最高時段：%s（%s）",
         "tl_local": "本地", "tl_asof": "截至 %s", "tl_session": "SESSION / 模型",
-        "tl_columns": "累計 / TOKEN", "tl_legend": "━ 活動區段   · 請求空檔   │ 每 %d 小時   ┃ 現在   ↶ 跨日",
+        "tl_columns": "累計 / TOKEN", "tl_active": "活動區段",
         "l_worth_only": "，照 API 價格值 %s", "l_more": "輸入輸出各半的假設節省：computai --local-cost",
         "mf_tokens": "token", "mf_in_out": "輸入 %s、輸出 %s", "mf_energy": "耗電", "mf_ai": "推論",
         "mf_share": "取樣 %(hours).1f 小時中佔 %(pct)d%%", "mf_rate": "效率", "mf_j": "每個輸出 token %.1f J",
@@ -6710,7 +6793,7 @@ UI = {
         "q_bal_left": "剩餘額度", "q_bal_used": "已用額度", "q_span_left": "剩餘時間", "q_span_used": "已過時間",
         "q_faster": "用得比時間快 %d 個百分點", "q_slower": "用得比時間慢 %d 個百分點", "q_even": "用量和時間同步",
         "tl_scale": "1 格 ≈ %s，活動佔比：%s <25%%  %s 25–75%%  %s >75%%",
-        "tl_marks": "%s 請求空檔   %s 每 %d 小時   %s 現在   %s 跨日",
+        "tl_marks": ["請求空檔", "每 %d 小時", "現在", "從前一天接續"],
         "q_speed": "近期", "q_avg": "週期平均", "q_clock": "週期", "q_hyp": "假設情境",
         "q_recent": "近期速度（近一小時內）", "q_cycle": "週期平均", "q_estimate": "預測",
         "q_time_left": "剩餘時間", "q_time_used": "已過時間",
@@ -11140,7 +11223,14 @@ WRAPPED_JS = r"""
     stage.appendChild(el("div", "punch", s.punch));
     if (s.svg) {   // 最忙那天的時間軸：當成圖片放，SVG 裡的東西不會被當成網頁執行
       var img = document.createElement("img");
-      img.className = "tl"; img.alt = data.timeline; img.onload = updateScrollHint;
+      img.className = "tl"; img.alt = data.timeline;
+      img.onload = function () {
+        if (stage.contains(img) && img.naturalHeight > 1.25 * img.naturalWidth) {
+          stage.classList.remove("activity");
+          stage.scrollTop = 0;
+        }
+        updateScrollHint();
+      };
       img.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s.svg));   // 只會是內嵌的 data:
       stage.appendChild(img);
     }
