@@ -6571,7 +6571,9 @@ UI = {
         "w_now_power": "Instant power · kWh pending", "w_pw_wait": "Keep monitoring for another sample to calculate kWh.",
         "w_pw_none": "Power unavailable. Run computai --doctor to check sensors.",
         "round_note": "Source amounts and totals are rounded separately.",
-        "w_return": "%sx plan value", "w_early": "May run out %s", "w_resets": "Resets %s",
+        "w_daily": "Daily amounts at API prices", "w_mtd": "This month · API value", "w_chart": "Charts", "w_day": "Date", "w_peak": "Peak %s on %s",
+        "w_scale": "Shared scale $0–%s", "w_ratio": "Month to date · %.1fx the monthly fee",
+        "w_return": "%sx plan value so far", "w_early": "May run out %s", "w_resets": "Resets %s",
         "w_history": "Last known readings", "w_at_time": "As of %s",
         "w_asof": "Countdowns from %s", "w_host": "Host",
         "w_fees": "Plan fees", "w_metered": "Variable charges to date", "w_remaining": "Est. remaining charges",
@@ -6871,7 +6873,9 @@ UI = {
         "w_now_power": "瞬間功率 · 等待累計度數", "w_pw_wait": "保持監測，等下次取樣後計算累計度數。",
         "w_pw_none": "缺少功率讀數，請用 computai --doctor 檢查感測器。",
         "round_note": "各來源金額及合計分別四捨五入。",
-        "w_return": "用量價值為月費 %s 倍", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
+        "w_daily": "每日用量的 API 等值", "w_mtd": "本月至今 · API 等值", "w_chart": "圖表", "w_day": "日期", "w_peak": "最高 %s（%s）",
+        "w_scale": "共用刻度 $0–%s", "w_ratio": "本月至今 · 用量價值為月費 %.1f 倍",
+        "w_return": "本月至今為月費 %s 倍", "w_early": "預計 %s 用完", "w_resets": "%s 重置",
         "w_history": "上次的讀數", "w_at_time": "取樣 %s",
         "w_asof": "倒數以 %s 為準", "w_host": "整機",
         "w_fees": "方案月費", "w_metered": "已累計的變動費用", "w_remaining": "預估剩餘變動費用",
@@ -8965,7 +8969,14 @@ WEB_HTML = """<!doctype html>
   </section>
   <section id="spend" aria-labelledby="h-usage" hidden>
     <h2 class="sec" id="h-usage" tabindex="-1">AI usage</h2>
-    <div id="usage"></div>
+    <div id="usage">
+      <div id="bill"></div>
+      <div id="sources"></div>
+      <details class="card" id="amounts" hidden>
+        <summary></summary>
+        <div tabindex="0"></div>
+      </details>
+    </div>
   </section>
 </main>
 <footer id="foot"></footer>
@@ -9037,8 +9048,32 @@ main { padding:12px 16px; }
 .att .schedule { display:flex; flex-wrap:wrap; gap:2px 16px; margin-top:3px; font-size:12px; }
 h2.sec { margin:2px 0 12px; font-size:18px; line-height:1.4; }
 #usage { display:grid; gap:12px; align-items:start; }
-#usage > .card { margin-bottom:0; }
-@media (min-width:960px) { #usage { grid-template-columns:minmax(0,2fr) minmax(0,3fr); } }
+#usage .card { margin-bottom:0; }
+#usage > * { min-width:0; }
+@media (min-width:960px) {
+  #usage { grid-template-columns:minmax(0,2fr) minmax(0,3fr); grid-template-rows:auto 1fr; }
+  #sources { grid-area:1/2/3/3; }
+}
+#usage .receipt dd.total, #sources .hd .r { font-size:20px; font-weight:700; color:var(--text); }
+#usage .receipt dt.total { align-self:stretch; display:flex; align-items:center; }
+#amounts { padding-block:0; }
+#amounts summary { cursor:pointer; padding:12px 0; min-height:44px; font-weight:700; scroll-margin-top:120px; }
+#amounts > div { overflow:auto; margin-bottom:10px; }
+#amounts table { width:100%; border-collapse:collapse; }
+#amounts th, #amounts td { padding:6px; text-align:right; border-top:1px solid var(--line); white-space:nowrap; }
+#amounts th { font-weight:400; color:var(--dim); }
+#amounts tr > :first-child { position:sticky; left:0; background:var(--panel); text-align:left; padding-left:0; }
+#amounts tr:hover > * { color:var(--text); background:var(--line); }
+#sources .src { padding:12px 0; }
+#sources .src .top { justify-content:space-between; }
+#sources .src b { flex:0 1 auto; font-size:16px; }
+#sources .scale, #sources .labels { display:flex; justify-content:space-between; flex-wrap:wrap; gap:2px 8px; }
+#sources .scale { margin-bottom:10px; }
+#sources .labels { margin:5px 0; }
+#sources .src svg { margin-top:10px; border-bottom:1px solid var(--dim); }
+#sources .plan { margin-top:4px; }
+#sources .plan span { display:block; }
+#sources .legend { font-size:13px; }
 #machines { margin-bottom:12px; }
 #verdict, h2.sec { scroll-margin-top:120px; }
 @media print { main:not([hidden]) > #start[hidden] ~ [hidden] { display:block !important; } }
@@ -9339,14 +9374,15 @@ function spark(vals, w, h, opts) {
   svg.append(line);
   return svg;
 }
-function bars(vals, w, h, labels) {     // 14 天花費：每天一根，hover 看金額
+function bars(vals, w, h, labels, top) {     // 14 天花費：每天一根，hover 看金額
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("preserveAspectRatio", "none");
   svg.style.height = h + "px";
-  const top = Math.max(...vals, 0.01), bw = w / vals.length;
+  svg.setAttribute("aria-hidden", "true");  // Exact values also appear in the daily table.
+  const bw = w / vals.length;
   vals.forEach((v, i) => {
-    const r = document.createElementNS(NS, "rect"), bh = Math.max(v > 0 ? 1.5 : 0, (h - 1) * v / top);
+    const r = document.createElementNS(NS, "rect"), bh = (h - 1) * v / top;
     r.setAttribute("x", (i * bw + 1).toFixed(1)); r.setAttribute("width", Math.max(bw - 2, 1).toFixed(1));
     r.setAttribute("y", (h - bh).toFixed(1)); r.setAttribute("height", bh.toFixed(1)); r.setAttribute("rx", "1.5");
     r.setAttribute("fill", "var(--accent)");
@@ -9462,21 +9498,43 @@ function sourceRounding(st) {
   const cents = v => Math.abs(v) >= 1000 ? Math.round(v) * 100 : Math.round(Number(v.toFixed(2)) * 100);
   return cents(st.total_cost_usd) !== st.sources.reduce((sum, s) => sum + cents(s.cost_usd), 0);
 }
+function dailyTable(st) {
+  const {days, sources} = st.daily;
+  const names = Object.keys(sources).filter(name => sources[name].some(v => v > 0));
+  $("#amounts").hidden = !names.length;
+  if (!names.length) { $("#amounts > div").replaceChildren(); return; }
+  const title = $("#amounts summary");
+  if (title.textContent !== t.w_daily) title.textContent = t.w_daily;
+  const head = el("tr", {}, el("th", {scope:"col"}, t.w_day),
+    ...names.map(name => el("th", {scope:"col"}, t.src[name] || name)));
+  const rows = days.map((day, i) => el("tr", {}, el("th", {scope:"row"}, day),
+    ...names.map(name => el("td", {}, "$" + sources[name][i].toFixed(2)))));
+  const region = $("#amounts > div");
+  region.setAttribute("role", "region");
+  region.setAttribute("aria-label", t.w_daily);
+  region.replaceChildren(el("table", {"aria-label":t.w_daily}, el("thead", {}, head), el("tbody", {}, ...rows)));
+}
 function usageCard(st) {
-  const card = el("div", {class: "card"});
-  card.append(hd(t.h_api_value, usd(st.total_cost_usd)));
+  const card = el("div", {class:"card"}, hd(t.w_mtd, usd(st.total_cost_usd)));
+  const {days, sources} = st.daily;
+  const top = Math.max(0, ...st.sources.map(s => Math.max(0, ...(sources[s.source] || []))));
+  if (top) card.append(el("div", {class:"scale legend"},
+    el("span", {}, t.w_chart + " · " + days[0] + " – " + days[days.length - 1]), el("span", {}, fmt(t.w_scale, usd(top)))));
   for (const s of st.sources) {
     const p = s.plan;
     const what = s.source === "local" ? fmt(t.local_free, tok(s.tokens)) : fmt(s.subscription ? t.worth : t.spent, usd(s.cost_usd));
-    const box = el("div", {class: "src"}, el("div", {class: "top"}, el("b", {}, t.src[s.source] || s.source),
-      el("span", {class: "cost"}, what),
-      p ? el("span", {class: "muted", style: `color:${(p.value_ratio || 0) >= 1 ? "var(--ok)" : "var(--warn)"}`},
-             `${fmt(t.plan_fee, usd(p.fee_in_range), p.name)} · ${fmt(t.value_x, p.value_ratio || 0)}`)
-        : s.plan_missing ? el("span", {style: "color:var(--warn)"}, t.plan_unset) : null));
-    const series = (st.daily.sources || {})[s.source];
-    if (series && series.some((x) => x > 0))
-      box.append(bars(series, 280, 34, st.daily.days), el("div", {class: "legend"}, `${t.w_last14} · ${fmt(s.subscription ? t.today_worth : t.today_spent, usd(series[series.length - 1]))}`));
-    if (s.source !== "local") box.append(el("div", {class: "legend"}, s.requests ? fmt(t.tok_req, tok(s.tokens), tok(s.requests)) : fmt(t.tok_only, tok(s.tokens))));
+    const box = el("div", {class:"src"}, el("div", {class:"top"}, el("b", {}, t.src[s.source] || s.source),
+      el("span", {class:"cost"}, what)));
+    if (p) box.append(el("div", {class:"plan"}, fmt(t.plan_fee, usd(p.fee_in_range), p.name),
+      p.value_ratio == null ? null : el("span", {class:"muted"}, fmt(t.w_ratio, p.value_ratio))));
+    else if (s.plan_missing) box.append(el("div", {class:"muted"}, t.plan_unset));
+    const series = sources[s.source] || [], peak = Math.max(0, ...series);
+    if (peak) {
+      box.append(bars(series, 420, 52, days, top),
+        el("div", {class:"labels"}, el("span", {}, fmt(t.w_peak, usd(peak), days[series.indexOf(peak)].slice(5))),
+          el("span", {}, fmt(s.subscription ? t.today_worth : t.today_spent, usd(series[series.length - 1])))));
+    }
+    if (s.source !== "local") box.append(el("div", {class:"legend"}, s.requests ? fmt(t.tok_req, tok(s.tokens), tok(s.requests)) : fmt(t.tok_only, tok(s.tokens))));
     card.append(box);
   }
   if ((st.devices || []).length)   // 多台電腦：每台這個月用了多少，過時或壞掉的標出來
@@ -9761,7 +9819,9 @@ function render(st) {
   $("#cloud").replaceChildren(...(cc ? [cc] : []));
   const lc = localCard(st);
   $("#local").replaceChildren(...(lc ? [lc] : []));
-  $("#usage").replaceChildren(billCard(st), usageCard(st));
+  $("#bill").replaceChildren(billCard(st));
+  $("#sources").replaceChildren(usageCard(st));
+  dailyTable(st);
   for (const table of document.querySelectorAll(".tablewrap table:not(.mt)")) {
     const headers = Array.from(table.rows[0].cells, cell => cell.textContent);
     for (const row of Array.from(table.rows).slice(1)) {
