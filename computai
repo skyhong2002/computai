@@ -5886,9 +5886,10 @@ def render_timeline(tl, width, height=None, t=None):
             rule = dim(rule[:at]) + bold(now_head) + dim(rule[at + 1:])
         else:
             rule = dim(rule)
+        columns = T("tl_columns") if mw == 16 else T("tl_columns").split(" / ")[-1]      # 靠右，對齊下面的數字
         return head + [" " + dim(ln) for ln in legend] + [""] * (len(legend) == 1) + [   # 圖例折成兩行就省掉空白列
             " %s %s %s" % (cell(T("tl_session"), lw), dim("".join(axis)),
-                           cell(T("tl_columns") if mw == 16 else "token", mw, tail=True)), " " + rule]
+                           " " * (mw - vlen(columns)) + columns), " " + rule]
     footer = [" " + dim(ln) for note in timeline_notes(st) for ln in wrap(note, width - 2)]
     footer += [" " + dim(ln) for ln in wrap(T("tl_estimate").replace("≤", sym("≤", "<=")), width - 2)]
     room = max(1, (height - len(top(len(rows))) - len(footer) - 1)) if height else len(rows) * 2

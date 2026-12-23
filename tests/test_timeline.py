@@ -149,6 +149,16 @@ class Timeline(unittest.TestCase):
                     self.assertIn(word, text, (lang, width))
                 self.assertTrue(all(self.m.vlen(ln) <= width for ln in lines))
 
+    def test_token_column_has_one_name_at_every_width_and_sits_on_the_numbers(self):
+        for lang, word in (("en", "TOKENS"), ("zh", "TOKEN")):
+            self.m.set_lang(lang)
+            for width in (56, 68, 108):
+                lines = self.m.render_timeline(self.m.timeline_data(self.db, prices={}), width)
+                axis = next(ln for ln in lines if self.m.T("tl_session") in ln)
+                self.assertTrue(axis.endswith(word), (lang, width))
+                self.assertEqual(self.m.vlen(axis), width - 1, (lang, width))
+        self.m.set_lang("en")
+
     def test_legend_names_the_tick_spacing_that_is_drawn(self):
         seen = set()
         base = self.m.timeline_data(self.db, prices={})
