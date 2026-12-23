@@ -244,7 +244,10 @@ class Report(unittest.TestCase):
         html = m.render_report_html(r)
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
-        self.assertIn("<td>qwen&lt;3&gt;</td><td>box</td><td>proxy</td>", html)
+        self.assertIn('<td data-label="Model">qwen&lt;3&gt;</td>', html)
+        self.assertIn('<td data-label="Machine">box</td>', html)
+        self.assertIn('<td data-label="Counted by">proxy</td>', html)
+        self.assertIn("No AI usage recorded for this period", html)
 
 
 class DefaultAction(unittest.TestCase):

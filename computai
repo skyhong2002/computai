@@ -9179,7 +9179,39 @@ th { color:var(--muted); font-weight:600; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
 pre { white-space:pre-wrap; font-size:13px; background:transparent; border:1px solid var(--line);
       border-radius:8px; padding:10px; overflow-x:auto; }
-details summary { cursor:pointer; color:var(--muted); font-size:14px; }
+details summary { cursor:pointer; color:var(--ink); padding:12px 0; font-size:14px; }
+details summary:focus-visible, .wrap:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+th { white-space:nowrap; }
+td:first-child { min-width:9em; }
+details td { white-space:nowrap; }
+details td:first-child { min-width:0; }
+details th:first-child, details td:first-child { position:sticky; left:0; background:var(--bg); }
+.tile, pre { overflow-wrap:anywhere; }
+.tile:first-child { border-color:var(--muted); }
+@media screen and (max-width:720px) {
+  body { padding:18px 12px; font-size:14px; }
+  h1 { font-size:20px; }
+  .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .tile:only-child { grid-column:1/-1; }
+  .tile b { font-size:20px; }
+  .chart .tick { font-size:18px; }
+  .records, .records tbody { display:block; }
+  .records thead { position:absolute; width:1px; height:1px; overflow:hidden; }
+  .records tbody tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
+    padding:14px 0; border-top:1px solid var(--line); }
+  .records td { display:block; border:0; text-align:left; padding:0; overflow-wrap:anywhere; }
+  .records td:first-child { grid-column:1/-1; font-weight:600; min-width:0; }
+  .records td::before { display:block; content:attr(data-label); color:var(--muted); font-size:12px; font-weight:400; }
+}
+@media print {
+  body, body.cyber { --ink:#111; --bg:white; --line:#ccc; --muted:#444; padding:0; }
+  body.cyber h1 { color:var(--ink); }
+  h2 { break-after:avoid; }
+  .tile, tr, .chart { break-inside:avoid; }
+  .wrap { overflow:visible; }
+  table { font-size:10px; }
+  th { white-space:normal; }
+}
 
 /* cyber 主題：冷靜的儀器（docs/DESIGN.md）。圖表需要分辨四個資料系列，所以是唯一保留類別色的地方；
    這四個顏色用 dataviz 的 validate_palette.js 對近黑底驗證過（亮度、彩度、色盲、對比都通過）。 */
@@ -9219,56 +9251,51 @@ def render_report_html(r, theme_name=None):
         h.append('<div class="legend">' + "".join('<span><i class="s-%s" style="background:var(--s%d)"></i>%s</span>'
                                                   % (k, REPORT_SERIES.index(k) + 1, names[k]) for k in used) + "</div>")
         h.append(_svg_days(r["days"]))
-        h.append("<details><summary>Table</summary><div class=\"wrap\"><table><tr><th>Day</th>%s<th>Total</th></tr>"
+        h.append('<details><summary>Daily breakdown</summary><div class="wrap" tabindex="0" role="region" '
+                 'aria-label="Daily cost"><table><tr><th>Day</th>%s<th>Total</th></tr>'
                  % "".join("<th>%s</th>" % names[k] for k in used))
         for d in r["days"]:
             h.append("<tr><td>%s</td>%s<td>%s</td></tr>" % (
                 e(d["day"]), "".join("<td>%s</td>" % fmt_usd(d[k]) for k in used),
                 fmt_usd(sum(d[k] for k in REPORT_SERIES))))
         h.append("</table></div></details>")
-    h.append("<h2>By model</h2><div class=\"wrap\"><table><tr><th>Model</th><th>Requests</th><th>Input</th>"
-             "<th>Cache read</th><th>Cache write</th><th>Output</th><th>Cost</th></tr>")
+
+    def records(title, labels, rows):
+        if not rows:
+            return
+        h.append('<h2>%s</h2><div class="wrap"><table class="records"><thead><tr>' % title)
+        h.extend('<th scope="col">%s</th>' % label for label in labels)
+        h.append("</tr></thead><tbody>")
+        for row in rows:
+            h.append("<tr>")
+            h.extend('<td data-label="%s">%s</td>' % (label, e(value)) for label, value in zip(labels, row))
+            h.append("</tr>")
+        h.append("</tbody></table></div>")
+
+    if not s["sources"]:
+        h.append('<p class="muted">No AI usage recorded for this period.</p>')
+    records("By model", ["Model", "Requests", "Input", "Cache read", "Cache write", "Output", "Cost"],
+            [(src["source"] + " · " + (m["model"] or "?"), fmt_tok(m["requests"]), fmt_tok(m["input"]),
+              fmt_tok(m["cache_read"]), fmt_tok(m["cache_write_5m"] + m["cache_write_1h"]),
+              fmt_tok(m["output"]), fmt_usd(m["cost_usd"])) for src in s["sources"] for m in src["models"]])
+    plans_ = []
     for src in s["sources"]:
-        for m in src["models"]:
-            h.append("<tr><td>%s &middot; %s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-                e(src["source"]), e(m["model"] or "?"), fmt_tok(m["requests"]), fmt_tok(m["input"]),
-                fmt_tok(m["cache_read"]), fmt_tok(m["cache_write_5m"] + m["cache_write_1h"]),
-                fmt_tok(m["output"]), fmt_usd(m["cost_usd"])))
-    h.append("</table></div>")
-    plans_ = [src for src in s["sources"] if src.get("plan")]
-    if plans_:
-        h.append("<h2>Subscriptions</h2><div class=\"wrap\"><table><tr><th>Plan</th><th>Fee</th>"
-                 "<th>Usage at API prices</th><th>Value</th></tr>")
-        for src in plans_:
-            p = src["plan"]
-            h.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%sx</td></tr>" % (
-                e(p["name"]), fmt_usd(p["fee_in_range"]), fmt_usd(src["cost_usd"]),
-                "?" if p["value_ratio"] is None else "%.1f" % p["value_ratio"]))
-        h.append("</table></div>")
-    if r["projects"]:
-        h.append("<h2>Top projects</h2><div class=\"wrap\"><table><tr><th>Project</th><th>Source</th>"
-                 "<th>Requests</th><th>Cost</th></tr>")
-        for g in r["projects"]:
-            h.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-                e(short_path(g["project"])), e(g["source"]), fmt_tok(g["requests"]), fmt_usd(g["cost_usd"])))
-        h.append("</table></div>")
-    if r["machines"]:
-        h.append("<h2>Machines</h2><div class=\"wrap\"><table><tr><th>Machine</th><th>Hours</th><th>kWh</th>"
-                 "<th>AI share</th><th>Electricity</th><th>J/token</th></tr>")
-        for m in r["machines"]:
-            h.append("<tr><td>%s</td><td>%.1f</td><td>%.3f</td><td>%s</td><td>%.2f %s</td><td>%s</td></tr>" % (
-                e(m["machine"]), m["covered_hours"], m["kwh"],
-                "-" if m["ai_share"] is None else "%d%%" % round(100 * m["ai_share"]),
-                m["energy_cost"], e(m["currency"]), "-" if m["j_per_token"] is None else "%.2f" % m["j_per_token"]))
-        h.append("</table></div>")
-    if r.get("local"):
-        h.append("<h2>Local models</h2><div class=\"wrap\"><table><tr><th>Model</th><th>Machine</th><th>Counted by</th>"
-                 "<th>Prompt</th><th>Output</th><th>Requests</th></tr>")
-        for x in r["local"]:
-            h.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-                e(x["model"]), e(x["machine"]), e(x["via"]), fmt_tok(x["prompt"]), fmt_tok(x["output"]),
-                fmt_tok(x["requests"]) if x["requests"] else "-"))
-        h.append("</table></div>")
+        p = src.get("plan")
+        if p:
+            plans_.append((p["name"], fmt_usd(p["fee_in_range"]), fmt_usd(src["cost_usd"]),
+                           "—" if p["value_ratio"] is None else "%.1fx" % p["value_ratio"]))
+    records("Subscriptions", ["Plan", "Fee", "Usage at API prices", "Value"], plans_)
+    records("Top projects", ["Project", "Source", "Requests", "Cost"],
+            [(short_path(g["project"]), g["source"], fmt_tok(g["requests"]), fmt_usd(g["cost_usd"]))
+             for g in r["projects"]])
+    records("Machines", ["Machine", "Hours", "kWh", "AI share", "Electricity", "J/token"],
+            [(m["machine"], "%.1f" % m["covered_hours"], "%.3f" % m["kwh"],
+              "-" if m["ai_share"] is None else "%d%%" % round(100 * m["ai_share"]),
+              "%.2f %s" % (m["energy_cost"], m["currency"]),
+              "-" if m["j_per_token"] is None else "%.2f" % m["j_per_token"]) for m in r["machines"]])
+    records("Local models", ["Model", "Machine", "Counted by", "Prompt", "Output", "Requests"],
+            [(x["model"], x["machine"], x["via"], fmt_tok(x["prompt"]), fmt_tok(x["output"]),
+              fmt_tok(x["requests"]) if x["requests"] else "-") for x in r.get("local") or []])
     h.append("<h2>Analysis</h2><pre>%s</pre>" % e(render_analysis(r["analysis"])))
     h.append('<p class="muted">Month-end forecast %s. API-equivalent cost uses the prices in prices.ini.</p>'
              % e(fmt_usd(f["projected_usd"])))
@@ -9830,17 +9857,26 @@ def render_recap_html(r, theme_name=None):
     models = " \u00b7 ".join(e(m) for m in r["top_models"]) or "-"
     return ("""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>ComputAI %(year)d</title><style>
-body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0d1117; color:#e6edf3;
+body { margin:0; min-height:100vh; display:grid; grid-template-columns:minmax(0,1fr); place-items:center; background:#0d1117; color:#e6edf3;
   font:15px/1.4 ui-monospace,SFMono-Regular,Menlo,"Noto Sans Mono CJK TC",monospace; padding:16px; box-sizing:border-box; }
 .card { width:min(560px,100%%); border-radius:18px; padding:28px; box-sizing:border-box;
   background:linear-gradient(145deg,#161b22,#1f2a37); border:1px solid #30363d; }
 h1 { margin:0; font-size:15px; color:#56d3f0; letter-spacing:.12em; }
 .y { font-size:56px; font-weight:800; line-height:1; margin:6px 0 18px; }
-.g { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; }
+.g { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px 12px; }
+.t { min-width:0; border-top:1px solid #343b44; padding-top:10px; overflow-wrap:anywhere; }
+.t:last-child b { font-size:21px; }
+@media (max-width:560px) {
+  .card { padding:20px; }
+  .g { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .card .t b { font-size:clamp(16px,5vw,22px); }
+  .card .t span { font-size:11px; }
+  .card .y { font-size:44px; }
+}
 .t b { display:block; font-size:24px; color:#fff; } .t span { color:#8b949e; font-size:12px; }
 .m { margin-top:18px; color:#c792ea; overflow-wrap:anywhere; } .f { margin-top:16px; color:#8b949e; font-size:12px; }
 </style></head><body><div class="card"><h1>COMPUTAI RECAP</h1><div class="y">%(year)d</div>
-<div class="g">%(tiles)s</div><div class="m">%(models)s</div>
+<div class="g">%(tiles)s</div><div class="m">Top models<br>%(models)s</div>
 <div class="f">where your compute and AI money goes</div></div></body></html>
 """ % {"year": r["year"], "tiles": tiles, "models": models}).replace(
         "<body>", '<body class="cyber">' if (theme_name or _theme) == "cyber" else "<body>").replace(
