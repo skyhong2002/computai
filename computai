@@ -5256,7 +5256,7 @@ def side_by_side(a, b, gap=2):
     n = max(len(a), len(b))
     a = a + [""] * (n - len(a))
     b = b + [""] * (n - len(b))
-    return [pad(x, wa) + " " * gap + y for x, y in zip(a, b)]
+    return [pad(x, wa) + " " * gap + y if y else x for x, y in zip(a, b)]
 
 
 HISTORY = 40  # sparkline 用最近幾次取樣
@@ -6354,8 +6354,8 @@ UI = {
         "compact": "compact: enlarge the window for details", "no_gpu": "no GPU",
         "no_machines": "no machines yet: add them under [machines] in config.ini",
         "foot": ["q quit", "-n SEC refresh", "computai --web for the browser", "--analyze for advice"],
-        "plan_unset": "monthly fee not set (computai --setup)", "gpus_n": "%d GPUs", "fits": "%.1f GB free: room for a ~%s model (4-bit)",
-        "fits_none": "%.1f GB free: not enough for another model", "fits_multi": "across GPUs", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "Local models",
+        "plan_unset": "monthly fee not set (computai --setup)", "gpus_n": "%d GPUs", "fits": "%.1f GiB free: room for a ~%s model (4-bit)",
+        "fits_none": "%.1f GiB free: not enough for another model", "fits_multi": "across GPUs", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "Local models",
                                      "cloud": "Cloud GPUs", "anthropic-api": "Anthropic API",
                                      "openai-api": "OpenAI API"},
         "w_today": "Today's usage worth", "w_month": "Usage worth this month", "w_forecast": "You'll pay this month", "w_days_left": "%d days left",
@@ -6536,6 +6536,9 @@ UI = {
         "scroll_keys": "j/k scroll · f/b page · g/G ends · q quit",
         "hud_keys": ["1-6 switch tabs", "Tab next", "q quit", "computai --web for the browser"],
         "local_tip": "computai --bench measures tokens/s and electricity per 1M tokens for each model",
+        "lg_title": "SPEED AND USAGE", "lg_now": "SPEED NOW", "lg_avg": "average over the last minute",
+        "lg_busy": "%d of %d models generating", "lg_month": "TOKENS THIS MONTH", "lg_share": "SHARE OF THIS MONTH'S LOCAL TOKENS",
+        "em_doctor": "check what was found and what still needs setup", "em_sync": "import new usage into the ledger",
         "t_gen": "generating %s tok/s", "b_linking": "linking logs and machines...", "b_ready": "SYSTEM READY",
         "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
         "h_busy": "%d machine(s) generating", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
@@ -6568,7 +6571,7 @@ UI = {
         "q_foot": "\u2503 time left. Shorter bar = using quota too fast.",
         "q_foot_used": "\u2503 time elapsed. Longer bar = using quota too fast.",
         "v_early": "%s %s may run out in %s (reset in %s)",
-        "v_ok": "ALL CLEAR", "v_warn": "WATCH", "v_fail": "ALERT", "v_more": "+%d more",
+        "v_ok": "ALL CLEAR", "v_warn": "WARNING", "v_fail": "ALERT", "v_more": "+%d more",
         "h_limits": "LIMITS", "hm_today": "TODAY", "hm_month": "THIS MONTH", "h_local": "LOCAL INFERENCE", "hm_power": "POWER",
         "h_nodes": "MACHINES", "h_attention": "NEEDS ATTENTION", "h_mix": "USAGE MIX", "h_fail": "CRITICAL", "h_warn": "WARNING",
         "h_tip": "TIP", "h_more_tips": "+%d more tips in tab 5", "h_link_claude": "install and log in to the claude CLI; computai reads it on its own",
@@ -6653,8 +6656,8 @@ UI = {
         "compact": "精簡模式：視窗放大可以看細節", "no_gpu": "無 GPU",
         "no_machines": "還沒有機器：在 config.ini 的 [machines] 加上去",
         "foot": ["q 離開", "-n 秒數 更新間隔", "computai --web 開網頁版", "--analyze 看建議"],
-        "plan_unset": "還沒設月費（computai --setup）", "gpus_n": "%d 張 GPU", "fits": "還有 %.1f GB：放得下約 %s 的模型（4-bit）",
-        "fits_none": "還有 %.1f GB：放不下別的模型了", "fits_multi": "（要跨卡）", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "本地模型",
+        "plan_unset": "還沒設月費（computai --setup）", "gpus_n": "%d 張 GPU", "fits": "還有 %.1f GiB：放得下約 %s 的模型（4-bit）",
+        "fits_none": "還有 %.1f GiB：放不下別的模型了", "fits_multi": "（要跨卡）", "src": {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "cursor": "Cursor", "local": "本地模型",
                                       "cloud": "雲端 GPU", "anthropic-api": "Anthropic API",
                                       "openai-api": "OpenAI API"},
         "w_today": "今天用量價值", "w_month": "本月用量價值", "w_forecast": "本月實際約要付", "w_days_left": "還有 %d 天",
@@ -6833,6 +6836,9 @@ UI = {
         "scroll_keys": "j/k 捲動 · f/b 翻頁 · g/G 首尾 · q 離開",
         "hud_keys": ["1-6 切換分頁", "Tab 下一頁", "q 離開", "computai --web 開網頁版"],
         "local_tip": "computai --bench 會量每個模型的速度和每百萬 token 電費",
+        "lg_title": "速度與用量", "lg_now": "目前速度", "lg_avg": "最近一分鐘平均",
+        "lg_busy": "%d/%d 個模型推論中", "lg_month": "本月 token", "lg_share": "各模型佔本月本地 token",
+        "em_doctor": "檢查找到哪些資料、還缺什麼設定", "em_sync": "把新的用量匯入帳本",
         "t_gen": "推論中 %s tok/s", "b_linking": "正在連線 log 和機器…", "b_ready": "系統就緒",
         "h_today": "今天用量價值", "h_month": "本月 %s", "h_rate": "本地推論 tok/s",
         "h_busy": "%d 台正在推論", "h_power": "目前功耗 (W)", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
@@ -7552,7 +7558,7 @@ def alerts_panel(st, width):
         for i, ln in enumerate(wrap(message, max(20, width - (7 if theme().get("flat") else 6)))):
             lines.append(" %s %s" % (rgb(tone(lv) if theme().get("flat") else RED, warn_) if i == 0 else " ", ln))
     if not lines and no_readings(st):
-        lines = [" " + dim(T("w_no_usage"))]
+        lines = [" " + dim(T("w_no_usage"))] + [" " + x for x in start_commands(width - 5)]
     if not lines:
         lines = [" " + rgb(GREEN, sym("\u25cf ", "* ") + T("clear"))] if theme().get("flat") else [dim(" " + T("clear"))]
     count = str(len(items)) if items else ""
@@ -7779,6 +7785,15 @@ def no_readings(st):
     return st.get("ledger_empty") and not any(st.get(k) for k in ("limits", "machines", "cloud", "devices", "team", "alerts", "sources"))
 
 
+def start_commands(width):
+    """空帳本的下一步：兩個指令各做什麼；說明太長就折到指令右邊的下一列。"""
+    out = []
+    for cmd, key in (("computai --doctor", "em_doctor"), ("computai --sync", "em_sync")):
+        rows = wrap(T(key), max(12, width - 19))
+        out += [bold(cell(cmd, 17)) + "  " + rows[0]] + [" " * 19 + x for x in rows[1:]]
+    return out
+
+
 def dashboard_status(st, width):
     v = verdict(st)
     if no_readings(st) and not v["items"]:
@@ -7978,28 +7993,42 @@ def machine_gauges(m):
 
 
 def local_gauges(st, width):
-    """本地模型分頁上面：總推論速度錶盤、本月 token 大字、每個模型本月用量的長條。"""
+    """本地模型分頁上面：目前總速度、本月 token、每個模型佔本月的比例。
+    速度沒有固定的上限可以比，所以只寫數字和取樣範圍，不畫錶盤；長條滿格就是本月全部的本地 token。"""
     lo = st.get("local") or {}
     rows = lo.get("rows") or []
     if not rows:
         return []
-    rate = sum(r["tok_s"] or 0 for r in rows)
-    d = labeled_dial(min(1.0, rate / 300.0), 22, 10, GREEN, rate, "TOK/S")
+    fresh = [r for r in rows if not r.get("stale")]
+    if not fresh:      # 太久沒取樣：速度是未知，不是 0
+        speed = [dim(T("lg_now")), "", bold("\u2014"), "", "", "", rgb(AMBER, "! " + T("w_stale"))]
+    else:
+        rate, busy = sum(r["tok_s"] or 0 for r in fresh), sum(1 for r in fresh if r["busy"])
+        note = T("lg_busy") % (busy, len(fresh))
+        speed = [dim(T("lg_now"))] + big_num("%d" % round(rate), "tok/s", GREEN if rate else None) + \
+            ["", dim(T("lg_avg")), rgb(GREEN, note) if busy else dim(note)]
     tokens = fmt_tok(lo["month_tokens"])
-    big = ["", dim("MONTH TOKENS")] + big_num(tokens.rstrip("kMB"), tokens[len(tokens.rstrip("kMB")):], CYAN) + \
-          ["", dim(T("io_value")), bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "—")]
-    top = max([r["month_tokens"] or 0 for r in rows] + [1])
-    bw = max(8, min(30, width - 80))
-    bars = [""]
-    for r in sorted(rows, key=lambda r: -(r["month_tokens"] or 0))[:7]:
-        lamp = rgb(GREEN, spinner()) if r["busy"] else rgb(GREY, sym("\u25cb", "o"))
-        bars.append("%s %s %s %s" % (lamp, cell(r["model"], 14), seg_meter(100.0 * (r["month_tokens"] or 0) / top, bw,
-                                                                            GREEN if r["busy"] else CYAN),
-                                     dim(fmt_tok(r["month_tokens"]))))
-    graphs = side_by_side_many([d, big, bars], 3)
-    if max(vlen(x) for x in graphs) > width - 4:
-        graphs = side_by_side_many([d, big], 3)
-    return hud_frame("THROUGHPUT", graphs, width)
+    num = tokens.rstrip("kMB")
+    month = [dim(T("lg_month"))] + big_num(num, tokens[len(num):], CYAN) + \
+        ["", dim(T("io_value")), bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "\u2014")]
+    blocks = [speed, month]
+    total = sum(r["month_tokens"] or 0 for r in rows)
+    used = sum(max(vlen(x) for x in b) + 3 for b in blocks)
+    bw = min(24, width - 4 - used - 29)      # 29 = 燈號、模型名、百分比、token 數和間隔
+    if total and bw >= 8:
+        bars = [dim(T("lg_share")), ""]
+        for r in sorted(rows, key=lambda r: -(r["month_tokens"] or 0))[:6]:
+            pct = 100.0 * (r["month_tokens"] or 0) / total
+            lamp = rgb(GREEN, spinner()) if r["busy"] else rgb(GREY, sym("\u25cb", "o"))
+            bars.append("%s %s %s %4s %s" % (lamp, cell(r["model"], 14), seg_meter(pct, bw, GREEN if r["busy"] else CYAN),
+                                             "<1%" if 0 < pct < 0.5 else "%d%%" % round(pct), dim(fmt_tok(r["month_tokens"]))))
+        blocks.append(bars)
+    while blocks:      # 放不下就從右邊整欄拿掉，不要被框線切到
+        graphs = side_by_side_many(blocks, 3)
+        if max(vlen(x) for x in graphs) <= width - 4:
+            return hud_frame(T("lg_title"), graphs, width)
+        blocks.pop()
+    return []
 
 
 def render_limits_hud(st, width):
@@ -8259,7 +8288,7 @@ def render_mission(st, width, height, frame):
         steps = wrap(T("q_none"), width - 4) + [""] + wrap(T("no_machines"), width - 4)
         if st["forecast"].get("projected_usd"):
             steps.extend([""] + wrap(T("sum_pay") % fmt_usd(st["forecast"]["projected_usd"]), width - 4))
-        return mpanel(T("w_no_usage"), steps + ["", bold("computai --doctor")], width)
+        return mpanel(T("w_no_usage"), steps + [""] + start_commands(width - 4), width)
     ms = st["machines"]
     lo = st.get("local") or {}
     f = st["forecast"]
@@ -8532,7 +8561,7 @@ def attention_lines(st, width):
         for i, ln in enumerate(wrap(x["text"], max(20, width - 4))):
             out.append(" %s %s" % (rgb(CYAN, sym("\u2192", ">")) if i == 0 else " ", ln))
     if not out and no_readings(st):
-        return [" " + dim(T("w_no_usage"))]
+        return [" " + dim(T("w_no_usage"))] + [" " + x for x in start_commands(width - 1)]
     return out or [" " + rgb(GREEN, sym("\u25cf ", "* ") + T("clear"))]
 
 

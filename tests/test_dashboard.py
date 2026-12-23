@@ -200,9 +200,61 @@ class Dashboard(unittest.TestCase):
 
     def test_dials_are_dropped_when_they_do_not_fit(self):
         self.m.set_lang("en")
-        for view, mark in (("machines", "WATT"), ("local", "TOK/S")):
+        for view, mark in (("machines", "WATT"), ("local", "last minute")):
             self.assertNotIn(mark, self.m.render_live(self.st, 72, height=14, theme_name="cyber", view=view))
             self.assertIn(mark, self.m.render_live(self.st, 72, height=90, theme_name="cyber", view=view))
+
+    def test_local_speed_is_a_number_and_bars_are_shares_of_the_month(self):
+        row = dict(machine="gpubox", busy=True, stale=False, tok_s=333.3, today_tokens=1, month_tokens=750000, model="big")
+        rows = [row, dict(row, model="small", busy=False, tok_s=0.0, month_tokens=250000)]
+        lo = dict(rows=rows, today_tokens=2, month_tokens=1000000, api_usd=0.2, power_usd=None, compare="cloud")
+        self.m.set_style(color=False, theme="cyber")
+        self.addCleanup(self.m.set_lang, "en")
+        for lang, words in (("en", ("average over the last minute", "1 of 2 models generating", "SHARE OF THIS MONTH")),
+                            ("zh", ("最近一分鐘平均", "1/2 個模型推論中", "各模型佔本月本地 token"))):
+            self.m.set_lang(lang)
+            for width in range(60, 151):
+                lines = self.m.local_gauges({"local": lo}, width)
+                self.assertTrue(lines and all(self.m.vlen(ln) == width for ln in lines), (lang, width))
+                text = "\n".join(lines)
+                self.assertIn("tok/s", text)
+                self.assertFalse(any("\u2801" <= ch <= "\u28ff" for ch in text.replace(self.m.spinner(), "")))   # 沒有錶盤
+                for word in words[:2]:
+                    self.assertIn(word, text)
+                self.assertEqual(words[2] in text, "75%" in text and "25%" in text)
+                if width >= 112:
+                    self.assertIn(words[2], text)
+            self.assertIn(words[2], text)
+        old = dict(lo, rows=[dict(r, stale=True, busy=False, tok_s=0.0) for r in rows])
+        self.m.set_lang("en")
+        text = "\n".join(self.m.local_gauges({"local": old}, 112))
+        self.assertNotIn("tok/s", text)                    # 太久沒取樣：不知道，不是 0
+        self.assertIn("stale", text)
+
+    def test_empty_ledger_says_what_each_command_does(self):
+        st = dict(self.st, ledger_empty=True, sources=[], machines=[], limits=[], alerts=[], devices=[], cloud=[],
+                  insights=[], forecast={"projected_usd": 300.0})
+        self.addCleanup(self.m.set_lang, "en")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for width in (60, 72, 112):
+                for ascii_, theme in ((False, "cyber"), (True, "cyber"), (False, "classic")):
+                    page = self.m.render_live(st, width, height=23, ascii_=ascii_, theme_name=theme, view="overview")
+                    self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()), (lang, width, theme))
+                    flat = re.sub(r"[\s\u2502|]+", "", page)
+                    for cmd, key in (("--doctor", "em_doctor"), ("--sync", "em_sync")):
+                        self.assertIn(cmd, page)
+                        self.assertIn(re.sub(r"\s+", "", self.m.T(key)), flat, (lang, width, theme))
+                page = self.m.render_live(st, width, height=23, theme_name="cyber", view="overview")
+                self.assertIn("$300.00", page)             # 沒有用量，月費還是要付
+                self.assertLessEqual(len(page.splitlines()), 23)
+
+    def test_warning_word_is_the_same_everywhere(self):
+        self.addCleanup(self.m.set_lang, "en")
+        for lang, word in (("en", "WARNING"), ("zh", "注意")):
+            self.m.set_lang(lang)
+            self.assertEqual((self.m.T("v_warn"), self.m.T("h_warn")), (word, word))
+            self.assertEqual(self.m.verdict(self.st)["word"], word)
 
     def test_hypothetical_savings_are_separate_from_actual_value(self):
         self.m.set_lang("en")
@@ -736,6 +788,11 @@ class Fits(unittest.TestCase):
         mac = m.fits({"mem_total": 32768, "mem_used": 20480, "gpus": [{"vendor": "apple", "mem_total": 32768}]})
         self.assertEqual((mac["free_gb"], mac["params_b"]), (9.0, 8))
         self.assertIsNone(m.fits({"gpus": []}))
+        for lang in ("en", "zh"):                                          # 數字是 MiB / 1024，單位要寫 GiB
+            m.set_lang(lang)
+            self.assertIn("13.3 GiB", m.T("fits") % (f["free_gb"], "14B"))
+            self.assertIn("0.5 GiB", m.T("fits_none") % 0.5)
+        m.set_lang("en")
         self.assertIsNone(m.fits({"gpus": [{"vendor": "nvidia", "mem_total": 16000, "mem_used": 15500}]})["params_b"])
 
 

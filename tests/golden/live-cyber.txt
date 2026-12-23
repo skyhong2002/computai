@@ -1,5 +1,5 @@
  ◎ COMPUTAI  AI COMPUTE LEDGER  │  Month 2026-09           ● 2/2 NODES ONLINE   2026-09-21 14:13:20 
- [WATCH] Codex weekly limit has only 7% left - resets in 8h20m
+ [WARNING] Codex weekly limit has only 7% left - resets in 8h20m
 
 ╭─ LIMITS ─────────────────────────────────────────────────────────────────────── 1 nearly used up ╮
 │  Codex weekly limit LEFT      Claude Code 5-hour limit LEFT   TODAY'S USAGE VALUE                │
@@ -21,7 +21,7 @@
 │  G1  ░░░░░░░░░░░░      - ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀ 0.5/80G 35°          inference   100% of 0.1h sampled        │
 │  PWR   410 W ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿                            efficiency  2.3 J per output token      │
 │  vllm:8000 ⠋ busy Qwen/Qwen3-32B                                                                 │
-│  79.2 GB free: room for a ~120B model (4-bit)                                                    │
+│  79.2 GiB free: room for a ~120B model (4-bit)                                                   │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ SSH · read 1m ago                                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -31,7 +31,7 @@
 │  G0  ███░░░░░░░░░    22% ⠀⠀⠀⠀⣀⣀⣀⣀⣀⣀ 1.7/16G   -        inference  0% of 0.1h sampled             │
 │  PWR    21 W ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿                                                                    │
 │  ollama:11434 ○ idle qwen3:0.6b 981 MB                                                           │
-│  1.8 GB free: room for a ~1.5B model (4-bit)                                                     │
+│  1.8 GiB free: room for a ~1.5B model (4-bit)                                                    │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ SSH · read 1m ago                                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

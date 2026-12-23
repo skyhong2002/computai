@@ -1,5 +1,5 @@
 o ComputAI  2026-09-21 14:13:20
- [WATCH] Codex weekly limit has only 7% left - resets in 8h20m
+ [WARNING] Codex weekly limit has only 7% left - resets in 8h20m
  Claude 5-hour limit 58% left | Codex weekly limit 7% left (resets in 8h20m)
  today's usage worth $11.50
 
@@ -18,7 +18,7 @@ o ComputAI  2026-09-21 14:13:20
 | G1  [............]      - .......... 0.5/80G 35°                                       |
 | PWR   410 W ..........#_#_#_  0.04 kWh this month, AI 100%                             |
 | vllm:8000 * busy Qwen/Qwen3-32B                                                        |
-| 79.2 GB free: room for a ~120B model (4-bit)                                           |
+| 79.2 GiB free: room for a ~120B model (4-bit)                                          |
 +----------------------------------------------------------------------------------------+
 +-- NODE mac o SSH ------------------------------------------ 1x Apple M3 10-core | 21 W +
 | CPU [###.........]  20.9% ....______ load 2.5                                          |
@@ -26,7 +26,7 @@ o ComputAI  2026-09-21 14:13:20
 | G0  [###.........]    22% ....------ 1.7/16G   -                                       |
 | PWR    21 W ..........======  0.00 kWh this month, AI 0%                               |
 | ollama:11434 o idle qwen3:0.6b 981 MB                                                  |
-| 1.8 GB free: room for a ~1.5B model (4-bit)                                            |
+| 1.8 GiB free: room for a ~1.5B model (4-bit)                                           |
 +----------------------------------------------------------------------------------------+
 +-- AI SUBSCRIPTIONS & SPEND 2026-09 ------------------ API value is for comparison only +
 | Claude Code    used $14.40 worth | monthly fee not set (computai --setup)              |

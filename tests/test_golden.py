@@ -96,7 +96,7 @@ class Golden(unittest.TestCase):
     def test_cyber_color(self):
         # 有色碼的版本：cyber 的顏色依用途（docs/DESIGN.md）
         text = self.m.render_live(self.st, 100, color=True, theme_name="cyber")
-        self.assertIn("38;2;251;191;36m\u25b2 WATCH", text)   # 總結列：琥珀色的狀態字（字＋記號，不用色塊）
+        self.assertIn("38;2;251;191;36m\u25b2 WARNING", text)   # 總結列：琥珀色的狀態字（字＋記號，不用色塊）
         self.assertEqual(text.count("38;2;0;0;0;48;2;"), 0)         # Minerva：沒有黑字色底的字塊
         self.assertIn("\u2503", text)                                 # 額度量表上的時間標記
         self.assertIn("38;2;255;255;255m", text)         # 品牌色是白
