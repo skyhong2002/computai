@@ -19,6 +19,22 @@ class Summary(unittest.TestCase):
         self.db = self.m.open_ledger(":memory:")
         self.addCleanup(self.db.close)
 
+    def test_local_counters_leave_unknown_requests_unset_in_reports(self):
+        start, end, label = self.m.month_range()
+        self.m.add_usage(self.db, [dict(source="local", uid="v", ts=start + 10, model="qwen",
+                                       project="box", requests=0, input=100000, output=20000)])
+        report = self.m.report_data(self.db, start, end, label)
+        text = self.m.render_report_text(report)
+        self.assertEqual(text.count(self.m.LOCAL_REQUEST_NOTE), 1)
+        for label in ("qwen", "total", "box +local"):
+            self.assertRegex(text, label + r" +- +100k")
+        self.assertEqual(report["summary"]["sources"][0]["totals"]["requests"], 0)
+        page = self.m.render_report_html(report)
+        self.assertIn(self.m.LOCAL_REQUEST_NOTE, page)
+        self.assertEqual(page.count('<td data-label="Requests">-</td>'), 3)
+        self.assertEqual(self.m.request_count("local", 7), "7")
+        self.assertEqual(self.m.request_count("codex", 0), "0")
+
     def test_cost_and_plan_ratio(self):
         start, end, label = self.m.month_range("2026-09")
         self.m.add_usage(self.db, [

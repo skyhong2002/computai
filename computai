@@ -2322,14 +2322,24 @@ def short_path(p, n=2):
     return "/".join(parts[-n:]) if parts else (p or "?")
 
 
-def render_breakdown(groups, by, limit=30):
+LOCAL_REQUEST_NOTE = "A dash in Requests means the local counter reports tokens without a request count."
+
+
+def request_count(source, count):
+    return "-" if source == "local" and not count else fmt_tok(count)
+
+
+def render_breakdown(groups, by, limit=30, explain_requests=True):
     lines = ["%-30s %-7s %8s %8s %9s %8s %10s" % ("by " + by, "source", "requests", "input",
                                                 "cache rd", "output", "API equiv")]
-    for g in groups[:limit] if by != "day" else groups:
+    visible = groups[:limit] if by != "day" else groups
+    for g in visible:
         label = short_path(g[by]) if by == "project" else (g[by] or "?")
         lines.append("%s %-7s %8s %8s %9s %8s %10s" % (
-            cell(label, 30, tail=True), g["source"], fmt_tok(g["requests"]), fmt_tok(g["input"]),
+            cell(label, 30, tail=True), g["source"], request_count(g["source"], g["requests"]), fmt_tok(g["input"]),
             fmt_tok(g["cache_read"]), fmt_tok(g["output"]), fmt_usd(g["cost_usd"])))
+    if explain_requests and any(g["source"] == "local" and not g["requests"] for g in visible):
+        lines.append(LOCAL_REQUEST_NOTE)
     if by != "day" and len(groups) > limit:
         lines.append("... %d more (use --json for all)" % (len(groups) - limit))
     return "\n".join(lines)
@@ -2560,12 +2570,12 @@ def render_summary(s, ledger_empty=False):
         lines.append(src["source"])
         for m in src["models"]:
             lines.append("  %s %8s %8s %9s %9s %8s %10s" % (
-                cell(m["model"] or "?", 24), fmt_tok(m["requests"]), fmt_tok(m["input"]),
+                cell(m["model"] or "?", 24), request_count(src["source"], m["requests"]), fmt_tok(m["input"]),
                 fmt_tok(m["cache_read"]), fmt_tok(m["cache_write_5m"] + m["cache_write_1h"]),
                 fmt_tok(m["output"]), fmt_usd(m["cost_usd"])))
         t = src["totals"]
         lines.append("  %-24s %8s %8s %9s %9s %8s %10s" % (
-            "total", fmt_tok(t["requests"]), fmt_tok(t["input"]), fmt_tok(t["cache_read"]),
+            "total", request_count(src["source"], t["requests"]), fmt_tok(t["input"]), fmt_tok(t["cache_read"]),
             fmt_tok(t["cache_write_5m"] + t["cache_write_1h"]), fmt_tok(t["output"]),
             fmt_usd(src["cost_usd"])))
         extra = []
@@ -2590,6 +2600,8 @@ def render_summary(s, ledger_empty=False):
         lines.append(T("round_note"))
     if any(src["source"] == "local" for src in s["sources"]):
         lines.append("Local rows show API fees. Electricity and hypothetical API value are separate.")
+        if any(not m["requests"] for src in s["sources"] if src["source"] == "local" for m in src["models"]):
+            lines.append(LOCAL_REQUEST_NOTE)
     if s["unpriced_models"]:
         lines.append("No price for: %s (add them to prices.ini)" % ", ".join(s["unpriced_models"]))
     return "\n".join(lines)
@@ -10089,7 +10101,9 @@ def local_models(db, start, end):
 
 def render_report_text(r):
     s = r["summary"]
-    parts = [render_summary(s), render_breakdown(r["projects"], "project", 15)]
+    summary_text = render_summary(s)
+    projects = render_breakdown(r["projects"], "project", 15, explain_requests=LOCAL_REQUEST_NOTE not in summary_text)
+    parts = [summary_text, projects]
     if r["machines"]:
         parts.append(render_machines(r["machines"]))
     parts.append(render_analysis(r["analysis"]))
@@ -10305,9 +10319,12 @@ def render_report_html(r, theme_name=None):
     if not s["sources"]:
         h.append('<p class="muted">No AI usage recorded for this period.</p>')
     records("By model", ["Model", "Requests", "Input", "Cache read", "Cache write", "Output", "API value / fee"],
-            [(src["source"] + " · " + (m["model"] or "?"), fmt_tok(m["requests"]), fmt_tok(m["input"]),
+            [(src["source"] + " · " + (m["model"] or "?"), request_count(src["source"], m["requests"]), fmt_tok(m["input"]),
               fmt_tok(m["cache_read"]), fmt_tok(m["cache_write_5m"] + m["cache_write_1h"]),
               fmt_tok(m["output"]), amount(src["source"], m["cost_usd"])) for src in s["sources"] for m in src["models"]])
+    if any(not m["requests"] for src in s["sources"] if src["source"] == "local" for m in src["models"]) or \
+            any(not x["requests"] for x in r.get("local") or []):
+        h.append('<p class="muted">%s</p>' % e(LOCAL_REQUEST_NOTE))
     plans_ = []
     for src in s["sources"]:
         p = src.get("plan")
@@ -10316,7 +10333,7 @@ def render_report_html(r, theme_name=None):
                            "—" if p["value_ratio"] is None else "%.1fx" % p["value_ratio"]))
     records("Subscriptions", ["Plan", "Fee", "Usage at API prices", "Value"], plans_)
     records("Top projects", ["Project", "Source", "Requests", "API value / fee"],
-            [(short_path(g["project"]), g["source"], fmt_tok(g["requests"]), amount(g["source"], g["cost_usd"]))
+            [(short_path(g["project"]), g["source"], request_count(g["source"], g["requests"]), amount(g["source"], g["cost_usd"]))
              for g in r["projects"]])
     records("Machines", ["Machine", "Hours", "kWh", "AI share", "Electricity", "J/token"],
             [(m["machine"], "%.1f" % m["covered_hours"], "%.3f" % m["kwh"] if energy_measured(m) else "Unmeasured",
