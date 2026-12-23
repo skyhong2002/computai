@@ -2539,8 +2539,10 @@ def render_devices(devs):
 
 
 def render_summary(s, ledger_empty=False):
-    lines = ["ComputAI  %s  (%s - %s)" % (s["range"]["label"], day_label(s["range"]["start"]),
-                                         day_label(s["range"]["end"] - 1)), ""]
+    rng = s["range"]
+    first, last = day_label(rng["start"]), day_label(rng["end"] - 1)
+    label = rng.get("label") or (first[:7] if month_range(first[:7])[:2] == (rng["start"], rng["end"]) else "Usage")
+    lines = ["ComputAI  %s  (%s - %s)" % (label, first, last), ""]
     if not s["sources"]:
         lines.append(T("no_logs") % log_places() if ledger_empty else "No usage recorded in this range.")
         return "\n".join(lines)
@@ -9909,7 +9911,7 @@ details td:first-child { min-width:0; }
 details th:first-child, details td:first-child { position:sticky; left:0; background:var(--bg); }
 .tile, pre { overflow-wrap:anywhere; }
 .tile:first-child { border-color:var(--muted); }
-@media screen and (max-width:720px) {
+@media screen and (max-width:840px) {
   body { padding:18px 12px; font-size:14px; }
   h1 { font-size:20px; }
   .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
@@ -9939,7 +9941,18 @@ details th:first-child, details td:first-child { position:sticky; left:0; backgr
    這四個顏色用 dataviz 的 validate_palette.js 對近黑底驗證過（亮度、彩度、色盲、對比都通過）。 */
 body.cyber { --bg:#0a0b0d; --ink:#e6e8eb; --muted:#9aa1ab; --line:#2a2f36;
   --s1:#00a3bf; --s2:#8a63ff; --s3:#ff1aa8; --s4:#a89100; color-scheme:dark; }
-body.cyber h1 { color:#67e8f9; letter-spacing:.16em; text-transform:uppercase; }
+body.cyber { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+body.cyber h1 { color:var(--ink); letter-spacing:.08em; text-transform:uppercase; }
+.report-period { display:flex; flex-wrap:wrap; gap:2px 12px; font-size:13px; }
+.overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:12px; margin:18px 0; }
+.overview .tile { min-width:0; padding:16px; border-radius:6px; }
+.overview .tile b { font-size:28px; margin:2px 0 8px; }
+.overview .tile > span { font-size:14px; font-weight:600; }
+.overview .line { display:flex; justify-content:space-between; gap:10px; padding:4px 0; border-top:1px solid var(--line); font-size:13px; }
+.overview .line strong { text-align:right; }
+.overview small { display:block; margin-top:6px; color:var(--muted); }
+body.cyber .overview .estimate { border-top:2px solid var(--ink); }
+@media (max-width:660px) { .overview .tile { padding:12px; } .overview .tile b { font-size:24px; } }
 body.cyber h2 { color:var(--ink); font-size:12px; letter-spacing:.16em; text-transform:uppercase; }
 body.cyber .tile { border-color:var(--line); border-radius:6px; }
 body.cyber .tile b { color:var(--ink); }
@@ -9952,29 +9965,53 @@ def render_report_html(r, theme_name=None):
     s = r["summary"]
     rng = s["range"]
     f = r["analysis"]["forecast"]
-    tiles = [("API-equivalent", fmt_usd(s["total_cost_usd"]))]
+
+    def price_line(label, amount):
+        return '<div class="line"><span class="muted">%s</span><strong>%s</strong></div>' % (e(label), e(fmt_usd(amount)))
+
+    def amount(src, value):
+        if src == "local":
+            return fmt_usd(value) + " API fee"
+        return fmt_usd(value) + (" value" if src in SUBSCRIPTION_SOURCES else " charge")
+
+    names = {"claude": "Claude Code", "codex": "Codex", "cloud": "Cloud GPUs", "local": "Local"}
+    overview = ['<div class="overview">']
     if f.get("month") == rng["label"]:
-        tiles.append(("Est. month-end bill", fmt_usd(f["projected_usd"])))
+        overview.append('<div class="tile estimate"><span>Est. month-end bill</span><b>%s</b>' % fmt_usd(f["projected_usd"]))
+        if "subscriptions_usd" in f and "variable_so_far_usd" in f:
+            fees, metered = f["subscriptions_usd"], f["variable_so_far_usd"]
+            overview.extend([price_line("Plan fees", fees), price_line("Variable charges to date", metered),
+                             price_line("Est. remaining charges", max(0, f["projected_usd"] - fees - metered))])
+        if f.get("missing_electricity"):
+            overview.append("<small>Missing electricity costs excluded.</small>")
+        overview.append("</div>")
+    overview.append('<div class="tile"><span>Usage at API prices</span><b>%s</b>' % fmt_usd(s["total_cost_usd"]))
     for src in s["sources"]:
-        tiles.append(("Local API charges" if src["source"] == "local" else src["source"], fmt_usd(src["cost_usd"])))
-    tiles = tiles[:6]
+        key = src["source"]
+        label = " API value" if key in SUBSCRIPTION_SOURCES else " API fees" if key == "local" else " charges"
+        overview.append(price_line(names.get(key, key) + label, src["cost_usd"]))
+    overview.append("<small>For comparison only. Excludes plan fees and electricity.</small></div></div>")
     h = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1">',
          '<meta name="color-scheme" content="light dark">',
          "<title>ComputAI %s</title><style>%s</style></head><body class=\"%s\">" % (
              e(rng["label"]), REPORT_CSS, "cyber" if (theme_name or _theme) == "cyber" else ""),
          "<h1>ComputAI report %s</h1>" % e(rng["label"]),
-         '<div class="muted">%s to %s &middot; computai %s</div>' % (
+         '<div class="muted report-period"><span>%s to %s</span><span>v%s</span></div>' % (
              e(day_label(rng["start"])), e(day_label(rng["end"] - 1)), e(__version__)),
-         '<div class="tiles">' + "".join('<div class="tile"><span class="muted">%s</span><b>%s</b></div>'
-                                         % (e(k), e(v)) for k, v in tiles) + "</div>"]
+         "".join(overview)]
     if any(src["source"] == "local" for src in s["sources"]):
-        h.append('<p class="muted">Local inference incurs no API fee. Electricity appears under Machines. '
-                 'Local API value and estimated savings are comparisons only.</p>')
+        note = "Local inference incurs no API fee. Electricity appears under Machines."
+        if r.get("local"):
+            model, price = local_compare()
+            if price:
+                value = sum(x["prompt"] * price["input"] + x["output"] * price["output"] for x in r["local"]) / 1e6
+                note += " Recorded local input and output would cost %s at %s prices." % (fmt_usd(value), model)
+        h.append('<p class="muted">%s</p>' % e(note))
     if r["days"]:
-        names = {"claude": "Claude Code", "codex": "Codex", "cloud": "Cloud GPUs", "other": "Other"}
+        names["other"] = "Other"
         used = [k for k in REPORT_SERIES if any(d[k] for d in r["days"])]
-        h.append("<h2>Daily usage value</h2>")
+        h.append("<h2>Daily usage value at API prices</h2>")
         h.append('<div class="legend">' + "".join('<span><i class="s-%s" style="background:var(--s%d)"></i>%s</span>'
                                                   % (k, REPORT_SERIES.index(k) + 1, names[k]) for k in used) + "</div>")
         h.append(_svg_days(r["days"]))
@@ -9984,7 +10021,7 @@ def render_report_html(r, theme_name=None):
         for d in r["days"]:
             h.append("<tr><td>%s</td>%s<td>%s</td></tr>" % (
                 e(d["day"]), "".join("<td>%s</td>" % fmt_usd(d[k]) for k in used),
-                fmt_usd(sum(d[k] for k in REPORT_SERIES))))
+                fmt_usd(sum(round(d[k], 2) for k in used))))
         h.append("</table></div></details>")
 
     def records(title, labels, rows):
@@ -10001,10 +10038,10 @@ def render_report_html(r, theme_name=None):
 
     if not s["sources"]:
         h.append('<p class="muted">No AI usage recorded for this period.</p>')
-    records("By model", ["Model", "Requests", "Input", "Cache read", "Cache write", "Output", "Cost"],
+    records("By model", ["Model", "Requests", "Input", "Cache read", "Cache write", "Output", "API value / fee"],
             [(src["source"] + " · " + (m["model"] or "?"), fmt_tok(m["requests"]), fmt_tok(m["input"]),
               fmt_tok(m["cache_read"]), fmt_tok(m["cache_write_5m"] + m["cache_write_1h"]),
-              fmt_tok(m["output"]), fmt_usd(m["cost_usd"])) for src in s["sources"] for m in src["models"]])
+              fmt_tok(m["output"]), amount(src["source"], m["cost_usd"])) for src in s["sources"] for m in src["models"]])
     plans_ = []
     for src in s["sources"]:
         p = src.get("plan")
@@ -10012,8 +10049,8 @@ def render_report_html(r, theme_name=None):
             plans_.append((p["name"], fmt_usd(p["fee_in_range"]), fmt_usd(src["cost_usd"]),
                            "—" if p["value_ratio"] is None else "%.1fx" % p["value_ratio"]))
     records("Subscriptions", ["Plan", "Fee", "Usage at API prices", "Value"], plans_)
-    records("Top projects", ["Project", "Source", "Requests", "Cost"],
-            [(short_path(g["project"]), g["source"], fmt_tok(g["requests"]), fmt_usd(g["cost_usd"]))
+    records("Top projects", ["Project", "Source", "Requests", "API value / fee"],
+            [(short_path(g["project"]), g["source"], fmt_tok(g["requests"]), amount(g["source"], g["cost_usd"]))
              for g in r["projects"]])
     records("Machines", ["Machine", "Hours", "kWh", "AI share", "Electricity", "J/token"],
             [(m["machine"], "%.1f" % m["covered_hours"], "%.3f" % m["kwh"] if energy_measured(m) else "Unmeasured",
@@ -10024,8 +10061,7 @@ def render_report_html(r, theme_name=None):
             [(x["model"], x["machine"], x["via"], fmt_tok(x["prompt"]), fmt_tok(x["output"]),
               fmt_tok(x["requests"]) if x["requests"] else "-") for x in r.get("local") or []])
     h.append("<h2>Analysis</h2><pre>%s</pre>" % e(render_analysis(r["analysis"])))
-    h.append('<p class="muted">Month-end forecast %s. API-equivalent cost uses the prices in prices.ini.</p>'
-             % e(fmt_usd(f["projected_usd"])))
+    h.append('<p class="muted">API comparisons use prices.ini. Daily totals add the displayed amounts.</p>')
     h.append("</body></html>\n")
     return "\n".join(h)
 

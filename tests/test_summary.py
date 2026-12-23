@@ -35,6 +35,12 @@ class Summary(unittest.TestCase):
         self.assertEqual(s["unpriced_models"], ["gpt-x"])
         self.assertIn("No price for: gpt-x", self.m.render_summary(s))
 
+    def test_missing_label_infers_only_an_exact_month(self):
+        start, end, _ = self.m.month_range("2026-12")
+        for stop, label in [(end, "2026-12"), (end - 86400, "Usage")]:
+            s = self.m.summary(self.db, start, stop, PRICES, {})
+            self.assertTrue(self.m.render_summary(s).startswith("ComputAI  " + label + "  ("))
+
     def test_explicit_cost_wins(self):
         self.m.add_usage(self.db, [dict(source="cloud", uid="1", ts=5, model="H100", cost_usd=3.5)])
         s = self.m.summary(self.db, 0, 10, PRICES, {})

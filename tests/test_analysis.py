@@ -33,6 +33,15 @@ class CacheReport(unittest.TestCase):
                                       self.m.local_ts(2027, 1, 1), "2026-12")["days"]
         self.assertEqual((len(days), days[-1]["day"]), (23, "2026-12-23"))
 
+    def test_daily_total_adds_the_displayed_cents(self):
+        r = self.m.report_data(self.db, *self.m.month_range())
+        r["days"] = [dict(day="2026-12-18", claude=4.376, codex=2.446, cloud=0, other=0)]
+        page = self.m.render_report_html(r)
+        self.assertIn("<td>$4.38</td><td>$2.45</td><td>$6.83</td>", page)
+        self.assertIn("Usage at API prices", page)
+        self.assertIn("Est. month-end bill", page)
+        self.assertEqual(r["days"][0]["claude"], 4.376)
+
     def test_rewrites_and_waste(self):
         self.m.add_usage(self.db, [
             self.req("1", 1000, 0, 100000),          # 第一筆：寫入快取是正常的
