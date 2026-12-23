@@ -186,6 +186,53 @@ class LiveViewport(unittest.TestCase):
             self.assertLessEqual(len(page.splitlines()), height - 1)
             self.assertTrue(all(m.vlen(line) <= 6 for line in page.splitlines()))
 
+    def screen(self, data, cols, rows):
+        """最小的終端機：寫滿一列後游標停在最後一欄（xterm 的行為），EL 從游標那格開始清。"""
+        import re
+        grid, x, y = [["?"] * cols for _ in range(rows)], 0, 0
+        for seq, ch in re.findall(r"(\033\[[0-9;?]*[A-Za-z])|([\s\S])", data):
+            if seq == "\033[H":
+                x = y = 0
+            elif seq == "\033[K":
+                grid[y][min(x, cols - 1):] = [" "] * (cols - min(x, cols - 1))
+            elif seq == "\033[J":
+                for r in range(y, rows):
+                    grid[r] = [" "] * cols
+            elif ch == "\n":
+                x, y = 0, y + 1
+            elif ch:
+                self.assertLess(x, cols, "line wraps")
+                grid[y][x] = ch
+                x += 1
+        return ["".join(r) for r in grid]
+
+    def test_full_width_rows_keep_their_right_border(self):
+        m = helpers.load()
+        self.addCleanup(m.set_style)
+        for color in (False, True):
+            m.set_style(color=color, theme="cyber")
+            box = m.mpanel("T", ["x" * 90, "short"], 40, "R", "foot")
+            text = "\n".join(box + ["keys"])
+            got = self.screen(m.live_frame(text, 40, 12), 40, 12)
+            self.assertEqual("".join(r[-1] for r in got[:len(box)]), "\u256e\u2502\u2502\u2524\u2502\u256f")
+            self.assertEqual(got[len(box)], "keys".ljust(40))              # 短的列清掉上一格的字
+            self.assertEqual(set("".join(got[len(box) + 1:])), {" "})
+        self.screen(m.live_frame("y" * 90, 40, 5), 40, 5)                   # 太寬的列先裁掉，不會折行
+
+    @unittest.skipIf(__import__("os").name == "nt", "POSIX terminal")
+    def test_live_turns_autowrap_off_and_restores_it(self):
+        import io
+        from unittest.mock import patch
+        m = helpers.load()
+        m.Updater = lambda **kw: type("Feed", (), {"stop": __import__("threading").Event(), "run": lambda *a: None})()
+        m.read_key = lambda timeout: "q"
+        out = io.StringIO()
+        with patch("sys.stdout", out), patch("sys.stdin", io.StringIO()):
+            self.assertEqual(m.run_live(5, 60, intro=False), 0)
+        text = out.getvalue()
+        self.assertLess(text.index("\033[?7l"), text.index("\033[H"))
+        self.assertGreater(text.index("\033[?7h"), text.rindex("\033[H"))
+
     @unittest.skipIf(__import__("os").name == "nt", "POSIX terminal")
     def test_burst_of_keys_is_consumed_without_waiting_for_another_key(self):
         import os

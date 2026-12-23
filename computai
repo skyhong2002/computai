@@ -8750,6 +8750,16 @@ def live_viewport(text, cols, rows, offset=0):
     return "\n".join(clip(ln, cols) for ln in visible), offset
 
 
+def live_frame(text, cols, rows):
+    """重畫一格要送出的字串。沒寫滿的列用清到行尾（EL）清掉上一格留下的字；寫滿整個寬度的列不能送：
+    游標這時還停在最後一欄，EL 會把那一欄（右框線）清掉。"""
+    out = []
+    for ln in text.splitlines()[:max(1, rows - 1)]:
+        ln = clip(ln, cols)
+        out.append(ln + ("" if vlen(ln) >= cols else "\033[K") + "\n")
+    return "\033[H" + "".join(out) + "\033[J"
+
+
 def run_live(interval, sample_every, intro=True):
     """終端機 live 畫面：q 或 Ctrl-C 離開。資料照 interval 更新，畫面每 0.25 秒重畫一次讓旋轉指示會動。
     重畫時覆寫每一行而不是清畫面，所以不會閃。cyber 主題先播開機畫面，按任意鍵跳過。"""
@@ -8766,9 +8776,8 @@ def run_live(interval, sample_every, intro=True):
     old_tty = None
     tick = 0.25
 
-    def draw(text, rows):
-        lines = text.splitlines()[:rows - 1]
-        sys.stdout.write("\033[H" + "".join(ln + "\033[K\n" for ln in lines) + "\033[J")
+    def draw(text, cols, rows):
+        sys.stdout.write(live_frame(text, cols, rows))
         sys.stdout.flush()
     try:
         if os.name != "nt" and sys.stdin.isatty():
@@ -8776,7 +8785,8 @@ def run_live(interval, sample_every, intro=True):
             import tty
             old_tty = termios.tcgetattr(sys.stdin)
             tty.setcbreak(sys.stdin.fileno())
-        sys.stdout.write("\033[?1049h\033[?25l\033[2J")  # 換到另一個畫面、藏游標，離開時還原
+        # 換到另一個畫面、藏游標、關掉自動折行（寫滿一列時不要多跳一列），離開時還原
+        sys.stdout.write("\033[?1049h\033[?25l\033[?7l\033[2J")
         frame = 0
         view = "overview"
         offset = 0
@@ -8795,7 +8805,7 @@ def run_live(interval, sample_every, intro=True):
                     total = len(boot_checks(clean_strings(st)))
                     if shown > total and end is None:
                         end = time.time() + 0.9
-                draw(render_boot(clean_strings(st) if st else None, cols, rows, shown, frame), rows)
+                draw(render_boot(clean_strings(st) if st else None, cols, rows, shown, frame), cols, rows)
                 if end is not None and time.time() >= end:
                     break
                 k = read_key(0.06)
@@ -8813,7 +8823,7 @@ def run_live(interval, sample_every, intro=True):
                                 frame=frame, view=view) if st
                     else "ComputAI: reading logs and machines...")
             text, offset = live_viewport(text, cols, rows, offset)
-            draw(text, rows)
+            draw(text, cols, rows)
             k = read_key(tick)
             if k in ("q", "Q"):
                 break
@@ -8833,7 +8843,7 @@ def run_live(interval, sample_every, intro=True):
         pass
     finally:
         upd.stop.set()
-        sys.stdout.write("\033[?25h\033[?1049l")
+        sys.stdout.write("\033[?7h\033[?25h\033[?1049l")
         sys.stdout.flush()
         if old_tty is not None:
             import termios
