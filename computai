@@ -6411,7 +6411,11 @@ UI = {
         "q_time_left": "time left", "q_time_used": "time elapsed",
         "q_due": "May run out in %s", "q_due_reset": "Reset in %s", "q_by_reset": "~%s at reset",
         "w_snapshot": "Last sample", "w_last_seen": "Last seen", "w_retrying": "Retry every %ss",
-        "w_history": "Last known readings",
+        "w_history": "Last known readings", "w_at_time": "As of %s",
+        "w_asof": "Countdowns from %s", "w_host": "Host",
+        "w_fees": "Plan fees", "w_metered": "Variable charges to date", "w_remaining": "Est. remaining charges",
+        "w_bill_total": "Est. month-end bill", "w_bill_ex": "Recent variable charges · %s/day",
+        "w_no_cost": "%s at API prices · electricity cost unavailable", "w_omit": "Missing electricity costs excluded",
         "w_attention": "View alerts", "w_all": "Show all %d limits", "w_less": "Show less",
         "q_eta": "May run out in %s (reset in %s)", "q_proj": "~%(pct)s at reset in %(reset)s",
         "q_unlinked": "limits not connected yet: install and log in to the claude CLI and they are read automatically, or set Claude Code's statusLine to `computai --statusline`",
@@ -6696,7 +6700,11 @@ UI = {
         "q_time_left": "剩餘時間", "q_time_used": "已過時間",
         "q_due": "預計 %s 後用完", "q_due_reset": "%s 後重置", "q_by_reset": "重置時約%s",
         "w_snapshot": "上次取樣", "w_last_seen": "上次記錄", "w_retrying": "每 %s 秒重試",
-        "w_history": "上次的讀數",
+        "w_history": "上次的讀數", "w_at_time": "取樣 %s",
+        "w_asof": "倒數以 %s 為準", "w_host": "整機",
+        "w_fees": "方案月費", "w_metered": "已累計的變動費用", "w_remaining": "預估剩餘變動費用",
+        "w_bill_total": "預估月底實付", "w_bill_ex": "近期每日平均變動費用 %s",
+        "w_no_cost": "API 等值 %s，電費未知", "w_omit": "未計入缺少資料的電費",
         "w_attention": "查看警示", "w_all": "顯示全部 %d 筆額度", "w_less": "收合",
         "q_eta": "照目前速度 %s 後用完（%s 後才重置）", "q_proj": "%(reset)s 後重置時預計%(pct)s",
         "q_unlinked": "額度還沒接上：裝好並登入 claude 程式就會自動讀，或把 Claude Code 的 statusLine 設成 computai --statusline",
@@ -8714,6 +8722,7 @@ WEB_HTML = """<!doctype html>
     <div>
       <h2 class="sec" id="h-compute">Compute</h2>
       <div id="machines" class="nodes"></div>
+      <div id="local"></div>
       <div id="cloud"></div>
     </div>
     <div>
@@ -8807,7 +8816,7 @@ h2.sec { margin:0 0 8px; font-size:12px; color:var(--dim); text-transform:upperc
 .row .lab { color:var(--dim); } .row .num { text-align:right; white-space:nowrap; }
 .bar { height:10px; background:var(--line); border-radius:5px; overflow:hidden; }
 .bar > i { display:block; height:100%; border-radius:5px; }
-.gpu { display:grid; grid-template-columns:28px minmax(0,1fr) 42px 130px 116px; gap:7px; align-items:center;
+.gpu { display:grid; grid-template-columns:56px minmax(0,1fr) 42px 124px 142px; gap:7px; align-items:center;
   padding:4px 0; border-top:1px dashed var(--line); }
 .gpu > svg { grid-column:2/-1; }
 .gpu > span { white-space:normal; } .gpu .model { grid-column:2 / -1; color:var(--dim); font-size:12px;
@@ -8818,7 +8827,7 @@ h2.sec { margin:0 0 8px; font-size:12px; color:var(--dim); text-transform:upperc
 .muted { color:var(--dim); } .ok { color:var(--ok); } .num { font-variant-numeric:tabular-nums; }
 svg { display:block; width:100%; }
 .src { padding:6px 0; border-top:1px solid var(--line); } .src:first-of-type { border-top:0; }
-.src .top { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+.src .top { margin-bottom:6px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
 .src .top b { flex:1; } .src .cost { color:var(--accent); font-weight:700; font-size:16px; }
 .legend { color:var(--dim); font-size:12px; }
 .advice { padding:4px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
@@ -8840,11 +8849,16 @@ footer { color:var(--dim); padding:8px 16px 16px; font-size:12px; }
   color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
 .quota .n { display:flex; justify-content:space-between; flex-wrap:wrap; gap:2px 8px; }
 .quota .n b { color:var(--text); }
-.sample { display:block; color:var(--warn); font-size:12px; margin:0 0 6px; }
+.sample { font-size:12px; font-weight:400; color:var(--dim); letter-spacing:0; text-transform:none; }
+#local:not(:empty) { margin-top:12px; }
+.receipt { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; row-gap:6px; margin:8px 0; }
+.receipt dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+.receipt dt { color:var(--dim); }
+.receipt .total { font-size:16px; font-weight:700; color:var(--text); border-top:1px solid var(--line); padding-top:8px; }
 .snapshot .lv-ok, .snapshot .ok, .snapshot .verdict.ok .word { color:var(--dim) !important; }
 .snapshot .tag.ai, .snapshot #machines .led { background:var(--line) !important; color:var(--text); }
-.snapshot .card > .sample { margin:0 -2px 8px; }
-.snapshot .sample + .hd { margin-top:0; }
+#periods .sample { margin-left:auto; }
+.snapshot .hd .sample + .r { margin-left:0; }
 @media (max-width:780px) {
   #expand { display:block; width:100%; margin-top:4px; }
   #quota:not(.expanded) .secondary { display:none; }
@@ -9126,11 +9140,11 @@ function machineCard(m, energy) {
   const load = m.gpu_util !== null ? m.gpu_util : (m.cpu_pct || 0);
   const temps = m.stale ? [] : m.gpus.map((g) => g.temp).filter((t) => t !== null && t !== undefined);
   const sub = [m.gpus.length ? `${m.gpus.length}× ${m.gpus[0].model || m.gpus[0].vendor}` : t.no_gpu,
-               m.power_w !== null ? Math.round(m.power_w) + " W" : null,
+               m.power_w !== null ? t.w_host + " " + Math.round(m.power_w) + " W" : null,
                temps.length ? Math.max(...temps).toFixed(0) + "°C" : null].filter(Boolean).join(" · ");
   const card = el("div", {class: "card", style: FLAT() ? "" : `border-color:${heat(load)}55`},
     FLAT() ? hd([t.node + " ", el("span", {class: "name"}, m.machine),
-                 m.ai_active ? el("span", {class: "lv-ok"}, "  ● " + t.busy) : null,
+                 m.stale ? null : m.ai_active ? el("span", {class: "lv-ok"}, "  ● " + t.busy) : el("span", {class:"muted"}, "  ○ " + t.idle),
                  m.stale ? el("span", {class: "lv-warn"}, "  " + fmt(t.ago, dur(m.age))) : null], sub)
     : el("h3", {}, el("span", {class: "led", style: `background:${heat(load)}`}), m.machine,
        el("span", {class: "tag"}, m.host === "local" ? t.local : t.ssh),
@@ -9149,17 +9163,18 @@ function machineCard(m, energy) {
       el("span", {class: "num"}, pct(g.util)), el("span", {class: "muted"}, mem ? "VRAM " + mem : "VRAM —"),
       el("span", {class: FLAT() && g.temp >= 90 ? "lv-fail" : FLAT() && g.temp >= 80 ? "lv-warn" : "",
                   style: !FLAT() && g.temp !== null && g.temp !== undefined ? `color:${heat((g.temp - 35) * 2)}` : ""},
-         (g.temp == null ? "Temp —" : g.temp.toFixed(0) + "°C") + " · " + (g.power == null ? t.w_power + " —" : g.power.toFixed(0) + " W")),
+         (g.temp == null ? "Temp —" : g.temp.toFixed(0) + "°C") + " · " + (g.power == null ? "— W" : g.power.toFixed(0) + " W")),
       spark(g.history, 200, 16, {fill:false})));
   }
   const ph = m.history.power.filter((x) => x !== null);
-  if (ph.length && !m.stale) {
+  if (!m.stale) {
     if (ph.length > 1) card.append(el("div", {class: "row"}, el("span", {class: "lab"}, "PWR"),
       spark(ph, 200, 18, {relative: true, color: FLAT() ? "var(--accent)" : "var(--mag)"}),
       el("span", {class: "num"}, dash(m.power_w, x => Math.round(x) + " W"))));
-    if (energy && energy.kwh) card.append(el("div", {class: "muted"},
+    if (energy && (energy.energy_measured ?? !!energy.kwh)) card.append(el("div", {class: "muted"},
       fmt(t.kwh_month, energy.kwh, energy.ai_share === null ? "-" : Math.round(energy.ai_share * 100) + "%") +
       (energy.j_per_token ? ` · ${energy.j_per_token.toFixed(2)} J/token` : "")));
+    else card.append(el("div", {class: "muted"}, t.no_energy));
   }
   for (const s of m.services) {
     const loaded = m.loaded.filter((x) => x.service === s.kind && (x.port === undefined || x.port === s.port));
@@ -9179,9 +9194,24 @@ function machineCard(m, energy) {
 
 const winLabel = (w) => (t.win || {})[w] || w;
 
+function billCard(st) {
+  const f = st.forecast;
+  const receipt = el("dl", {class:"receipt"});
+  for (const [name, value] of [[t.w_fees, f.subscriptions_usd], [t.w_metered, f.variable_so_far_usd],
+      [t.w_remaining, Math.max(0, f.projected_usd - f.subscriptions_usd - f.variable_so_far_usd)]]) {
+    receipt.append(el("dt", {}, name), el("dd", {}, usd(value)));
+  }
+  receipt.append(el("dt", {class:"total"}, t.w_bill_total),
+    el("dd", {class:"total" + (f.over_budget ? " lv-fail" : "")}, usd(f.projected_usd)));
+  const incomplete = st.machines.some(m => !(st.energy || []).some(e =>
+    e.machine === m.machine && (e.energy_measured ?? !!e.kwh) && e.energy_cost_usd != null));
+  const basis = fmt(t.w_bill_ex, usd(f.daily_rate_usd)) + (incomplete ? " · " + t.w_omit : "");
+  return el("div", {class:"card"}, hd(t.bill, st.month), receipt, ft(basis));
+}
+
 function usageCard(st) {
   const card = el("div", {class: "card"});
-  if (FLAT()) card.append(hd(st.month));
+  card.append(hd(t.h_api_value, usd(st.total_cost_usd)));
   for (const s of st.sources) {
     const p = s.plan;
     const what = s.source === "local" ? fmt(t.local_free, tok(s.tokens)) : fmt(s.subscription ? t.worth : t.spent, usd(s.cost_usd));
@@ -9215,10 +9245,11 @@ function localCard(st) {   // 本地模型：每個模型一列，狀態、現�
     el("td", {class: "num"}, tok(r.today_tokens)), el("td", {class: "num"}, tok(r.month_tokens)),
     el("td", {class: "num muted"}, r.api_usd ? "≈ " + usd(r.api_usd) : "")));
   const sum = fmt(t.l_sum, tok(lo.today_tokens), tok(lo.month_tokens)) +
-    (lo.api_usd ? fmt(t.l_worth, usd(lo.api_usd), usd(lo.power_usd || 0)) : "");
+    (lo.api_usd ? (lo.power_usd == null ? " · " + fmt(t.w_no_cost, usd(lo.api_usd)) :
+      fmt(t.l_worth, usd(lo.api_usd), usd(lo.power_usd))) : "");
   return el("div", {class: "card"}, FLAT() ? hd(t.l_title, busy ? el("span", {class:"online"}, fmt(t.h_busy, busy)) : null, busy ? "ok" : null) : el("h3", {}, t.l_title),
     el("div", {class: "tablewrap"}, el("table", {}, el("thead", {}, el("tr", {},
-      ...[t.b_model, t.b_machine, t.l_state, t.l_now, t.l_today, t.l_month, ""].map((h) => el("th", {}, h)))),
+      ...[t.b_model, t.b_machine, t.l_state, t.l_now, t.l_today, t.l_month, t.api_short].map((h) => el("th", {}, h)))),
       el("tbody", {}, ...rows))),
     el("div", {style: "margin-top:8px"}, sum), lo.compare ? ft(fmt(t.l_foot, lo.compare)) : null);
 }
@@ -9271,9 +9302,6 @@ expand.addEventListener("click", () => {
   if (!$("#quota").classList.contains("expanded") && expand.getBoundingClientRect().top < $("header").offsetHeight)
     $("#quota").scrollIntoView({block:"center"});
 });
-function sampleLabel() {
-  return el("span", {class:"sample"}, t.w_snapshot + " · " + sampleShort);
-}
 
 function cloudCard(st) {
   if (!st.cloud.length) return null;
@@ -9316,8 +9344,10 @@ function homeTiles(st) {   // 跟 TUI 總覽一樣的四塊：今天、本月、
   const gen = ms.filter((m) => m.ai_active || (m.recent && m.recent.tok_s > 0));
   const who = gen.length ? [`● ${gen[0].machine}`, gen[0].loaded?.[0]?.name].filter(Boolean).join(" · ") : `○ ${t.idle}`;
   const watts = ms.reduce((a, m) => a + (m.power_w || 0), 0);
-  const kwh = (st.energy || []).reduce((a, e) => a + (e.kwh || 0), 0);
-  const pw = tile(t.hm_power, ms.some(m => m.power_w != null) ? Math.round(watts) + " W" : "—", `${kwh.toFixed(2)} kWh · ${t.m_month}`);
+  const measured = (st.energy || []).filter(e => e.energy_measured ?? !!e.kwh);
+  const kwh = measured.reduce((a, e) => a + e.kwh, 0);
+  const energy = measured.length ? `${kwh.toFixed(2)} kWh · ${t.m_month}` : t.no_energy;
+  const pw = tile(t.hm_power, ms.some(m => m.power_w != null) ? Math.round(watts) + " W" : "—", energy);
   const history = ms.map(m => m.history.power);
   const length = Math.max(0, ...history.map(h => h.length));
   const hist = Array.from({length}, (_, i) => history.reduce((sum, h) => sum + (h[h.length - length + i] || 0), 0));
@@ -9442,7 +9472,8 @@ function render(st) {
   const cc = cloudCard(st);
   $("#cloud").replaceChildren(...(cc ? [cc] : []));
   const lc = localCard(st);
-  $("#usage").replaceChildren(...(lc ? [lc] : []), usageCard(st));
+  $("#local").replaceChildren(...(lc ? [lc] : []));
+  $("#usage").replaceChildren(billCard(st), usageCard(st));
   for (const table of document.querySelectorAll(".tablewrap table:not(.mt)")) {
     const headers = Array.from(table.rows[0].cells, cell => cell.textContent);
     for (const row of Array.from(table.rows).slice(1)) {
@@ -9459,9 +9490,12 @@ function markSnapshot() {
   if ($("main").hidden || $("main").classList.contains("snapshot")) return;
   $("main").classList.add("snapshot");
   $("#clock").textContent = t.w_last_seen + " " + sampleTime;
-  for (const box of document.querySelectorAll("#periods:not(:empty), .tile, #home .card, .cols .card")) box.prepend(sampleLabel());
+  const header = $("#periods .hd");
+  if (header) header.append(el("span", {class:"sample"}, fmt(t.w_asof, sampleShort)));
+  for (const label of document.querySelectorAll("#tiles .tile:nth-child(n+3) .k, #machines .hd .t, #machines h3, #local .hd .t, #cloud h3"))
+    label.append(el("span", {class:"sample"}, " · " + fmt(t.w_at_time, sampleShort)));
   for (const label of document.querySelectorAll(".online")) label.textContent = t.w_history;
-  for (const head of document.querySelectorAll("#usage th")) {
+  for (const head of document.querySelectorAll("#local th")) {
     if (head.textContent !== t.l_now) continue;
     head.textContent = t.w_snapshot;
     for (const row of head.closest("table").tBodies[0].rows) row.cells[head.cellIndex].dataset.label = t.w_snapshot;
@@ -9474,7 +9508,7 @@ function connectionStatus(waiting) {
   markSnapshot();
   const message = waiting && first ? t.w_loading || (zh ? "正在等待第一筆資料…" : "Waiting for the first sample…")
     : first ? (zh ? "無法連線，尚未取得任何讀數。" : "Cannot connect. No readings yet.")
-    : `${t.w_offline} ${t.w_snapshot} ${sampleDate} ${sampleTime} ·`;
+    : `${t.w_offline} ${t.w_snapshot} ${sampleDate} ${sampleTime} · ${fmt(t.w_asof, sampleShort)} ·`;
   const seconds = Math.ceil(REFRESH_MS / 1000);
   const interval = fmt(t.w_retrying || (zh ? "每 %s 秒重試" : "Retry every %ss"), seconds);
   const hint = first && !waiting ? el("span", {class:"hint"}, zh ? "請確認 " : "Check that ",
