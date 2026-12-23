@@ -21,6 +21,7 @@ class Verdict(unittest.TestCase):
         v = self.m.verdict({"limits": [row]})
         self.assertEqual(v["level"], "warn")
         self.assertIn("30m", v["items"][0][1])
+        self.assertEqual(v["early"][v["items"][0][1]], {"name": "Codex weekly limit", "eta": 1800, "reset": 3600})
         for change in (dict(age=21601), dict(eta_full=3600), dict(resets_in=None)):
             self.assertEqual(self.m.verdict({"limits": [dict(row, **change)]})["level"], "ok")
 
