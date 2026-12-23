@@ -172,6 +172,14 @@ class WrappedText(unittest.TestCase):
             self.assertNotIn("secret", text)
             self.assertNotIn("sess-3f9a1c", text)
 
+    def test_single_timestamp_does_not_imply_zero_duration(self):
+        self.w["biggest_session"]["duration_s"] = 0
+        for lang, message in (("en", "Duration unavailable"), ("zh", "無法計算時長")):
+            self.m.set_lang(lang)
+            slide = next(x for x in self.m.wrapped_slides(self.w) if x["id"] == "sessions")
+            self.assertIn(message, slide["punch"])
+            self.assertNotIn("0s", slide["punch"])
+
     def test_empty_period_slides(self):
         w = self.m.wrapped(self.db, 0, 100, "x", "month", PRICES, PLANS)
         self.assertEqual([s["id"] for s in self.m.wrapped_slides(w)], ["intro", "none"])

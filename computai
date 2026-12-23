@@ -4388,8 +4388,12 @@ def cache_report(db, start, end, prices=None, top=10):
 
 
 def render_cache(c):
-    lines = ["Cache efficiency: %s of input came from cache; %d rewrites (%d after idle expiry) cost %s extra"
-             % ("-" if c["hit_ratio"] is None else "%d%%" % round(100 * c["hit_ratio"]), c["rewrites"],
+    if c["hit_ratio"] is None:
+        return ("Cache efficiency · no eligible input for rewrite analysis.\n"
+                "  Requires Claude or Codex session IDs. Overall cache hits can still appear on the profile card.")
+    lines = ["Cache efficiency · Claude and Codex sessions with IDs, excluding subagents",
+             "  %d%% of input came from cache. %d rewrites (%d after idle expiry) cost %s extra"
+             % (round(100 * c["hit_ratio"]), c["rewrites"],
                 c["expired"], fmt_usd(c["wasted_usd"]))]
     if c["sessions"]:
         lines.append("  %-28s %-18s %8s %8s %9s" % ("worst sessions (project)", "model", "rewrites",
@@ -5410,8 +5414,11 @@ def local_cost_lines(r):
     out = []
     mo, lt = r["month"], r["light"]
     if mo["local_tokens"] and mo["compare"]:
-        txt = T("lc_saved") % (fmt_usd(mo["saved_usd"]), mo["compare"], mo["kwh"])
-        if mo["co2_kg"] is not None:
+        if not mo["kwh"]:
+            txt = T("lc_unmeasured") % (fmt_usd(mo["saved_usd"]), mo["compare"])
+        else:
+            txt = T("lc_saved") % (fmt_usd(mo["saved_usd"]), mo["compare"], mo["kwh"])
+        if mo["kwh"] and mo["co2_kg"] is not None:
             txt += T("lc_co2") % mo["co2_kg"]
         out.append(txt)
     if lt["requests"] and r["best"]:
@@ -6273,7 +6280,8 @@ UI = {
         "lc_title": "Local models vs the cloud %s", "lc_none": "No local model usage or --bench results yet.",
         "lc_model": "model", "lc_power": "power/1M", "lc_hw": "+hw/1M", "lc_x": "%gx cheaper",
         "lc_bench": "(from --bench)", "lc_per": "per 1M tokens; vs = how many times cheaper than the API model, / = break-even tokens a month with hardware",
-        "lc_unknown": "- = power unknown for that machine; set its watts (computai --doctor) or run computai --bench",
+        "lc_unknown": "- = cost unavailable. A live watt reading alone cannot give energy per token. Check computai --doctor or run computai --bench.",
+        "lc_unmeasured": "Estimated savings %s at %s prices (50/50 input and output). No measurable AI energy recorded.",
         "lc_saved": "Estimated savings %s this month (50/50 input and output at %s prices, less electricity). Energy %.2f kWh", "lc_co2": " (%.2f kg CO2e)",
         "lc_light": "If this month's %(n)d light requests had gone to %(model)s on %(machine)s: %(usd)s at API prices "
                     "and %(quota)s of your subscription usage saved, for %(elec)s of electricity",
@@ -6399,9 +6407,12 @@ UI = {
         "wr_persona_nine_to_five": "Nine to five: steady office-hours engineer.",
         "wr_persona_evening_hacker": "Evening hacker: the real project starts after dinner.",
         "wr_models_k": "TOP MODELS", "wr_models_p": "Your most used models, by share of tokens.",
-        "wr_sessions_k": "SESSIONS", "wr_sessions_p": "The biggest one moved %s tokens over %s.",
+        "wr_sessions_k": "SESSIONS WITH IDs", "wr_sessions_p": "Largest by volume: %s tokens across %s.",
+        "wr_instant": "Largest by volume: %s tokens at one timestamp. Duration unavailable.",
+        "wr_scope": "Timeline rows can also group activity by project or local model.",
+        "wr_local_est": "Local tokens. Estimated savings %s at a 50/50 input/output mix. No measurable AI energy recorded.",
         "wr_cache_k": "SAVED BY PROMPT CACHE", "wr_cache_p": "Cache hits cost a fraction of normal input.",
-        "wr_local_k": "LOCAL MODELS", "wr_local_saved": "Tokens on your own hardware. They saved you %s and used %.1f kWh.", "wr_local_p": "Tokens on your own hardware, %.1f kWh measured.",
+        "wr_local_k": "LOCAL MODELS", "wr_local_saved": "Local tokens. Estimated savings %s at a 50/50 input/output mix. Energy %.2f kWh.", "wr_local_p": "Tokens on your own hardware, %.1f kWh measured.",
         "wr_vs_month": "VS LAST MONTH", "wr_vs_year": "VS LAST YEAR", "wr_vs_p": "In tokens. The same stretch before had %s.",
         "wr_vs_value": "Value: %s.", "wr_card_k": "YOUR WRAPPED",
         "wr_hint": "Swipe or use the arrow keys", "wr_replay": "Replay",
@@ -6541,7 +6552,8 @@ UI = {
         "lc_title": "本地模型 vs 雲端 %s", "lc_none": "還沒有本地模型的用量，也沒有 --bench 的紀錄。",
         "lc_model": "模型", "lc_power": "電費/1M", "lc_hw": "+折舊/1M", "lc_x": "便宜 %g 倍",
         "lc_bench": "（--bench 估的）", "lc_per": "每 100 萬 token；vs = 比那個 API 模型便宜幾倍，/ = 算上硬體時每個月要跑多少 token 才打平",
-        "lc_unknown": "- = 那台機器的功耗不知道；設定瓦數（computai --doctor）或跑 computai --bench",
+        "lc_unknown": "- 表示缺少成本資料。瞬間瓦數無法單獨推算每個 token 的耗電量，請用 computai --doctor 檢查或跑 computai --bench。",
+        "lc_unmeasured": "預估節省 %s（依 %s 價格，輸入輸出各半）。尚無可量計的 AI 耗電紀錄。",
         "lc_saved": "本月預估節省 %s（以 %s 價格、輸入輸出各半扣除電費估算），花了 %.2f 度電", "lc_co2": "（%.2f 公斤 CO2e）",
         "lc_light": "這個月 %(n)d 個輕量請求如果都丟給 %(machine)s 上的 %(model)s：省下 API 價格 %(usd)s、"
                     "訂閱用量的 %(quota)s，只花 %(elec)s 的電",
@@ -6667,9 +6679,12 @@ UI = {
         "wr_persona_nine_to_five": "朝九晚五：穩定的上班族工程師。",
         "wr_persona_evening_hacker": "夜晚駭客：吃完晚餐，真正的專案才開始。",
         "wr_models_k": "最常用的模型", "wr_models_p": "依 token 佔比排序。",
-        "wr_sessions_k": "對話數", "wr_sessions_p": "最大的一場用了 %s 個 token，歷時 %s。",
+        "wr_sessions_k": "有識別碼的對話數", "wr_sessions_p": "最大的一場用了 %s 個 token，首末紀錄相隔 %s。",
+        "wr_instant": "最大的一場用了 %s 個 token，只有一個時間點，無法計算時長。",
+        "wr_scope": "時間軸還會依專案或本地模型分組。",
+        "wr_local_est": "個本地 token。依輸入輸出各半估計，節省 %s，尚無可量計的 AI 耗電紀錄。",
         "wr_cache_k": "快取省下的錢", "wr_cache_p": "命中快取的輸入只要正常價格的一小部分。",
-        "wr_local_k": "本地模型", "wr_local_saved": "個 token 跑在你自己的硬體上，替你省了 %s，花了 %.1f 度電。", "wr_local_p": "個 token 跑在你自己的硬體上，實測 %.1f 度電。",
+        "wr_local_k": "本地模型", "wr_local_saved": "個本地 token。依輸入輸出各半估計，節省 %s，花了 %.2f 度電。", "wr_local_p": "個 token 跑在你自己的硬體上，實測 %.1f 度電。",
         "wr_vs_month": "和上個月比", "wr_vs_year": "和去年比", "wr_vs_p": "以 token 計。上一段同樣長的時間是 %s。",
         "wr_vs_value": "價值：%s。", "wr_card_k": "你的回顧",
         "wr_hint": "左右滑動或用方向鍵翻頁", "wr_replay": "重播", "wr_prev": "上一張", "wr_next": "下一張",
@@ -9505,10 +9520,12 @@ def report_data(db, start, end, label):
         key = g["source"] if g["source"] in REPORT_SERIES else "other"
         d = days.setdefault(g["day"], dict.fromkeys(REPORT_SERIES, 0.0))
         d[key] += g["cost_usd"]
-    t = start  # 沒有用量的日子也要出現在圖上，x 軸才是連續的日期
-    while t < min(end, now() + 86400):
-        days.setdefault(day_label(t), dict.fromkeys(REPORT_SERIES, 0.0))
-        t += 86400
+    # 只補到今天，依本地日曆逐日填空，避免跨日光節約時間多補或漏補一天。
+    day = datetime.date(*time.localtime(start)[:3])
+    through = datetime.date(*time.localtime(min(end - 1, now()))[:3])
+    while day <= through:
+        days.setdefault(day.isoformat(), dict.fromkeys(REPORT_SERIES, 0.0))
+        day += datetime.timedelta(days=1)
     return {"summary": s, "days": [dict(day=k, **v) for k, v in sorted(days.items())],
             "projects": breakdown(db, start, end, "project")[:15],
             "machines": machine_report(db, start, end), "analysis": analyze(db, start, end, label),
@@ -10540,14 +10557,17 @@ def wrapped_slides(w):
                 [[r["handle"], fmt_tok(r["week"]["tokens"])] for r in w["team"][:5]])
     if w["sessions"]:
         b = w["biggest_session"]
-        add("sessions", T("wr_sessions_k"), str(w["sessions"]),
-            T("wr_sessions_p") % (fmt_tok(b["tokens"]), fmt_dur(b["duration_s"])))
+        note = (T("wr_sessions_p") % (fmt_tok(b["tokens"]), fmt_dur(b["duration_s"]))
+                if b["duration_s"] else T("wr_instant") % fmt_tok(b["tokens"]))
+        add("sessions", T("wr_sessions_k"), str(w["sessions"]), note + " " + T("wr_scope"))
     if w["cache_savings_usd"] >= 0.01:
         add("cache", T("wr_cache_k"), fmt_usd(w["cache_savings_usd"]), T("wr_cache_p"))
     if w["local_tokens"] or w["kwh"]:
-        add("local", T("wr_local_k"), fmt_tok(w["local_tokens"]),
-            T("wr_local_saved") % (fmt_usd(w["local_saved_usd"]), w.get("local_kwh") or 0)
-            if w.get("local_saved_usd") else T("wr_local_p") % w["kwh"])
+        note = T("wr_local_p") % w["kwh"]
+        if w.get("local_saved_usd"):
+            saved = fmt_usd(w["local_saved_usd"])
+            note = T("wr_local_saved") % (saved, w["local_kwh"]) if w.get("local_kwh") else T("wr_local_est") % saved
+        add("local", T("wr_local_k"), fmt_tok(w["local_tokens"]), note)
     pv = w["previous"]
     if pv and pv["tokens_change_pct"] is not None:
         punch = T("wr_vs_p") % fmt_tok(pv["tokens"])
@@ -10861,10 +10881,10 @@ def render_wrapped_svg(w):
         pv = w["previous"]
         if pv and pv["tokens_change_pct"] is not None:
             rows.append((T("wr_vs_month" if w["kind"] == "month" else "wr_vs_year"), _sign(pv["tokens_change_pct"])))
-        y = 154
+        y = 148
         for label, val in rows:
             a(svg_text(1140, y, val, min(44, 810 // max(1, vlen(val))), fg, anchor="end", weight="700"))
-            a(svg_text(1140, y + 40, label, 37, "#b7c2cc", anchor="end", spacing=2))
+            a(svg_text(1140, y + 47, label, 36, "#b7c2cc", anchor="end", spacing=2))
             y += 96
         if w["persona"]:
             a(svg_text(60, 478, persona_short(w["persona"]), 39, cy, weight="700"))

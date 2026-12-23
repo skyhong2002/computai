@@ -18,6 +18,21 @@ class CacheReport(unittest.TestCase):
         return dict(source="claude", uid=uid, ts=ts, model="claude-opus-5-5", session=session,
                     project="/p/demo", input=10, cache_read=read, cache_write_1h=w1h, output=100, subagent=sub)
 
+    def test_unidentified_cache_reads_are_not_zero_rewrites(self):
+        self.m.add_usage(self.db, [self.req("1", 1000, 900, 0, session="")])
+        text = self.m.render_cache(self.m.cache_report(self.db, 0, 2000, PRICES))
+        self.assertIn("session IDs", text)
+        self.assertNotIn("0 rewrites", text)
+        self.assertGreater(self.m.card_ops(self.db, 0, 2000)["cache_hit_pct"], 0)
+
+    def test_daily_report_never_inserts_a_zero_for_tomorrow(self):
+        from unittest.mock import patch
+        t = self.m.local_ts(2026, 12, 23) + 16 * 3600
+        with patch.object(self.m, "now", return_value=t):
+            days = self.m.report_data(self.db, self.m.local_ts(2026, 12, 1),
+                                      self.m.local_ts(2027, 1, 1), "2026-12")["days"]
+        self.assertEqual((len(days), days[-1]["day"]), (23, "2026-12-23"))
+
     def test_rewrites_and_waste(self):
         self.m.add_usage(self.db, [
             self.req("1", 1000, 0, 100000),          # 第一筆：寫入快取是正常的
