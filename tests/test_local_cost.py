@@ -60,6 +60,14 @@ class LocalCost(unittest.TestCase):
         self.assertEqual(r["compare"], ["claude-haiku-4"])
         self.assertEqual(r["missing_prices"], ["gpt-5.4-mini"])                # 不會被字首當成 gpt-5.4
 
+    def test_zero_energy_with_and_without_active_samples(self):
+        for active in (0.0, 0.5):
+            self.m.machine_report = lambda *args: [
+                dict(machine="gpubox", kwh=0.0, ai_kwh=0.0, ai_share=active, energy_measured=True,
+                     energy_cost_usd=0.0, output_tokens=4000000)]
+            line = self.m.local_cost_lines(self.report())[0]
+            self.assertIn("Energy 0.00 kWh" if active else "No measurable AI energy", line)
+
     def test_light_requests_month_and_carbon(self):
         r = self.report()
         lt = r["light"]

@@ -66,6 +66,14 @@ class Wrapped(unittest.TestCase):
         self.assertEqual(w["local_tokens"], 4000)
         self.assertEqual(w["subscription_fees_usd"], 100.0)
 
+    def test_local_comparison_uses_actual_tokens(self):
+        w = self.run_wrapped()
+        self.assertEqual(w["local_compare"], "claude-sonnet-5-5")
+        self.assertEqual(w["local_api_usd"], round((1000 * 3 + 3000 * 15) / 1e6, 2))
+        local = next(page for page in self.m.wrapped_slides(w) if page["id"] == "local")
+        self.assertIn("$0.05", local["punch"])
+        self.assertIn(self.m.T("no_energy"), local["punch"])
+
     def test_streak_function(self):
         f = self.m.longest_streak
         self.assertEqual(f([]), 0)

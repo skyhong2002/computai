@@ -2577,6 +2577,8 @@ def render_summary(s, ledger_empty=False):
                 "?" if p["value_ratio"] is None else "%.1f" % p["value_ratio"]))
         lines.append("")
     lines.append("Total API-equivalent: %s" % fmt_usd(s["total_cost_usd"]))
+    if any(src["source"] == "local" for src in s["sources"]):
+        lines.append("Local rows show API fees. Electricity and hypothetical API value are separate.")
     if s["unpriced_models"]:
         lines.append("No price for: %s (add them to prices.ini)" % ", ".join(s["unpriced_models"]))
     return "\n".join(lines)
@@ -4459,6 +4461,7 @@ def forecast(db, t=None, ps=None, month_machines=None):
             subs[x["source"]] = round(x["cost_usd"] / elapsed * (elapsed + remaining), 2)
     budget = _float(load_config().get("budget", "monthly_usd", fallback="0"), 0.0)
     out = {"month": label, "days_left": round(remaining, 1), "subscriptions_usd": round(fixed, 2),
+           "missing_electricity": any(not energy_measured(e) or e.get("energy_cost_usd") is None for e in month_machines),
            "variable_so_far_usd": round(mtd, 2), "variable_by_source": {k: round(v, 2) for k, v in variable.items()},
            "daily_rate_usd": round(rate, 2), "projected_usd": round(projected, 2),
            "subscription_value_projected": subs, "budget_usd": budget or None, "over_budget": None}
@@ -4471,6 +4474,8 @@ def render_forecast(f):
     lines = ["Month-end forecast (%s, %.0f days left): %s" % (f["month"], f["days_left"], fmt_usd(f["projected_usd"])),
              "  subscriptions %s + spent so far %s + %s/day from here" % (
                  fmt_usd(f["subscriptions_usd"]), fmt_usd(f["variable_so_far_usd"]), fmt_usd(f["daily_rate_usd"]))]
+    if f.get("missing_electricity"):
+        lines.append("  Missing electricity costs excluded.")
     for src, v in sorted(f["subscription_value_projected"].items()):
         lines.append("  at this pace %s usage would be worth %s at API prices this month" % (src, fmt_usd(v)))
     if f["budget_usd"]:
@@ -5433,6 +5438,7 @@ def local_cost_report(db, start, end, prices=None, t=None):
                       "kwh": None if light_kwh is None else round(light_kwh, 3),
                       "co2_kg": None if light_kwh is None or not g else round(light_kwh * g, 3)},
             "month": {"local_tokens": total_local, "saved_usd": round(max(0.0, local_value - local_elec), 2),
+                      "energy_measured": any(energy_measured(e) and e.get("ai_share", 1) for e in energy.values()),
                       "kwh": round(local_kwh, 3), "co2_kg": round(local_kwh * g, 3) if g else None,
                       "compare": compare[0][0] if compare else None},
             "grid_kg_per_kwh": g}
@@ -5443,11 +5449,11 @@ def local_cost_lines(r):
     out = []
     mo, lt = r["month"], r["light"]
     if mo["local_tokens"] and mo["compare"]:
-        if not mo["kwh"]:
+        if not energy_measured(mo):
             txt = T("lc_unmeasured") % (fmt_usd(mo["saved_usd"]), mo["compare"])
         else:
             txt = T("lc_saved") % (fmt_usd(mo["saved_usd"]), mo["compare"], mo["kwh"])
-        if mo["kwh"] and mo["co2_kg"] is not None:
+        if energy_measured(mo) and mo["co2_kg"] is not None:
             txt += T("lc_co2") % mo["co2_kg"]
         out.append(txt)
     if lt["requests"] and r["best"]:
@@ -6448,12 +6454,12 @@ UI = {
         "v_cloud_idle": "%s is idle but still billing %s/h",
         "a_hold": ", holding %s MB",
         "wk_title": "ComputAI weekly report (%s - %s)", "wk_src": "%s: %s (%s tokens out%s)",
-        "wk_none": "no AI usage recorded", "wk_peaks": "limit peaks: ", "wk_machines": "machines: ",
-        "wk_total": "total at API prices: %s",
-        "i_plan_down": "%(src)s: you never used more than %(peak)d%% of the %(win)s - %(plan)s ($%(usd)d/month) would probably be enough",
-        "i_plan_up": "%(src)s: you hit %(peak)d%% of the %(win)s - %(plan)s ($%(usd)d/month) would give you room (about %(proj)d%%)",
-        "i_plan_risk": "%(src)s: 30-day peak %(peak)d%% (%(win)s). At current pace the %(risk)s may run out in %(eta)s.",
-        "i_plan_ok": "%(src)s: 30-day peak %(peak)d%% of the %(win)s. Current plan fits that peak.",
+        "wk_local_fee": "%s in API fees", "wk_none": "no AI usage recorded", "wk_peaks": "limit peaks: ", "wk_machines": "machines: ",
+        "wk_pct": "%g%% used", "wk_total": "total at API prices: %s",
+        "i_plan_down": "%(src)s: you never used more than %(peak)g%% of the %(win)s - %(plan)s ($%(usd)d/month) would probably be enough",
+        "i_plan_up": "%(src)s: you hit %(peak)g%% of the %(win)s - %(plan)s ($%(usd)d/month) would give you room (about %(proj)d%%)",
+        "i_plan_risk": "%(src)s: 30-day peak %(peak)g%% (%(win)s). At current pace the %(risk)s may run out in %(eta)s.",
+        "i_plan_ok": "%(src)s: 30-day peak %(peak)g%% of the %(win)s. Current plan fits that peak.",
         "i_plan_max": "%(src)s: the %(win)s is used up%(reset)s, and you are already on the biggest plan listed%(alt)s",
         "i_plan_max_past": "%(src)s: you ran the %(win)s down to 0 this month and are already on the biggest plan listed - pace yourself near the reset, or add another subscription",
         "i_api": "%(src)s: paying per use would have cost only %(cost)s over the last 30 days - less than the plan",
@@ -6479,9 +6485,9 @@ UI = {
         "wr_sessions_k": "SESSIONS WITH IDs", "wr_sessions_p": "Largest by volume: %s tokens across %s.",
         "wr_instant": "Largest by volume: %s tokens at one timestamp. Duration unavailable.",
         "wr_scope": "Timeline rows can also group activity by project or local model.",
-        "wr_local_est": "Local tokens. Estimated savings %s at a 50/50 input/output mix. No measurable AI energy recorded.",
+        "wr_local_io": "Local input and output worth %s at %s prices.",
         "wr_cache_k": "SAVED BY PROMPT CACHE", "wr_cache_p": "Cache hits cost a fraction of normal input.",
-        "wr_local_k": "LOCAL MODELS", "wr_local_saved": "Local tokens. Estimated savings %s at a 50/50 input/output mix. Energy %.2f kWh.", "wr_local_p": "Tokens on your own hardware, %.1f kWh measured.",
+        "wr_local_k": "LOCAL MODELS", "wr_local_p": "Machines used %.2f kWh.",
         "wr_vs_month": "VS LAST MONTH", "wr_vs_year": "VS LAST YEAR", "wr_vs_p": "In tokens. The same stretch before had %s.",
         "wr_vs_value": "Value: %s.", "wr_card_k": "YOUR WRAPPED",
         "wr_hint": "Swipe or use the arrow keys", "wr_replay": "Replay",
@@ -6737,12 +6743,12 @@ UI = {
         "v_cloud_idle": "%s 閒著還在計費（每小時 %s）",
         "a_hold": "，佔著 %s MB",
         "wk_title": "ComputAI 週報（%s ～ %s）", "wk_src": "%s：%s（輸出 %s token%s）",
-        "wk_none": "這週沒有 AI 用量", "wk_peaks": "額度最高：", "wk_machines": "機器耗電：",
-        "wk_total": "等值 API 花費合計：%s",
-        "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)d%%，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
-        "i_plan_up": "%(src)s：%(win)s用到 %(peak)d%%，改用 %(plan)s（每月 $%(usd)d）會比較寬裕（約 %(proj)d%%）",
-        "i_plan_risk": "%(src)s：近 30 天%(win)s最高用到 %(peak)d%%。照目前速度，%(risk)s可能在 %(eta)s 後用完。",
-        "i_plan_ok": "%(src)s：近 30 天的%(win)s用量最高為 %(peak)d%%，目前方案能容納這個歷史峰值。",
+        "wk_local_fee": "API 費用 %s", "wk_none": "這週沒有 AI 用量", "wk_peaks": "額度最高：", "wk_machines": "機器耗電：",
+        "wk_pct": "已用 %g%%", "wk_total": "等值 API 花費合計：%s",
+        "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)g%%，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
+        "i_plan_up": "%(src)s：%(win)s用到 %(peak)g%%，改用 %(plan)s（每月 $%(usd)d）會比較寬裕（約 %(proj)d%%）",
+        "i_plan_risk": "%(src)s：近 30 天%(win)s最高用到 %(peak)g%%。照目前速度，%(risk)s可能在 %(eta)s 後用完。",
+        "i_plan_ok": "%(src)s：近 30 天的%(win)s用量最高為 %(peak)g%%，目前方案能容納這個歷史峰值。",
         "i_plan_max": "%(src)s：%(win)s已經用完%(reset)s，而且已經是最大的方案%(alt)s",
         "i_plan_max_past": "%(src)s：這個月%(win)s曾經用光，你已經是最大的方案了；接近重置時放慢一點，或再補一個訂閱",
         "i_api": "%(src)s：過去 30 天如果改成用多少付多少，只要 %(cost)s，比月費便宜",
@@ -6768,9 +6774,9 @@ UI = {
         "wr_sessions_k": "有識別碼的對話數", "wr_sessions_p": "最大的一場用了 %s 個 token，首末紀錄相隔 %s。",
         "wr_instant": "最大的一場用了 %s 個 token，只有一個時間點，無法計算時長。",
         "wr_scope": "時間軸還會依專案或本地模型分組。",
-        "wr_local_est": "個本地 token。依輸入輸出各半估計，節省 %s，尚無可量計的 AI 耗電紀錄。",
+        "wr_local_io": "個本地 token。實際輸入與輸出等值 %s（按 %s 價格）。",
         "wr_cache_k": "快取省下的錢", "wr_cache_p": "命中快取的輸入只要正常價格的一小部分。",
-        "wr_local_k": "本地模型", "wr_local_saved": "個本地 token。依輸入輸出各半估計，節省 %s，花了 %.2f 度電。", "wr_local_p": "個 token 跑在你自己的硬體上，實測 %.1f 度電。",
+        "wr_local_k": "本地模型", "wr_local_p": "機器實測耗電 %.2f 度。",
         "wr_vs_month": "和上個月比", "wr_vs_year": "和去年比", "wr_vs_p": "以 token 計。上一段同樣長的時間是 %s。",
         "wr_vs_value": "價值：%s。", "wr_card_k": "你的回顧",
         "wr_hint": "左右滑動或用方向鍵翻頁", "wr_replay": "重播", "wr_prev": "上一張", "wr_next": "下一張",
@@ -10029,17 +10035,23 @@ def weekly(db, t=None):
     lines = [T("wk_title") % (day_label(start), day_label(t)), ""]
     for src in s["sources"]:
         top = ", ".join(m["model"] for m in src["models"][:2])
-        lines.append("- " + T("wk_src") % (T("src").get(src["source"], src["source"]), fmt_usd(src["cost_usd"]),
+        fee = fmt_usd(src["cost_usd"])
+        if src["source"] == "local":
+            fee = T("wk_local_fee") % fee
+        lines.append("- " + T("wk_src") % (T("src").get(src["source"], src["source"]), fee,
                                                    fmt_tok(src["totals"]["output"]), ("; " + top) if top else ""))
     if not s["sources"]:
         lines.append("- " + T("wk_none"))
     peaks = db.execute("SELECT source, name, MAX(used_percent) AS p FROM limits WHERE ts >= ? GROUP BY source, name "
                        "ORDER BY p DESC", (start,)).fetchall()
     if peaks:
-        lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("used_pct") % r["p"]) for r in peaks))
-    energy = [r for r in machine_report(db, start, end) if r["kwh"]]
+        lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("wk_pct") % r["p"]) for r in peaks))
+    energy = machine_report(db, start, end)
     if energy:
-        lines.append("- " + T("wk_machines") + ", ".join("%s %.2f kWh" % (r["machine"], r["kwh"]) for r in energy))
+        readings = ["%s %.2f kWh" % (r["machine"], r["kwh"]) for r in energy if energy_measured(r)]
+        if len(readings) < len(energy):
+            readings.append(T("no_energy") + " × %d" % (len(energy) - len(readings)))
+        lines.append("- " + T("wk_machines") + ", ".join(readings))
     lines.append("- " + T("wk_total") % fmt_usd(s["total_cost_usd"]))
     for a in idle_alerts(db, t) + cloud_alerts(db, t):
         lines.append("! " + a["message"])
@@ -10757,7 +10769,14 @@ def wrapped(db, start, end, label, kind="month", prices=None, plan_table=None, c
     ts_ = team_settings()
     if ts_["repo"]:
         out["team"] = team_board(ts_["repo"], ts_["handle"])
-    if local:   # 本地模型替你省了多少（照小雲端模型的價格扣掉電費）
+    if local:
+        name, price = local_compare(prices)
+        if price:
+            inputs = sum(src["totals"]["input"] + src["totals"]["cache_read"] for src in real if src["source"] == "local")
+            outputs = sum(src["totals"]["output"] for src in real if src["source"] == "local")
+            out["local_api_usd"] = round((inputs * price["input"] + outputs * price["output"]) / 1e6, 2)
+            out["local_compare"] = name
+        # 保留原本的 50/50 節省試算供 JSON 使用，畫面顯示實際輸入輸出的比較值。
         try:
             lc = local_cost_report(db, start, end, prices=prices, t=t)
             out["local_saved_usd"] = lc["month"]["saved_usd"] if lc["month"]["compare"] else None
@@ -10840,9 +10859,8 @@ def wrapped_slides(w):
         add("cache", T("wr_cache_k"), fmt_usd(w["cache_savings_usd"]), T("wr_cache_p"))
     if w["local_tokens"] or w["kwh"]:
         note = T("wr_local_p") % w["kwh"] if energy_measured(w) else T("no_energy")
-        if w.get("local_saved_usd"):
-            saved = fmt_usd(w["local_saved_usd"])
-            note = T("wr_local_saved") % (saved, w["local_kwh"]) if w.get("local_kwh") else T("wr_local_est") % saved
+        if w.get("local_api_usd") is not None:
+            note = T("wr_local_io") % (fmt_usd(w["local_api_usd"]), w["local_compare"]) + " " + note
         add("local", T("wr_local_k"), fmt_tok(w["local_tokens"]), note)
     pv = w["previous"]
     if pv and pv["tokens_change_pct"] is not None:
