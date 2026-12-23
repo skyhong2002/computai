@@ -125,6 +125,23 @@ class HudPrimitives(unittest.TestCase):
         self.assertEqual(len(rows[0]), 3 * 4 - 1)                          # 每字 3 欄 + 1 格間距
         self.assertEqual(self.m.bigtext("8"), ["█▀█", "█▀█", "▀▀▀"])
 
+    def test_big_num_draws_only_digits_and_keeps_signs_as_text(self):
+        blocks = "\u2580\u2584\u2588 "
+        for text, unit in (("36%", "LEFT"), ("$9.38", ""), ("431", "W")):
+            rows = self.m.big_num(text, unit)
+            self.assertEqual(len(rows), 4)
+            self.assertEqual(rows[0].startswith("$ "), text.startswith("$"))
+            tail = " ".join(x for x in ("%" if text.endswith("%") else "", unit) if x)
+            self.assertTrue(rows[-1].endswith(tail))
+            left = rows[0].lstrip("$") + rows[1] + rows[2] + rows[-1][:len(rows[-1]) - len(tail)]
+            self.assertEqual(set(left) - set(blocks), set())
+        digits = [tuple(self.m.bigtext7(d)) for d in "0123456789"]
+        self.assertEqual(len(set(digits)), 10)
+        self.assertNotIn("\u2584\u2580", digits[0][1] + digits[0][2])            # 0 中間是空的，不會看成 8
+        self.m.set_style(color=False, ascii_=True, theme="cyber")
+        self.assertEqual(self.m.big_num("36%", "LEFT"), ["36% LEFT"])
+        self.m.set_style(color=False, theme="cyber")
+
     def test_dial_number_never_touches_the_arc(self):
         for cols, rows, values in ((16, 8, (0, 7, 50, 99, 100, 410)), (22, 10, (0, 88, 333, 1200))):
             for value in values:

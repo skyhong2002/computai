@@ -105,7 +105,8 @@ class Dashboard(unittest.TestCase):
             self.assertEqual("\u2500 LIMITS " in page, not cards, (width, height))
             self.assertLessEqual(len(page.splitlines()), height)
             self.assertEqual(page.count("TIME LEFT" if cards else "\u2503 43% time left"), 4)
-            self.assertEqual("Marker = cycle time" in page, not cards)     # 卡片上沒有刻線，就不能提到刻線
+            self.assertNotIn("Marker =", page)
+            self.assertEqual(page.count("Shorter bar"), 0 if cards else 1)     # 刻線的意思只講一次；卡片上沒有刻線就不提
             visible, _ = self.m.live_viewport(page, width, height + 1)
             self.assertIn("[2 LIMITS]", visible)
 
@@ -274,6 +275,66 @@ class Dashboard(unittest.TestCase):
             self.assertIn("0.00 kWh", page)
             self.assertNotIn(word, page)
         self.m.set_lang("en")
+
+    def test_live_watts_without_energy_say_what_to_do(self):
+        flat = lambda x: re.sub(r"[\s\u2502|]", "", x)
+        base = dict(self.st, energy=[], local=self.local(), forecast={"projected_usd": 300.0}, daily={"days": [], "sources": {}})
+        real = {"machine": "mac", "energy_measured": True, "kwh": 0.0, "ai_kwh": 0.0, "ai_share": 0.0, "covered_hours": 1.0,
+                "energy_cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0, "j_per_token": None}
+        self.addCleanup(self.m.set_lang, "en")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            hint = flat(self.m.T("energy_hint"))
+            self.assertTrue(hint.startswith(flat(self.m.T("no_energy"))))
+            for ascii_ in (False, True):
+                for width in (60, 72, 112, 160):
+                    for view in (None, "overview", "machines", "local", "spend"):
+                        kw = dict(theme_name="cyber", ascii_=ascii_, view=view)
+                        page = self.m.render_live(base, width, height=60 if view else None, **kw)
+                        if view != "overview" or width >= 100 or ascii_:         # 有地方就寫完整的一句，不切字
+                            joined = flat(page)
+                            if view == "overview" and not ascii_:                # 和右邊的面板並排：只看機器面板那一欄
+                                joined = flat("".join(ln.split("\u2502")[1] for ln in page.splitlines() if ln.count("\u2502") >= 4))
+                            parts = [hint] if view else [       # --once 寬的時候是左右兩欄，折行後逐行找
+                                flat(ln) for ln in self.m.energy_hint(base, ((width - 2) // 2 if width >= 150 else width) - 2)]
+                            self.assertEqual("".join(parts), hint)
+                            for part in parts:
+                                self.assertIn(part, joined, (lang, ascii_, width, view))
+                        rows = page.splitlines()[:None if view else -1]           # --once 的頁尾按鍵說明不在這裡檢查
+                        self.assertTrue(all(self.m.vlen(ln) <= width for ln in rows), (lang, width, view))
+                        done = self.m.render_live(dict(base, energy=[real]), width, height=60 if view else None, **kw)
+                        self.assertNotIn(hint[:12], flat(done))
+            for view in ("overview", "machines", "local", "spend"):             # 矮螢幕：放不下就只留短的，不多佔一列
+                for width in (72, 112):
+                    short = self.m.render_live(base, width, height=12, theme_name="cyber", view=view)
+                    self.assertNotIn("--web " + ("running" if lang == "en" else "保持"), short)
+        off = dict(base, machines=[dict(m, power_w=None) for m in base["machines"]])
+        self.assertEqual(self.m.energy_hint(off, 80), [])                         # 沒有瓦數，等第二次讀數也不會有度數
+
+    def test_static_numbers_use_plain_signs_and_units(self):
+        self.m.set_lang("en")
+        st = dict(self.st, today_usd=9.38, limits=[dict(self.quotas()[0], used_percent=64)])
+        page = self.m.render_live(st, 112, theme_name="cyber")
+        for text, unit in (("36%", ""), ("$9.38", "")):
+            for row in self.m.big_num(text, unit):
+                self.assertIn(row.strip(), page)
+        self.assertRegex(page, r"\u2580 +%")                                      # % 是一般大小的字
+        self.assertRegex(page, r"\$ [\u2580\u2584\u2588]")
+        page = self.m.render_live(st, 112, ascii_=True, theme_name="cyber")
+        self.assertRegex(page, r"\| 36% ")                                        # ASCII 直接寫數字，不用 # 拼
+        self.assertIn("$9.38", page)
+        long = self.m.render_live(dict(st, today_usd=123456789.0), 60, theme_name="cyber")
+        self.assertIn(" $123,456,789 ", long)                                     # 大字放不下就寫一般數字
+
+    def test_tile_never_cuts_a_digit_off_a_large_bill(self):
+        self.m.set_style(color=False, theme="cyber")
+        for usd in (300.0, 1234.56, 12345.67):
+            for width in (24, 27, 40):
+                text = self.m.fmt_usd(usd)
+                lines = self.m.tile("X", (text, "", None), [], width)
+                body = "\n".join(ln[2:-2].rstrip() for ln in lines[1:5])
+                whole = ["\n".join(x.rstrip() for x in self.m.big_num(t)) for t in (text, text.split(".")[0])]
+                self.assertTrue(text in body or any(w in body for w in whole), (usd, width))
 
     def test_missing_exchange_rate_keeps_energy_without_inventing_a_price(self):
         self.m.set_lang("en")

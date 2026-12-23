@@ -6483,6 +6483,7 @@ UI = {
         "nt_test": "Notifications work. You will hear from ComputAI when a limit runs low, runs out or resets.",
         "l_title": "LOCAL MODELS", "l_state": "state", "l_now": "now", "l_today": "today", "l_month": "month",
         "no_energy": "Energy unmeasured",
+        "energy_hint": "Energy unmeasured: kWh starts at the second reading. Keep computai or computai --web running.",
         "l_sum": "Local tokens today %s, this month %s", "l_worth": " - worth %s at API prices, electricity about %s",
         "l_foot": "Actual input and output at %s prices. Ollama needs computai --proxy.",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
@@ -6494,7 +6495,7 @@ UI = {
         "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
         "h_busy": "%d machine(s) generating", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
         "q_title": "LIMITS", "q_wait": "resets in %s",
-        "q_basis": "Marker = cycle time. Recent = readings in the last hour.",
+        "q_basis": "Recent = readings in the last hour.",
         "q_basis_cards": "Recent pace = readings in the last hour. Cycle average = the whole cycle so far.",
         "q_bal_left": "QUOTA LEFT", "q_bal_used": "QUOTA USED", "q_span_left": "TIME LEFT", "q_span_used": "TIME USED",
         "q_faster": "used %d pts faster than time", "q_slower": "used %d pts slower than time", "q_even": "used in step with time",
@@ -6777,6 +6778,7 @@ UI = {
         "nt_test": "通知可以用了。額度快用完、用完、重置的時候，ComputAI 會告訴你。",
         "l_title": "本地模型", "l_state": "狀態", "l_now": "現在", "l_today": "今天", "l_month": "本月",
         "no_energy": "尚未量測耗電",
+        "energy_hint": "尚未量測耗電：第二次讀數後開始累計度數，請讓 computai 或 computai --web 保持執行。",
         "l_sum": "本地今天 %s token、本月 %s", "l_worth": "，照 API 價格值 %s，電費約 %s",
         "l_foot": "依實際輸入和輸出量換算 %s API 價值；Ollama 要在前面接 computai --proxy 才數得到",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
@@ -6788,7 +6790,7 @@ UI = {
         "h_today": "今天用量價值", "h_month": "本月 %s", "h_rate": "本地推論 tok/s",
         "h_busy": "%d 台正在推論", "h_power": "目前功耗 (W)", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
         "q_title": "額度", "q_wait": "%s 後重置",
-        "q_basis": "刻線代表週期時間。近期預測依據最近一小時內的讀數。",
+        "q_basis": "近期預測依據最近一小時內的讀數。",
         "q_basis_cards": "近期速度看最近一小時內的讀數；週期平均看這個週期到目前為止。",
         "q_bal_left": "剩餘額度", "q_bal_used": "已用額度", "q_span_left": "剩餘時間", "q_span_used": "已過時間",
         "q_faster": "用得比時間快 %d 個百分點", "q_slower": "用得比時間慢 %d 個百分點", "q_even": "用量和時間同步",
@@ -6977,6 +6979,14 @@ def machine_compact(m, width):
 def energy_missing(st):
     """這個月沒有任何一台機器量到耗電：電費未知，不是 0。"""
     return not any(map(energy_measured, st.get("energy") or []))
+
+
+def energy_hint(st, width):
+    """有即時瓦數、還沒有累計耗電的機器：一句話說怎麼開始累計。沒有這種機器就不寫。"""
+    energy = {e["machine"]: e for e in st.get("energy") or []}
+    waiting = any(m["power_w"] is not None and not m.get("stale") and not energy_measured(energy.get(m["machine"], {}))
+                  for m in st["machines"])
+    return [dim(ln) for ln in wrap(T("energy_hint"), width)] if waiting else []
 
 
 def month_facts(e):
@@ -7174,27 +7184,28 @@ def hero_panel(st, width, frame=0):
     for r in limits:
         used = r["used_percent"] or 0
         lv = limit_level(used)
-        big = bigtext("%d%%" % round(shown_pct(used)))
-        col = tone(lv) if lv != "brand" else MAG
+        big = big_num("%d%%" % round(shown_pct(used)), color=tone(lv) if lv != "brand" else MAG)
         label = "%s %s %s" % (T("src").get(r["source"], r["source"]), limit_label(r["name"]),
                               T("w_left") if _limit_view == "left" else T("w_used"))
         state = (" " + bold(rgb(RED, T("used_up")))) if used >= LIMIT_FAIL else ""
         note = limit_note(r)
-        w = max(tw, vlen(big[0]), vlen(label) + vlen(state))   # 標籤要放得下，不要切成「…limit L」
-        tiles.append([dim(cell(label, w - vlen(state)) ) + state] + [bold(rgb(col, x)) for x in big] +
+        w = max(tw, max(vlen(x) for x in big), vlen(label) + vlen(state))   # 標籤要放得下，不要切成「…limit L」
+        tiles.append([dim(cell(label, w - vlen(state)) ) + state] + big +
                      [limit_gauge(r, w)] + wrap_colored(note, w))
-    today = bigtext(fmt_usd(st["today_usd"]).replace(",", ""))
-    tiles.append([dim(T("h_today"))] + [bold(rgb(CYAN, x)) for x in today] + [""] +
+    today = big_num(fmt_usd(st["today_usd"]), color=CYAN)
+    if max(vlen(x) for x in today) > width - 6:   # 金額太長：寫一般粗體字，不要切掉位數
+        today = ["", bold(rgb(CYAN, fmt_usd(st["today_usd"]))), "", ""]
+    tiles.append([dim(T("h_today"))] + today + [""] +
                  [dim(T("h_month") % fmt_usd(st["total_cost_usd"]))])
     rate = sum(m["recent"]["tok_s"] for m in st["machines"])
     busy = [m for m in st["machines"] if m["ai_active"]]
     if rate:
         spin = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f"[frame % 10] if not _ascii else "*"
-        tiles.append([dim(T("h_rate"))] + [bold(rgb(GREEN, x)) for x in bigtext("%d" % round(rate))] + [""] +
+        tiles.append([dim(T("h_rate"))] + big_num("%d" % round(rate), "tok/s", GREEN) + [""] +
                      [rgb(GREEN, spin + " " + T("h_busy") % len(busy))])
     elif st["machines"]:
         watts = sum(m["power_w"] or 0 for m in st["machines"])
-        tiles.append([dim(T("h_power"))] + [bold(x) for x in bigtext("%d" % round(watts))] + [""] +
+        tiles.append([dim(T("h_power"))] + big_num("%d" % round(watts), "W") + [""] +
                      [dim(T("machine_1") if len(st["machines"]) == 1 else T("machines_n") % len(st["machines"]))])
     main, extra = tiles[:len(limits) + 1], tiles[len(limits) + 1:]
     fits = sum(max(vlen(x) for x in t) + 3 for t in main + extra) <= width - 4
@@ -7290,7 +7301,7 @@ def quota_panel(st, width, detail=False):
                 lines.append(" %s %s" % (name if not i else " " * name_w, dim(ln)))
     if not lines:
         return []
-    if detail and any(r.get("elapsed_pct") is not None for r in limits):
+    if detail and any(forecast_basis(r) == T("q_speed") for r in limits):   # 刻線的意思寫在下框線
         lines += [" " + dim(ln) for ln in wrap(T("q_basis"), width - 5)]
     fresh = [r for r in limits if (r.get("age") or 0) <= LIMIT_STALE]
     full = sum(1 for r in fresh if (r["used_percent"] or 0) >= LIMIT_FAIL)
@@ -7924,7 +7935,7 @@ def local_gauges(st, width):
     rate = sum(r["tok_s"] or 0 for r in rows)
     d = labeled_dial(min(1.0, rate / 300.0), 22, 10, GREEN, rate, "TOK/S")
     tokens = fmt_tok(lo["month_tokens"])
-    big = ["", dim("MONTH TOKENS")] + big_value(tokens.rstrip("kMB"), tokens[len(tokens.rstrip("kMB")):], CYAN) + \
+    big = ["", dim("MONTH TOKENS")] + big_num(tokens.rstrip("kMB"), tokens[len(tokens.rstrip("kMB")):], CYAN) + \
           ["", dim(T("io_value")), bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "—")]
     top = max([r["month_tokens"] or 0 for r in rows] + [1])
     bw = max(8, min(30, width - 80))
@@ -8079,7 +8090,7 @@ def attention_cards(st, width, room=12):
 
 # 5×7 點陣大字（總覽用）：比 3×5 好認得多，一個數字 5 欄寬、4 列高。
 BIG7 = {
-    "0": "01110 10001 10011 10101 11001 10001 01110", "1": "00100 01100 00100 00100 00100 00100 01110",
+    "0": "01110 10001 10001 10001 10001 10001 01110", "1": "00100 01100 00100 00100 00100 00100 01110",
     "2": "01110 10001 00001 00110 01000 10000 11111", "3": "11110 00001 00001 01110 00001 00001 11110",
     "4": "00010 00110 01010 10010 11111 00010 00010", "5": "11111 10000 11110 00001 00001 10001 01110",
     "6": "00110 01000 10000 11110 10001 10001 01110", "7": "11111 00001 00010 00100 01000 01000 01000",
@@ -8089,9 +8100,7 @@ BIG7 = {
 
 
 def bigtext7(s):
-    """用 5×7 點陣畫數字（回傳 4 個字串）；ASCII 模式退回 3×5 的大字。"""
-    if _ascii:
-        return bigtext(s) + [""]
+    """用 5×7 點陣畫數字（回傳 4 個字串）。"""
     rows = ["", "", "", ""]
     for ch in s:
         g = BIG7.get(ch, BIG7[" "]).split()
@@ -8104,7 +8113,10 @@ def bigtext7(s):
 
 
 def big_num(text, unit="", color=None):
-    """好讀的大數字：只有數字和小數點畫成 5×7 大字，$ 放在左上角、% 和單位放在右下角（小字）。回傳 4 列。"""
+    """好讀的大數字：只有數字和小數點畫成 5×7 大字，$ 放在左上角、% 和單位放在右下角（小字）。回傳 4 列。
+    ASCII 模式只有 # 可以畫，拼出來的字認不清楚，所以直接寫粗體數字（一列）。"""
+    if _ascii:
+        return [bold(rgb(color or MAG, text)) + (" " + dim(unit) if unit else "")]
     pre = "$" if text.startswith("$") else ""
     suf = "%" if text.endswith("%") else ""
     core = text.strip("$%").replace(",", "")
@@ -8112,7 +8124,7 @@ def big_num(text, unit="", color=None):
     w = max(vlen(r) for r in rows)
     rows = [pad(r, w) for r in rows]
     if pre:
-        rows = [bold(rgb(color or MAG, pre)) + rows[0]] + [" " + r for r in rows[1:]]
+        rows = [bold(rgb(color or MAG, pre)) + " " + rows[0]] + ["  " + r for r in rows[1:]]
     tail = (bold(rgb(color or MAG, suf)) if suf else "") + ((" " if suf else "") + dim(unit) if unit else "")
     if tail:
         rows[-1] += " " + tail
@@ -8175,12 +8187,14 @@ def limit_rows(limits, width):
 
 
 def tile(title, big, notes, width, right="", h=6):
-    """數字卡：標題、大數字、兩行說明。big 可以是 (文字, 單位, 顏色)：放不下就去掉小數。"""
+    """數字卡：標題、大數字、兩行說明。big 可以是 (文字, 單位, 顏色)：放不下就去掉小數，再放不下就寫一般粗體字。"""
     if isinstance(big, tuple):
         text, unit, col = big
         big = big_num(text, unit, col)
         if max(vlen(x) for x in big) > width - 4 and "." in text:
             big = big_num(text.split(".")[0], unit, col)
+        if max(vlen(x) for x in big) > width - 4:      # 大字被框線切掉一位，看起來會是另一個金額
+            big = ["", bold(rgb(col or MAG, text)) + (" " + dim(unit) if unit else "")]
     return mpanel(tag(title), big + [""] * (4 - len(big)) + notes, width, right, height=h)
 
 
@@ -8356,6 +8370,10 @@ def render_mission(st, width, height, frame):
                 if len(m["history"]["gpu"] if m.get("gpus") else m["history"]["cpu"]) >= k - i]
         vals = [x for x in vals if x is not None]
         load.append(sum(vals) / len(vals) if vals else 0)
+    hint = energy_hint(st, nw - 4)          # 不擠掉機器列，窄的時候也留位置給「需要處理」
+    if not compact and hint and len(rows_) + len(hint) <= (bh if side else room - 7 if height else sys.maxsize):
+        rows_ += hint
+        bh = max(bh, len(rows_))
     ch = bh - len(rows_) - 2
     if ch >= 2 and len(load) >= 2 and any(load) and not _ascii:
         rows_ += ["", dim(T("h_load"))] + line_chart(load[-(nw - 6) * 2:], nw - 6, min(6, ch - 1), scale=(0, 100))
@@ -8483,6 +8501,8 @@ def render_hud(st, width, height, frame, view):
             errors = [a for a in st["alerts"] if a["kind"] == "machine_unreachable"]
             rows += [" %s %s" % (rgb(RED, "!"), bold(a["machine"]) + " " + dim(T("v_down") % "")) for a in errors]
             watts = sum(m["power_w"] or 0 for m in st["machines"])
+            if not height or height >= 32:
+                rows += [" " + ln for ln in energy_hint(st, width - 5)]
             body += panel(ptitle(2, T("compute")), dim(T("power_now") % ("%.0f W" % watts)) + dim("  [3]"), rows, width, 0)
         col = (width - 2) // 2 if width >= 110 else width
         left = panel(ptitle(3, T("tab_spend")) + " " + dim(st["month"]), dim("[5]"), spend_lines(st, col - 4), col, 0)
@@ -8552,6 +8572,8 @@ def render_hud(st, width, height, frame, view):
     elif view == "timeline":
         tl = st.get("timeline") or {"rows": [], "stats": {"agent_seconds": 0}}
         body += panel(ptitle(6, T("tab_timeline")), "", render_timeline(tl, width - 4, height and height - 8), width, 0)
+    hint = [" " + ln for ln in energy_hint(st, width - 2)] if view in ("machines", "local", "spend") else []
+    body += hint if len(body) + len(hint) <= room else []
     keys = dim(sym(" \u00b7 ", " | ").join(T("hud_keys")))
     return "\n".join(head + gap + body + [clip(keys, width)])
 
@@ -8625,11 +8647,13 @@ def render_live(st, width=100, color=False, ascii_=False, height=None, theme_nam
             bits.append("cloud " + rgb(MAG, fmt_usd(billing) + "/h"))
         title = ptitle(2, T("compute")) if theme().get("flat") else bold(T("compute"))
         summary = title + "  " + dim(sym(" \u00b7 ", " | ")).join(bits)
-        left = ([" " + summary] if vlen(summary) < col else [" " + ln for ln in wrap_colored(summary, col - 1)]) + left
+        left = ([" " + summary] if vlen(summary) < col else [" " + ln for ln in wrap_colored(summary, col - 1)]) + \
+            ([" " + ln for ln in energy_hint(st, col - 2)] if not height or used < height else []) + left
     body = side_by_side(left, right) if two else left + right
     quota = hero_panel(st, width, frame) if theme().get("flat") else quota_panel(st, width)
     body = quota + ([""] if quota else []) + body  # 額度最重要，放在最上面、整個寬度
-    foot = dim(sym(" \u00b7 ", " | ").join(T("foot")))
+    tips = T("foot") if height else T("foot")[2:]
+    foot = "\n".join(dim(ln) for ln in wrap(sym(" · ", " | ").join(tips), width))
     if theme().get("flat"):
         foot = "\n".join(x for x in (ticker(st, width), foot) if x)
     return "\n".join([head, ""] + body + [foot])

@@ -3,9 +3,10 @@
 
 ╭─ LIMITS ─────────────────────────────────────────────────────────────────────── 1 nearly used up ╮
 │  Codex weekly limit LEFT      Claude Code 5-hour limit LEFT   TODAY'S USAGE VALUE                │
-│  ▀▀█ ▀ █                      █▀▀ █▀█ ▀ █                     ▄█▀ ▄█  ▄█      █▀▀ █▀█            │
-│   ▄▀ ▄▀                       ▀▀█ █▀█ ▄▀                       █▄  █   █      ▀▀█ █ █            │
-│   ▀  ▀ ▀                      ▀▀▀ ▀▀▀ ▀ ▀                     ▀▀  ▀▀▀ ▀▀▀  ▀  ▀▀▀ ▀▀▀            │
+│  ▀▀▀▀█                        █▀▀▀▀ ▄▀▀▀▄                     $  ▄█    ▄█      █▀▀▀▀ ▄▀▀▀▄       │
+│    ▄▀                         ▀▀▀▀▄ ▀▄▄▄▀                         █     █      ▀▀▀▀▄ █   █       │
+│   █                           ▄   █ █   █                         █     █   ▄▄ ▄   █ █   █       │
+│   ▀    %                       ▀▀▀   ▀▀▀  %                      ▀▀▀   ▀▀▀  ▀▀  ▀▀▀   ▀▀▀        │
 │  █|░░░░░░░░░░░░░░░░░░░░░░░░   ████████████|████░░░░░░░░░░░░                                      │
 │  ~2% left at reset in 8h20m   ~26% left at reset in 2h10m     this month $15.50                  │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -63,4 +64,4 @@
 │  → Codex: example advice                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ▶ gpubox busy  ◆  Codex weekly limit 7% left · resets in 8h20m
-q quit · -n SEC refresh · computai --web for the browser · --analyze for advice
+computai --web for the browser · --analyze for advice
