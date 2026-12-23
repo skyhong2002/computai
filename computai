@@ -4717,7 +4717,7 @@ def render_line(info, sep="\uff5c"):
     out = []
     for p in info["limits"]:
         txt = (T("line_left") % (p["label"], round(shown_pct(p["used_percent"]))) if _limit_view == "left"
-               else "%s %d%%" % (p["label"], round(p["used_percent"])))
+               else p["label"] + " " + T("used_pct") % round(p["used_percent"]))
         if p["used_percent"] >= 90 and p["resets_in"] is not None:
             txt += " (%s)" % fmt_dur(p["resets_in"])
         out.append(txt)
@@ -9843,7 +9843,7 @@ def weekly(db, t=None):
     peaks = db.execute("SELECT source, name, MAX(used_percent) AS p FROM limits WHERE ts >= ? GROUP BY source, name "
                        "ORDER BY p DESC", (start,)).fetchall()
     if peaks:
-        lines.append("- " + T("wk_peaks") + ", ".join("%s %s %d%%" % (r["source"], r["name"], r["p"]) for r in peaks))
+        lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("used_pct") % r["p"]) for r in peaks))
     energy = [r for r in machine_report(db, start, end) if r["kwh"]]
     if energy:
         lines.append("- " + T("wk_machines") + ", ".join("%s %.2f kWh" % (r["machine"], r["kwh"]) for r in energy))

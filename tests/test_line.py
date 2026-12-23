@@ -44,6 +44,12 @@ class Line(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("Claude", r.stdout)
 
+    def test_used_direction_is_explicit(self):
+        m = helpers.load()
+        m._limit_view = "used"
+        info = {"limits": [{"label": "Codex", "used_percent": 64, "resets_in": 200}], "today_usd": 0}
+        self.assertIn("Codex 64% used", m.render_line(info))
+
     def test_high_usage_shows_countdown(self):
         m = helpers.load()
         info = {"limits": [{"label": "Codex", "used_percent": 97.0, "resets_in": 7200}], "today_usd": 123.4}
