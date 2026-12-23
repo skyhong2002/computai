@@ -46,6 +46,20 @@ class Verdict(unittest.TestCase):
         self.assertNotIn("1m", self.m.limit_note(old))
         self.assertNotIn("May run out", "\n".join(self.m.limit_station(old, 72)))
 
+    def test_advice_follows_each_message_even_when_urgent_items_sort_first(self):
+        limits = [dict(lim("claude", "week", 65), eta_full=300),
+                  dict(lim("codex", "week", 99), age=21601), lim("codex", "5h", 100)]
+        st = dict(limits=limits, alerts=[dict(kind="machine_unreachable", machine="nas"),
+                                       dict(kind="idle_model", machine="box"),
+                                       dict(kind="cloud_idle_billing", provider="gpu", id="test", usd_per_hour=1)],
+                  forecast=dict(over_budget=True, projected_usd=2, budget_usd=1))
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            v = self.m.verdict(st)
+            self.assertEqual([v["actions"][msg] for _, msg in v["items"]],
+                             [self.m.T("act_" + k) for k in ("wait", "down", "cloud", "budget", "slow", "check", "idle")])
+            self.assertEqual(self.m.verdict({})["actions"], {})
+
     def test_worst_first(self):
         st = {"limits": [lim("claude", "5h", 85), lim("codex", "week", 100, 18480)],
               "alerts": [{"kind": "idle_model", "machine": "mac", "message": "..."}],

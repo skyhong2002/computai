@@ -6731,6 +6731,11 @@ UI = {
         "q_foot": "\u2503 time left. Shorter bar = faster than time so far.",
         "q_foot_used": "\u2503 time elapsed. Longer bar = faster than time so far.",
         "v_early": "%s %s may run out in %s (reset in %s)",
+        "act_check": "Refresh the limit reading", "act_wait": "Defer work until reset",
+        "act_slow": "Slow usage until reset", "act_reserve": "Reserve quota for priority work",
+        "act_down": "Check the host and SSH", "act_idle": "Check before unloading the model",
+        "act_cloud": "Check jobs and stop unused billing", "act_budget": "Review variable costs in Spend",
+        "act_review": "Check the affected service",
         "v_ok": "ALL CLEAR", "v_warn": "WARNING", "v_fail": "ALERT", "v_more": "+%d more",
         "h_limits": "LIMITS", "hm_today": "TODAY", "hm_month": "THIS MONTH", "h_local": "LOCAL INFERENCE", "hm_power": "POWER",
         "h_nodes": "MACHINES", "h_attention": "NEEDS ATTENTION", "h_mix": "USAGE MIX", "h_fail": "CRITICAL", "h_warn": "WARNING",
@@ -7063,6 +7068,11 @@ UI = {
         "q_foot": "\u2503 剩餘時間。長條較短表示累計用得比時間快",
         "q_foot_used": "\u2503 已過時間。長條較長表示累計用得比時間快",
         "v_early": "%s %s可能在 %s 後用完，%s 後才重置",
+        "act_check": "請重新取得額度讀數", "act_wait": "將工作延後到重置後",
+        "act_slow": "重置前請放慢用量", "act_reserve": "保留額度給重要工作",
+        "act_down": "檢查主機與 SSH 連線", "act_idle": "確認模型閒置後再卸載",
+        "act_cloud": "確認工作已結束，再停用閒置實例", "act_budget": "到花費頁檢查變動費用",
+        "act_review": "檢查相關服務",
         "v_ok": "一切正常", "v_warn": "注意", "v_fail": "警告", "v_more": "另外還有 %d 件",
         "h_limits": "額度", "hm_today": "今天", "hm_month": "本月", "h_local": "本地推論", "hm_power": "功耗",
         "h_nodes": "機器", "h_attention": "需要處理", "h_mix": "用量組成", "h_fail": "故障", "h_warn": "注意",
@@ -8002,43 +8012,48 @@ def limit_priority(r):
 def verdict(st):
     """畫面最上面那一句：現在有沒有事。回傳等級（ok／warn／fail）、等級的字、
     依嚴重程度排好的事情清單（每件是 (等級, 白話句子)）。終端機和網頁共用這一份判斷。"""
-    items, early = [], {}
+    items, early, actions = [], {}, {}
+
+    def add(level, message, action):
+        items.append((level, message))
+        actions[message] = T(action)
+
     for r in sorted(st.get("limits") or [], key=limit_priority):
         used = r["used_percent"] or 0
         src, win = T("src").get(r["source"], r["source"]), limit_label(r["name"])
         reset = fmt_dur(r["resets_in"]) if r.get("resets_in") is not None else None
         if used >= LIMIT_FAIL and (r.get("age") or 0) > LIMIT_STALE:   # 舊資料：說清楚這是上次看到的
-            items.append(("warn", T("v_used_up_old") % (src, win, fmt_dur(r["age"]))))
+            add("warn", T("v_used_up_old") % (src, win, fmt_dur(r["age"])), "act_check")
         elif used >= LIMIT_FAIL:
-            items.append(("fail", T("v_used_up") % (src, win, reset) if reset else T("v_used_up_nr") % (src, win)))
+            add("fail", T("v_used_up") % (src, win, reset) if reset else T("v_used_up_nr") % (src, win), "act_wait" if reset else "act_check")
         elif used >= LIMIT_WARN and (r.get("age") or 0) > LIMIT_STALE:
-            items.append(("warn", "%s %s %s (%s)" % (src, win, pct_word(used), T("q_seen") % fmt_dur(r["age"]))))
+            add("warn", "%s %s %s (%s)" % (src, win, pct_word(used), T("q_seen") % fmt_dur(r["age"])), "act_check")
         elif used >= LIMIT_WARN:
             k = "v_low" if _limit_view == "left" else "v_high"
-            items.append(("warn", T(k + "_r") % (src, win, round(shown_pct(used)), reset) if reset
-                          else T(k) % (src, win, round(shown_pct(used)))))
+            add("warn", T(k + "_r") % (src, win, round(shown_pct(used)), reset) if reset
+                          else T(k) % (src, win, round(shown_pct(used))), "act_slow" if limit_priority(r)[0] == 1 else "act_reserve")
         elif (reset and r.get("eta_full") is not None and r["eta_full"] < r["resets_in"]
               and (r.get("age") or 0) <= LIMIT_STALE):
             message = T("v_early") % (src, win, fmt_dur(r["eta_full"]), reset)
-            items.append(("warn", message))
+            add("warn", message, "act_slow")
             early[message] = {"name": src + " " + win, "eta": r["eta_full"], "reset": r["resets_in"]}
     for a in st.get("alerts") or []:
         k = a["kind"]
         if k == "machine_unreachable":
-            items.append(("fail", T("v_down") % a["machine"]))
+            add("fail", T("v_down") % a["machine"], "act_down")
         elif k == "cloud_idle_billing":
-            items.append(("fail", T("v_cloud_idle") % ("%s %s" % (a["provider"], a.get("name") or a["id"]),
-                                                       fmt_usd(a["usd_per_hour"]))))
+            add("fail", T("v_cloud_idle") % ("%s %s" % (a["provider"], a.get("name") or a["id"]),
+                                                       fmt_usd(a["usd_per_hour"])), "act_cloud")
         elif k == "idle_model":
-            items.append(("warn", T("v_idle") % a["machine"]))
+            add("warn", T("v_idle") % a["machine"], "act_idle")
         else:
-            items.append(("warn", a["message"]))
+            add("warn", a["message"], "act_review")
     f = st.get("forecast") or {}
     if f.get("over_budget"):
-        items.append(("fail", T("v_budget") % (fmt_usd(f["projected_usd"]), fmt_usd(f["budget_usd"]))))
+        add("fail", T("v_budget") % (fmt_usd(f["projected_usd"]), fmt_usd(f["budget_usd"])), "act_budget")
     items.sort(key=lambda x: x[0] != "fail")  # 穩定排序：fail 在前，同等級保持原順序
     level = items[0][0] if items else "ok"
-    return {"level": level, "word": T("v_" + level), "items": items, "early": early}
+    return {"level": level, "word": T("v_" + level), "items": items, "early": early, "actions": actions}
 
 
 def hud_header(st, width, clock, frame=0):
@@ -9433,6 +9448,7 @@ main { padding:12px 16px; }
 .alert { padding:6px 10px; border-radius:6px; margin:0 0 6px; border-left:4px solid var(--warn);
   background:color-mix(in srgb, var(--warn) 12%, var(--panel)); overflow-wrap:anywhere; }
 .alert.red { border-color:var(--red); background:color-mix(in srgb, var(--red) 14%, var(--panel)); }
+.att .action { margin-top:4px; font-weight:700; }
 .att .schedule { display:flex; flex-wrap:wrap; gap:2px 16px; margin-top:3px; font-size:12px; }
 h2.sec { margin:2px 0 12px; font-size:18px; line-height:1.4; }
 #usage { display:grid; gap:12px; align-items:start; }
@@ -9813,7 +9829,7 @@ function verdictBand(v) {
   box.className = "verdict " + v.level;
   const kids = [el("span", {class: "word"}, (v.level === "ok" ? "● " : "▲ ") + v.word)];
   if (v.items.length) kids.push(el("span", {class: "head"}, v.items[0][1]));
-  if (v.items.length > 1) kids.push(el("a", {href:"#attention"}, t.w_attention + " (" + v.items.length + ")"));
+  if (v.items.length) kids.push(el("a", {href:"#attention"}, t.w_attention + " (" + v.items.length + ")"));
   if (box.textContent !== kids.map(k => k.textContent).join("")) box.replaceChildren(...kids);
 }
 let t = {src: {}};
@@ -10197,6 +10213,8 @@ function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放�
     if (event) row.append(el("b", {}, event.name), el("div", {class:"schedule"},
       el("span", {}, fmt(t.w_early, clock(event.eta))), el("span", {class:"muted"}, fmt(t.w_resets, clock(event.reset)))));
     else row.append(message);
+    const action = st.verdict.actions?.[message];
+    if (action) row.append(el("div", {class:"action"}, "→ " + action));
     card.append(row);
   }
   for (const a of st.alerts) if (!items.some(([, msg]) => msg === a.message))
