@@ -312,10 +312,10 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
 ## Dashboards
 
 - `computai` / `--live` (cyber theme) has tabs: **1 overview** (fits one screen: limit gauges, one line per machine, spend, the top alerts and advice), **2 limits**, **3 machines**, **4 local models**, **5 spend**, **6 timeline**; `1`-`6` or `Tab` switch, `q` quits. Limits show what is left by default (`[general] limits = used` flips it). The panels, top to bottom:
-  - **Verdict**: ALL CLEAR, WATCH or ALERT and the worst problem in plain words
+  - **Verdict**: ALL CLEAR, WARNING or ALERT and the worst problem in plain words
     ("Codex weekly limit is used up - resets in 4h43m · +1 more").
   - **LIMITS**: a thick gauge per limit window with its percentage. A white `┃` marks how much of the
-    window has passed, so a bar beyond it is burning faster than time. Under it: "at this pace it runs out
+    window remains. A shorter remaining quota bar indicates faster use. In used mode, the marker shows elapsed time. Under it: "at this pace it runs out
     in 1h20m" or "about 65% by the reset". A subscription with usage but no limit data says how to connect it.
   - **COMPUTE**: a panel per machine (CPU, memory, each GPU, power, inference servers and their models).
     Its data source and age are on the bottom border.
@@ -345,11 +345,12 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
     [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) (an identity check
     before any request reaches you), and will refuse with that reason otherwise. If you set one up by hand, put
     an Access policy in front of it first and point the tunnel at `http://127.0.0.1:8765`.
-- The web page follows the terminal overview: verdict, limits, four tiles (today vs yesterday, this month with each
-  plan's payback and what you will pay, local inference speed, power with a trend line), then a machine table, a
-  usage-mix donut and "needs attention" (alerts first, then advice), with the detailed panels below. Everything
-  comes from the same `dashboard_state()` as the terminal. It has a web manifest and icons, so on a phone opened
-  through `--tailscale` you can "Add to Home Screen" and it opens like an app.
+- On the web, **Overview** shows the main alert, four summary tiles, limits, machines, usage mix and advice.
+  **Compute** opens the machine, local model and cloud details. **Spend** separates the expected bill from
+  usage at API prices. Bookmark any view or use the browser's Back button. The alert count opens the list
+  on Overview. During a connection failure, the page keeps the last sample with its timestamp and lets you retry.
+  All three views use the terminal's `dashboard_state()`. The web manifest and icons support Add to Home Screen
+  when you open the dashboard over HTTPS through `--tailscale`.
 - `/metrics`: gauges prefixed `computai_` (month cost and tokens per source, limit use, machine
   CPU/GPU/power, cloud price and GPU use, forecast, alerts by kind).
 - `--report --html FILE`: a single HTML file you can keep or send.
