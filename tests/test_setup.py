@@ -135,6 +135,17 @@ class Doctor(unittest.TestCase):
         self.assertEqual(text.count("Claude Code\n"), 1)                      # 同一類只出現一次
         self.assertIn("thing(s) to set up", text)
 
+    def test_live_watts_need_a_second_sample(self):
+        os.environ["COMPUTAI_FAKE_NOW"] = "1790000000"
+        self.m.set_lang("en")
+        for ts, pending in [(1790000000, True), (1789999940, False)]:
+            self.db.execute("INSERT INTO samples (machine, ts, power_w) VALUES ('mac', ?, 0)", (ts,))
+            items = self.m.doctor(self.db, sample=False)
+            tips = [x for x in items if "kWh pending" in x["text"]]
+            self.assertEqual(bool(tips), pending)
+            if pending:
+                self.assertEqual(tips[0]["fix"], "computai --web")
+
     def test_tips_are_counted_separately_from_required_setup(self):
         self.m.set_lang("en")
         item = dict(area="claude", level="tip", text="no logs", fix="")
