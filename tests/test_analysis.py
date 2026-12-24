@@ -194,7 +194,16 @@ class Plans(unittest.TestCase):
         self.assertNotIn("not a full", text() + self.report([sim()]))
         self.assertEqual([self.m.readings_text(n, sec) for n, sec in ((1, 0), (3, 20), (3, 60))],
                          ["1 reading", "3 readings within a minute", "3 readings over 1m"])
-        self.assertFalse(self.m.plan_basis_full(dict(sim(), reading_seconds=30 * 86400 - 1)))
+        for days in (30, 7):
+            edge = days * 86400 - 6 * 3600
+            self.assertEqual([self.m.spans_window(x, days) for x in (edge - 1, edge)], [False, True])
+
+    def test_regular_readings_count_as_a_full_window(self):
+        t = 90 * 86400 + 1234
+        self.m.add_limits(self.db, [dict(source="claude", name="week", ts=t - i * 2700, used_percent=30.0 + i % 5,
+                                         window_minutes=10080) for i in range(60 * 32)])
+        self.assertIn("30-day peak 34%", next(x["text"] for x in self.m.insights(self.db, t=t)))
+        self.assertNotIn("not a full", self.m.weekly(self.db, t))
 
     def test_reports_survive_encodings_without_the_decorative_signs(self):
         sb = helpers.Sandbox()

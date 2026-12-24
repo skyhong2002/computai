@@ -4544,8 +4544,13 @@ PLAN_DAYS = 30        # 方案檢查往回看幾天的額度讀數
 
 
 def plan_basis_full(r):
-    """只有首末讀數跨足完整視窗才能省略短期取樣提醒。"""
-    return r.get("reading_seconds", 0) >= PLAN_DAYS * 86400
+    """首末讀數幾乎跨滿整個視窗（差不到 6 小時）才能省略短期取樣提醒。"""
+    return spans_window(r.get("reading_seconds", 0), PLAN_DAYS)
+
+
+def spans_window(seconds, days):
+    """讀數幾分鐘到幾小時一筆，很少剛好落在視窗起點；差不到 6 小時就算涵蓋了整個視窗。"""
+    return seconds >= days * 86400 - 6 * 3600
 
 
 def readings_text(n, seconds):
@@ -11072,7 +11077,7 @@ def weekly(db, t=None):
     if peaks:
         span = max(r["b"] for r in peaks) - min(r["a"] for r in peaks)
         lines.append("- " + T("wk_peaks") + ", ".join("%s %s %s" % (r["source"], r["name"], T("wk_pct") % r["p"]) for r in peaks) +
-                     T("wk_basis" if span >= 7 * 86400 else "wk_basis_short") % readings_text(
+                     T("wk_basis" if spans_window(span, 7) else "wk_basis_short") % readings_text(
                          sum(r["n"] for r in peaks), span))
     energy = machine_report(db, start, end)
     if energy:
