@@ -28,7 +28,7 @@ class Line(unittest.TestCase):
         r = self.sb.run("--line", **self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
         # 5 小時視窗在 NOW 之前就重置了（0%），每週視窗最後一筆是 10%
-        self.assertEqual(r.stdout.strip(), "Codex week 90% left (seen 11d14h ago)｜today $0.0")
+        self.assertEqual(r.stdout.strip(), "Codex week 90% left (seen 11d14h ago)｜API value today $0.00")
 
     def test_statusline_records_claude_limits(self):
         r = self.statusline("max.json")
@@ -64,7 +64,15 @@ class Line(unittest.TestCase):
     def test_high_usage_shows_countdown(self):
         m = helpers.load()
         info = {"limits": [{"label": "Codex", "used_percent": 97.0, "resets_in": 7200}], "today_usd": 123.4}
-        self.assertEqual(m.render_line(info, " | "), "Codex 3% left (2h00m) | today $123")
+        self.assertEqual(m.render_line(info, " | "), "Codex 3% left (2h00m) | API value today $123.40")
+
+    def test_today_is_labelled_as_api_value_and_keeps_cents(self):
+        m = helpers.load()
+        for lang, word in (("en", "API value today "), ("zh", "今天 API 等值 ")):
+            m.set_lang(lang)
+            for usd, text in ((0, "$0.00"), (9.38, "$9.38"), (99.999, "$100.00"), (1234.5, "$1,234.50")):
+                self.assertEqual(m.render_line({"limits": [], "today_usd": usd}), word + text)
+        self.assertEqual(json.loads(self.sb.run("--line", "--json", **self.env).stdout)["today_usd"], 0)     # JSON 還是數字
 
 
 if __name__ == "__main__":

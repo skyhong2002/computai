@@ -4890,8 +4890,7 @@ def render_line(info, sep="\uff5c"):
         elif p["used_percent"] >= 90 and p["resets_in"] is not None:
             txt += " (%s)" % fmt_dur(p["resets_in"])
         out.append(txt)
-    v = info["today_usd"]
-    out.append(T("line_today") % (("%.1f" % v) if v < 100 else "%d" % round(v)))
+    out.append(T("line_today") % format(info["today_usd"], ",.2f"))
     return sep.join(out)
 
 
@@ -6479,7 +6478,7 @@ UI = {
         "kwh_month": "%.2f kWh this month, AI %s", "busy": "busy", "idle": "idle",
         "no_model": "no model loaded", "rate": "%d req/5m, %s tok/s", "rate_tok": "%s tok/s",
         "no_server": "no inference server found", "usage": "AI SUBSCRIPTIONS & SPEND", "api_equiv": "API value is for comparison only",
-        "resets": "resets in %s", "d14": "last 14 days", "today_x": "today %s", "line_today": "today $%s", "tok_req": "%s tokens, %s requests", "tok_only": "%s tokens",
+        "resets": "resets in %s", "d14": "last 14 days", "today_x": "today %s", "line_today": "API value today $%s", "tok_req": "%s tokens, %s requests", "tok_only": "%s tokens",
         "no_usage": "no usage this month yet",
         "no_logs": "no Claude Code or Codex logs found yet (looked in %s); use either one and it shows up here",
         "today": "today", "month": "month",
@@ -6818,7 +6817,7 @@ UI = {
         "kwh_month": "本月 %.2f 度，AI 佔 %s", "busy": "推論中", "idle": "閒置",
         "no_model": "沒有載入模型", "rate": "5 分鐘 %d 個請求，%s tok/s", "rate_tok": "%s tok/s",
         "no_server": "沒有找到推論服務", "usage": "AI 訂閱與花費", "api_equiv": "API 等值僅供比較",
-        "resets": "%s 後重置", "d14": "近 14 天", "today_x": "今天 %s", "line_today": "今天 $%s", "tok_req": "%s token、%s 個請求", "tok_only": "%s token",
+        "resets": "%s 後重置", "d14": "近 14 天", "today_x": "今天 %s", "line_today": "今天 API 等值 $%s", "tok_req": "%s token、%s 個請求", "tok_only": "%s token",
         "no_usage": "這個月還沒有用量",
         "no_logs": "還沒找到 Claude Code 或 Codex 的 log（看了 %s）；用過其中一個，這裡就會出現",
         "today": "今天", "month": "本月",
