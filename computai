@@ -8436,14 +8436,14 @@ def machine_gauges(m):
     """機器分頁每台上面一排小錶盤：CPU、GPU、記憶體、功耗。"""
     small = lambda frac, col, value, name: labeled_dial(frac, 16, 8, col, value, name)
     gpus = m.get("gpus") or []
-    mem = (100.0 * (m["mem_used"] or 0) / m["mem_total"]) if m.get("mem_total") else 0
+    mem = 100.0 * m["mem_used"] / m["mem_total"] if m.get("mem_total") and m.get("mem_used") is not None else None
     mg = MAG   # 錶盤一律白，只有記憶體快滿才變色
     ds = []
     if m["cpu_pct"] is not None:
         ds.append(small(m["cpu_pct"] / 100.0, CYAN, m["cpu_pct"], "CPU"))
     if gpus and m["gpu_util"] is not None:
         ds.append(small(m["gpu_util"] / 100.0, mg, m["gpu_util"], "GPU"))
-    if m.get("mem_total"):
+    if mem is not None:
         ds.append(small(mem / 100.0, MAG if mem < 90 else AMBER, mem, "MEM"))
     if m["power_w"] is not None:
         # A host wattage reading has no universal upper bound.
@@ -8918,7 +8918,7 @@ def render_mission(st, width, height, frame):
     rows_ = [dim(cell(T("h_state"), 9) + cell(T("h_node"), namew + 1) + num("CPU") + num("GPU") +
                  num(T("h_mem")) + cell("  W", 5) + T("h_model"))]
     for m in ms:
-        mem = (100.0 * (m["mem_used"] or 0) / m["mem_total"]) if m.get("mem_total") else None
+        mem = 100.0 * m["mem_used"] / m["mem_total"] if m.get("mem_total") and m.get("mem_used") is not None else None
         busy = m["ai_active"] or (m["recent"]["tok_s"] or 0) > 0
         st_ = rgb(GREEN, cell(spinner() + " " + T("busy"), 9)) if busy else cell(sym("\u25cb ", "o ") + T("idle"), 9)
         if m.get("stale"):
