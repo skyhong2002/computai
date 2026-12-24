@@ -9933,9 +9933,14 @@ function verdictBand(v) {
   const kids = [el("span", {class: "word"}, (v.level === "ok" ? "● " : "▲ ") + v.word)];
   if (v.items.length) kids.push(el("span", {class: "head"}, v.items[0][1]));
   if (v.items.length) kids.push(el("a", {href:"#attention"}, t.w_attention + " (" + v.items.length + ")"));
-  const spoken = v.word + (v.items.length ? ": " + v.items[0][1] : "");   // 總覽藏起來時也要唸得到新警示
-  if ($("#announce").textContent !== spoken) $("#announce").textContent = spoken;
   if (box.textContent !== kids.map(k => k.textContent).join("")) box.replaceChildren(...kids);
+}
+function announce(v, empty) {   // 三個分頁都唸得到。只在警示增減或換了內容時唸，倒數和百分比變動不重複唸
+  const key = empty ? "empty" : [v.word, ...v.items.map(i => i[1].replace(/\b(\d+[dhms]?)+/g, ""))].join("\n");
+  const box = $("#announce");
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.textContent = empty ? t.w_no_usage : v.word + (v.items.length ? ": " + v.items[0][1] + ". " + t.w_attention + " (" + v.items.length + ")" : "");
 }
 let t = {src: {}};
 const fmt = (s, ...a) => { let i = 0; return s.replace(/%%|%(\.\d)?[sdf]/g, (m, p) => { if (m === "%%") return "%"; const v = a[i++]; return p && typeof v === "number" ? v.toFixed(+p.slice(1)) : String(v); }); };
@@ -10426,6 +10431,7 @@ function render(st) {
   $("#notice").hidden = true;
   if (st.verdict) {
     verdictBand(st.verdict);
+    announce(st.verdict, empty);
     const count = st.verdict.items.length;
     $("#notice").textContent = count ? "▲ " + count : "";
     $("#notice").className = "lv-" + st.verdict.level;
