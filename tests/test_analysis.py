@@ -1,5 +1,8 @@
+import io
 import json
 import os
+import subprocess
+import sys
 import unittest
 
 from tests import helpers
@@ -192,6 +195,22 @@ class Plans(unittest.TestCase):
         self.assertEqual([self.m.readings_text(n, sec) for n, sec in ((1, 0), (3, 20), (3, 60))],
                          ["1 reading", "3 readings within a minute", "3 readings over 1m"])
         self.assertFalse(self.m.plan_basis_full(dict(sim(), reading_seconds=30 * 86400 - 1)))
+
+    def test_reports_survive_encodings_without_the_decorative_signs(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        for enc in ("ascii", "cp932", "cp437", "cp1251"):
+            for flag in ("--analyze", "--weekly", "--report", "--summary"):
+                r = subprocess.run([sys.executable, helpers.SCRIPT, flag], stdin=subprocess.DEVNULL, capture_output=True,
+                                   env=sb.env(PYTHONIOENCODING=enc, COMPUTAI_LANG="en"), timeout=30)
+                self.assertEqual(r.returncode, 0, (enc, flag, r.stderr))
+                r.stdout.decode(enc)
+        for enc, want in (("ascii", "a | b x 2 ?"), ("cp1252", "a \u00b7 b \u00d7 2 ?"), ("utf-8", "a \u00b7 b \u00d7 2 \u8a9e")):
+            out = io.TextIOWrapper(io.BytesIO(), encoding=enc)
+            self.m.tolerate_encoding(out)
+            out.write("a \u00b7 b \u00d7 2 \u8a9e")
+            out.flush()
+            self.assertEqual(out.buffer.getvalue().decode(enc), want)
 
     def test_margin_is_not_exhaustion(self):
         t = 40 * 86400

@@ -18,6 +18,7 @@ Python 3.8+, standard library only. Remote machines only need SSH and sh.
 __version__ = "0.1.0-beta.1"
 
 import argparse
+import codecs
 import datetime
 import json
 import math
@@ -14213,6 +14214,22 @@ def pick_range(args):
     return month_range(args.month or None)
 
 
+PLAIN_SIGNS = {"\u00b7": "|", "\u00d7": "x", "\u2014": "-", "\u2013": "-", "\u2248": "~", "\u2192": ">", "\u2026": "...", "\u2019": "'"}
+
+
+def plain_signs(e):
+    """輸出編碼（cp932、cp437、LANG=C）寫不出來的字元換成相近的 ASCII，其餘寫 ?，不讓整份報表中斷。"""
+    if not isinstance(e, UnicodeEncodeError):
+        raise e
+    return "".join(PLAIN_SIGNS.get(c, "?") for c in e.object[e.start:e.end]), e.end
+
+
+def tolerate_encoding(stream):
+    if hasattr(stream, "reconfigure"):
+        codecs.register_error("computai-plain", plain_signs)
+        stream.reconfigure(errors="computai-plain")
+
+
 def emit(obj, text, as_json):
     if as_json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))   # JSON 會把控制字元跳脫掉
@@ -14226,6 +14243,8 @@ def main(argv=None):
     global _card_style_flag
     args = parse_args(argv)
     _card_style_flag = args.card_style
+    if not (args.json or args.mcp):      # 給程式讀的輸出不改字
+        tolerate_encoding(sys.stdout)
     if args.paths:
         print("config: " + config_dir())
         print("ledger: " + data_dir())
