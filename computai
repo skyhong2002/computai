@@ -14223,7 +14223,7 @@ def pick_range(args):
     return month_range(args.month or None)
 
 
-PLAIN_SIGNS = {"\u00b7": "|", "\u00d7": "x", "\u2014": "-", "\u2013": "-", "\u2248": "~", "\u2192": ">", "\u2026": "...", "\u2019": "'"}
+PLAIN_SIGNS = {"\uff5c": "|", "\u00b7": "|", "\u00d7": "x", "\u2014": "-", "\u2013": "-", "\u2248": "~", "\u2192": ">", "\u2026": "...", "\u2019": "'"}
 
 
 def plain_signs(e):
@@ -14237,6 +14237,17 @@ def tolerate_encoding(stream):
     if hasattr(stream, "reconfigure"):
         codecs.register_error("computai-plain", plain_signs)
         stream.reconfigure(errors="computai-plain")
+
+
+def write_data(text):
+    """給程式或檔案讀的內容（用量匯出、SVG）一律寫 UTF-8：字元不能被替換，不然不同專案會併成同一個名字。"""
+    raw = getattr(sys.stdout, "buffer", None)
+    if raw is None:
+        sys.stdout.write(text)
+        return
+    sys.stdout.flush()
+    raw.write(text.encode("utf-8"))
+    raw.flush()
 
 
 def emit(obj, text, as_json):
@@ -14424,7 +14435,7 @@ def run(args, db):
         except ValueError:
             raise SystemExit("computai: --export-usage takes an epoch second, got %r" % args.export_usage)
         text, _n = export_usage(db, since=since)
-        sys.stdout.write(text)
+        write_data(text)
         return 0
     if args.claude_limits:
         rows = claude_account_limits()
@@ -14601,7 +14612,7 @@ def run(args, db):
         elif args.json:
             emit(c, "", True)
         else:
-            sys.stdout.write(render_card_svg(c, args.card_theme, card_settings()["handle"], lang=card_settings()["lang"], style=args_style(card_settings()), colors=card_settings()["colors"], credit=card_settings()["credit"]))
+            write_data(render_card_svg(c, args.card_theme, card_settings()["handle"], lang=card_settings()["lang"], style=args_style(card_settings()), colors=card_settings()["colors"], credit=card_settings()["credit"]))
         return 0
     if args.recap is not None:
         if not args.no_sync:

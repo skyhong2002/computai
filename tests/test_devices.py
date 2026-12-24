@@ -1,6 +1,10 @@
+import json
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 from tests import helpers
@@ -102,6 +106,24 @@ class SharedFolder(unittest.TestCase):
 
 
 class ExportCommand(unittest.TestCase):
+    def test_piped_data_is_utf8_whatever_the_locale(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        os.makedirs(sb.data)
+        m = helpers.load()
+        db = m.open_ledger(os.path.join(sb.data, "ledger.sqlite"))
+        m.add_usage(db, [dict(source="claude", uid=p, ts=int(time.time()) - 60, model="claude-opus-5-5", project="/p/" + p, output=5)
+                         for p in ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59")])
+        db.commit()
+        db.close()
+        for enc in ("ascii", "latin-1", "cp932"):
+            for flags, words in ((("--export-usage",), ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59")), (("--card",), ("\u30a8\u30fc",))):
+                r = subprocess.run([sys.executable, helpers.SCRIPT, *flags, "--no-sync"], stdin=subprocess.DEVNULL, capture_output=True,
+                                   env=sb.env(PYTHONIOENCODING=enc), timeout=30)
+                self.assertEqual(r.returncode, 0, (enc, flags, r.stderr))
+                for word in words:
+                    self.assertTrue(word in r.stdout.decode("utf-8") or json.dumps(word)[1:-1] in r.stdout.decode("utf-8"), (enc, flags))
+
     def test_export_usage_round_trip(self):
         sb = helpers.Sandbox()
         self.addCleanup(sb.close)
