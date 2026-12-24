@@ -12262,11 +12262,11 @@ def render_wrapped_svg(w):
         pv = w["previous"]
         if pv and pv["tokens_change_pct"] is not None:
             rows.append((T("wr_vs_month" if w["kind"] == "month" else "wr_vs_year"), _sign(pv["tokens_change_pct"])))
-        y = 148
+        y = 142      # 標籤貼著自己的數值，和下一組至少隔兩倍距離
         for label, val in rows:
             a(svg_text(1140, y, val, min(44, 810 // max(1, vlen(val))), fg, anchor="end", weight="700"))
-            a(svg_text(1140, y + 47, label, 36, "#b7c2cc", anchor="end", spacing=2))
-            y += 96
+            a(svg_text(1140, y + 40, label, 34, "#b7c2cc", anchor="end", spacing=2))
+            y += 102
         if w["persona"]:
             a(svg_text(60, 478, persona_short(w["persona"]), 39, cy, weight="700"))
         bars = wrapped_bars(w)

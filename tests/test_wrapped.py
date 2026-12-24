@@ -403,6 +403,20 @@ class WrappedSvg(unittest.TestCase):
         for want in ("2026-09", "Night owl", "02:00", "claude-opus-5-5"):
             self.assertIn(want, svg)
 
+    def test_share_card_labels_sit_closer_to_their_own_value(self):
+        import xml.etree.ElementTree as ET
+        w = self.wrapped()
+        w["previous"] = dict(w["previous"] or {}, tokens_change_pct=12.0)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            right = [(int(x.get("y")), int(x.get("font-size"))) for x in ET.fromstring(self.m.render_wrapped_svg(w)).iter()
+                     if x.tag.endswith("}text") and x.get("x") == "1140"][1:]
+            self.assertEqual(len(right), 8)
+            for (value, _), (label, size), (following, big) in zip(right[::2], right[1::2], right[2::2]):
+                own, other = label - size * .72 - value, following - big * .72 - label      # 看得到的空白
+                self.assertGreaterEqual(other, 1.8 * own)
+            self.assertLess(right[-1][0], 500)          # 不碰到下面的長條圖
+
     def test_escapes_text(self):
         import xml.etree.ElementTree as ET
         self.m.add_usage(self.db, [dict(source="claude", uid="evil", ts=self.m.calendar_ts(2026, 9, 11, 3),
