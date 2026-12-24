@@ -66,6 +66,14 @@ class Line(unittest.TestCase):
         info = {"limits": [{"label": "Codex", "used_percent": 97.0, "resets_in": 7200}], "today_usd": 123.4}
         self.assertEqual(m.render_line(info, " | "), "Codex 3% left (2h00m) | API value today $123.40")
 
+    def test_command_line_follows_the_used_or_left_setting(self):
+        os.makedirs(self.sb.config, exist_ok=True)
+        for view, want in (("used", "10% used"), ("left", "90% left")):
+            with open(os.path.join(self.sb.config, "config.ini"), "w") as f:
+                f.write("[general]\nlimits = %s\n" % view)
+            for flag in ("--line", "--summary"):
+                self.assertIn(want, self.sb.run(flag, **self.env).stdout, (view, flag))
+
     def test_today_is_labelled_as_api_value_and_keeps_cents(self):
         m = helpers.load()
         for lang, word in (("en", "API value today "), ("zh", "今天 API 等值 ")):

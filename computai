@@ -14245,7 +14245,7 @@ def emit(obj, text, as_json):
 
 
 def main(argv=None):
-    global _card_style_flag
+    global _card_style_flag, _limit_view
     args = parse_args(argv)
     _card_style_flag = args.card_style
     if not (args.json or args.mcp):      # 給程式讀的輸出不改字
@@ -14258,6 +14258,7 @@ def main(argv=None):
     if first and not (args.json or args.setup or args.statusline or args.line or args.mcp) and sys.stderr.isatty():
         sys.stderr.write("computai: first run - settings are in %s. Run `computai --setup` to tailor them "
                          "(plans, machines, power), or `computai --doctor` to see what is detected.\n" % config_dir())
+    _limit_view = limit_view()      # 命令列報表和狀態列跟畫面用同一個方向
     db = open_ledger()
     # 給人看的指令才查新版（背景、一天一次）；給程式讀的輸出（--json、statusline、MCP）不碰網路也不多印字
     human = sys.stderr.isatty() and not (args.json or args.statusline or args.line or args.mcp)
