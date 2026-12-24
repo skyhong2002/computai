@@ -225,7 +225,8 @@ OPENAI_ADMIN_KEY = ...
 
 每台機器可以用 `services = 種類:埠, ...` 改要看的服務。兩次取樣之間 token 計數器增加的部分，會記成
 `local` 用量（花費 $0，成本在電費）。Ollama 沒有 metrics，token 數要靠 proxy；但 ComputAI 還是看得出
-Ollama 有沒有在用：每個請求都會把模型的 `expires_at` 往後推。
+Ollama 有沒有在用：每個請求都會把模型的 `expires_at` 往後推。讀不到 token 的模型顯示 `—`（未計量），
+不會寫成 0；合計少了這些模型時，旁邊會註明僅含已計量模型。
 
 **警示**：模型載入後 `idle_alert_minutes` 分鐘都沒活動，會出現「loaded but idle (holding N MB)」。
 

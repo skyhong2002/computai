@@ -10076,7 +10076,7 @@ function usageCard(st) {
     el("span", {}, t.w_chart + " · " + days[0] + " – " + days[days.length - 1]), el("span", {}, fmt(t.w_scale, usd(top)))));
   for (const s of st.sources) {
     const p = s.plan;
-    const what = s.source === "local" ? fmt(t.local_free, tok(s.tokens)) : fmt(s.subscription ? t.worth : t.spent, usd(s.cost_usd));
+    const what = s.source === "local" ? fmt(t.local_free, tok(s.tokens)) + (localCount(st.local || {}, "month").partial ? " · " + t.l_counted_only : "") : fmt(s.subscription ? t.worth : t.spent, usd(s.cost_usd));
     const box = el("div", {class:"src"}, el("div", {class:"top"}, el("b", {}, t.src[s.source] || s.source),
       el("span", {class:"cost"}, what)));
     if (p) box.append(el("div", {class:"plan"}, fmt(t.plan_fee, usd(p.fee_in_range), p.name),
@@ -10104,6 +10104,11 @@ function usageCard(st) {
   return card;
 }
 
+function localCount(lo, period) {   // 本地 token 合計：一個模型都數不到就是破折號，不寫 0
+  const seen = (lo.rows || []).map(r => r[period + "_measured"] !== false), total = lo[period + "_tokens"];
+  const known = total > 0 || seen.some(Boolean);
+  return {text: known ? tok(total) : "—", partial: known && !seen.every(Boolean), all: known && seen.every(Boolean)};
+}
 function localCard(st) {   // 本地模型：每個模型一列，狀態、現在多快、今天、本月、照 API 價格值多少
   const lo = st.local || {};
   if (!(lo.rows || []).length) return null;
@@ -10111,16 +10116,18 @@ function localCard(st) {   // 本地模型：每個模型一列，狀態、現�
   const rows = lo.rows.map((r) => el("tr", {}, el("td", {}, el("b", {}, r.model)), el("td", {}, r.machine),
     el("td", {class: r.stale ? "lv-warn" : r.busy ? "lv-ok" : ""}, r.stale ? "! " + t.w_stale : r.busy ? "● " + t.busy : "○ " + t.idle),
     el("td", {class: r.tok_s ? "lv-ok num" : "muted num"}, r.tok_s ? Math.round(r.tok_s) + " tok/s" : "—"),
-    el("td", {class: "num"}, tok(r.today_tokens)), el("td", {class: "num"}, tok(r.month_tokens)),
+    ...["today", "month"].map(p => r[p + "_measured"] === false ? el("td", {class: "num muted", title: t.l_uncounted, "aria-label": t.l_uncounted}, "—") :
+      el("td", {class: "num"}, tok(r[p + "_tokens"]))),
     el("td", {class: "num muted"}, r.api_usd ? "≈ " + usd(r.api_usd) : "")));
-  const sum = fmt(t.l_sum, tok(lo.today_tokens), tok(lo.month_tokens)) +
+  const today = localCount(lo, "today"), month = localCount(lo, "month");
+  const sum = fmt(t.l_sum, today.text, month.text) +
     (lo.api_usd ? (lo.power_usd == null ? " · " + fmt(t.w_no_cost, usd(lo.api_usd)) :
       fmt(t.l_worth, usd(lo.api_usd), usd(lo.power_usd))) : "");
   return el("div", {class: "card"}, FLAT() ? hd(t.l_title, busy ? el("span", {class:"online"}, fmt(t.h_busy, busy)) : null, busy ? "ok" : null) : el("h3", {}, t.l_title),
     el("div", {class: "tablewrap"}, el("table", {}, el("thead", {}, el("tr", {},
       ...[t.b_model, t.b_machine, t.l_state, t.l_now, t.l_today, t.l_month, t.api_short].map((h) => el("th", {}, h)))),
       el("tbody", {}, ...rows))),
-    el("div", {style: "margin-top:8px"}, sum), lo.compare ? ft(fmt(t.l_foot, lo.compare)) : null);
+    el("div", {style: "margin-top:8px"}, sum), today.all && month.all ? null : el("div", {class: "muted"}, fmt(t.l_gap, "—")), lo.compare ? ft(fmt(t.l_foot, lo.compare)) : null);
 }
 
 function sampleSource(st, rows, source) {

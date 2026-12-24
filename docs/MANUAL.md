@@ -248,7 +248,8 @@ What is read: CPU use, memory, NVIDIA GPUs (`nvidia-smi`), AMD GPUs (sysfs), App
 Set `services = kind:port, ...` per machine to change the list. Token counters that grow
 between two samples become `local` usage rows (cost $0; their cost is the electricity).
 Ollama has no metrics, so its tokens need the proxy, but ComputAI still notices Ollama
-activity: every request pushes the model's `expires_at` forward.
+activity: every request pushes the model's `expires_at` forward. A model whose tokens cannot be read
+shows `—` (not counted) rather than 0, and totals say when they cover counted models only.
 
 **Alerts**: a model that stays loaded with no activity for `idle_alert_minutes` raises
 "loaded but idle (holding N MB)".
