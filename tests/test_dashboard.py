@@ -567,6 +567,18 @@ class Dashboard(unittest.TestCase):
             self.assertEqual((self.m.T("v_warn"), self.m.T("h_warn")), (word, word))
             self.assertEqual(self.m.verdict(self.st)["word"], word)
 
+    def test_small_shares_and_missing_readings_are_not_zero(self):
+        self.m.set_lang("en")
+        self.assertEqual([self.m.fee_pct({"value_ratio": round(x, 2), "fee_ratio": x}) for x in (0, .001, .006, .78)],
+                         ["0%", "<1%", "<1%", "78%"])
+        self.assertEqual(self.m.fee_pct({"value_ratio": 0.2}), "20%")          # 舊資料沒有 fee_ratio
+        blind = dict(self.st["machines"][0], mem_used=None, mem_total=16000)
+        self.assertNotIn("MEM", "\n".join("".join(x) for x in self.m.machine_gauges(blind)))
+        self.assertTrue(self.m.render_live(dict(self.st, machines=[blind]), 112, height=40, theme_name="cyber", view="overview"))
+        row = {"who": "a", "month": "2026-09", "sources": {}, "total_cost_usd": 0, "energy_measured": True}
+        for kwh in ({}, {"kwh": None}):
+            self.assertIn("0.00", self.m.render_lab([dict(row, **kwh)], dict(row, who="Total", **kwh), []))
+
     def test_hypothetical_savings_are_separate_from_actual_value(self):
         self.m.set_lang("en")
         row = dict(model="q", machine="mac", busy=False, tok_s=0, today_tokens=10, month_tokens=20, api_usd=0.2)
