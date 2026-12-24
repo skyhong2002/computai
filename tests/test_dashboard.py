@@ -546,7 +546,7 @@ class Dashboard(unittest.TestCase):
     def test_static_numbers_use_plain_signs_and_units(self):
         self.m.set_lang("en")
         st = dict(self.st, today_usd=9.38, limits=[dict(self.quotas()[0], used_percent=64)])
-        page = self.m.render_live(st, 112, theme_name="cyber")
+        page = self.m.render_live(st, 112, height=40, theme_name="cyber", view="overview")
         for text, unit in (("36%", ""), ("$9.38", "")):
             for row in self.m.big_num(text, unit):
                 self.assertIn(row.strip(), page)
@@ -555,7 +555,7 @@ class Dashboard(unittest.TestCase):
         page = self.m.render_live(st, 112, ascii_=True, theme_name="cyber")
         self.assertRegex(page, r"\| 36% ")                                        # ASCII 直接寫數字，不用 # 拼
         self.assertIn("$9.38", page)
-        long = self.m.render_live(dict(st, today_usd=123456789.0), 60, theme_name="cyber")
+        long = self.m.render_live(dict(st, today_usd=123456789.0), 60, height=40, theme_name="cyber", view="overview")
         self.assertIn(" $123,456,789 ", long)                                     # 大字放不下就寫一般數字
 
     def test_tile_never_cuts_a_digit_off_a_large_bill(self):

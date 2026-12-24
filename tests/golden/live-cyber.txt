@@ -2,13 +2,13 @@
  [WARNING] Codex weekly limit has only 7% left - resets in 8h20m
 
 ╭─ LIMITS ─────────────────────────────────────────────────────────────────────── 1 nearly used up ╮
-│  Codex weekly limit LEFT      Claude Code 5-hour limit LEFT   TODAY'S USAGE VALUE                │
-│  ▀▀▀▀█                        █▀▀▀▀ ▄▀▀▀▄                     $  ▄█    ▄█      █▀▀▀▀ ▄▀▀▀▄       │
-│    ▄▀                         ▀▀▀▀▄ ▀▄▄▄▀                         █     █      ▀▀▀▀▄ █   █       │
-│   █                           ▄   █ █   █                         █     █   ▄▄ ▄   █ █   █       │
-│   ▀    %                       ▀▀▀   ▀▀▀  %                      ▀▀▀   ▀▀▀  ▀▀  ▀▀▀   ▀▀▀        │
+│  Codex weekly limit LEFT      Claude Code 5-hour limit LEFT                                      │
+│  ▀▀▀▀█                        █▀▀▀▀ ▄▀▀▀▄                                                        │
+│    ▄▀                         ▀▀▀▀▄ ▀▄▄▄▀                                                        │
+│   █                           ▄   █ █   █                                                        │
+│   ▀    %                       ▀▀▀   ▀▀▀  %                                                      │
 │  █|░░░░░░░░░░░░░░░░░░░░░░░░   ████████████|████░░░░░░░░░░░░                                      │
-│  ~2% left at reset in 8h20m   ~26% left at reset in 2h10m     this month $15.50                  │
+│  ~2% left at reset in 8h20m   ~26% left at reset in 2h10m                                        │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ┃ time left. Shorter bar = faster than time so far.                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

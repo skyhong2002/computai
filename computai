@@ -6717,9 +6717,8 @@ UI = {
         "lg_title": "SPEED AND USAGE", "lg_now": "SPEED NOW", "lg_avg": "average over the last minute",
         "lg_busy": "%d of %d models generating", "lg_month": "TOKENS THIS MONTH", "lg_share": "SHARE OF THIS MONTH'S LOCAL TOKENS", "lg_share_counted": "SHARE OF COUNTED TOKENS THIS MONTH",
         "em_doctor": "check what was found and what still needs setup", "em_sync": "import new usage into the ledger",
-        "t_gen": "generating %s tok/s", "b_linking": "linking logs and machines...", "b_ready": "SYSTEM READY",
-        "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
-        "h_busy": "Machines generating: %d", "h_power": "POWER NOW (W)", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
+        "t_gen": "generating %s tok/s", "b_linking": "linking logs and machines...", "b_ready": "SYSTEM READY", "b_check": "%d TO CHECK",
+        "h_busy": "Machines generating: %d", "h_online": "%d/%d NODES ONLINE", "hud_tag": "AI COMPUTE LEDGER",
         "q_title": "LIMITS", "q_wait": "resets in %s",
         "q_key": "Recent = last hour. Bar shorter than \u2503 = faster than time so far.",
         "q_key_used": "Recent = last hour. Bar longer than \u2503 = faster than time so far.",
@@ -7056,9 +7055,8 @@ UI = {
         "lg_title": "速度與用量", "lg_now": "目前速度", "lg_avg": "最近一分鐘平均",
         "lg_busy": "%d/%d 個模型推論中", "lg_month": "本月 token", "lg_share": "各模型佔本月本地 token", "lg_share_counted": "各模型佔本月已計量 token",
         "em_doctor": "檢查找到哪些資料、還缺什麼設定", "em_sync": "把新的用量匯入帳本",
-        "t_gen": "推論中 %s tok/s", "b_linking": "正在連線 log 和機器…", "b_ready": "系統就緒",
-        "h_today": "今天用量價值", "h_month": "本月 %s", "h_rate": "本地推論 tok/s",
-        "h_busy": "%d 台正在推論", "h_power": "目前功耗 (W)", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
+        "t_gen": "推論中 %s tok/s", "b_linking": "正在連線 log 和機器…", "b_ready": "系統就緒", "b_check": "%d 件待處理",
+        "h_busy": "%d 台正在推論", "h_online": "%d/%d 台在線", "hud_tag": "AI 算力總帳",
         "q_title": "額度", "q_wait": "%s 後重置",
         "q_key": "近期＝最近一小時。長條比 \u2503 短＝累計用得比時間快",
         "q_key_used": "近期＝最近一小時。長條比 \u2503 長＝累計用得比時間快",
@@ -7498,8 +7496,8 @@ def side_by_side_many(blocks, gap):
 
 
 def hero_panel(st, width, frame=0):
-    """[01] 最上面的大字讀數：每個額度一格（大字百分比、粗量表、速度），加上今天的用量價值和本地推論速度。
-    最重要的數字最大——這是整個畫面的主角。"""
+    """[01] 最上面的大字讀數：每個額度一格（大字百分比、粗量表、速度）。最重要的數字最大——這是整個畫面的主角。
+    只放額度：今天的金額在花費區（value_line），推論速度和功耗在算力區。"""
     tiles = []
     limits = sorted(st["limits"], key=limit_priority)
     tw = 26
@@ -7514,24 +7512,7 @@ def hero_panel(st, width, frame=0):
         w = max(tw, max(vlen(x) for x in big), vlen(label) + vlen(state))   # 標籤要放得下，不要切成「…limit L」
         tiles.append([dim(cell(label, w - vlen(state)) ) + state] + big +
                      [limit_gauge(r, w)] + wrap_colored(note, w))
-    today = big_num(fmt_usd(st["today_usd"]), color=CYAN)
-    if max(vlen(x) for x in today) > width - 6:   # 金額太長：寫一般粗體字，不要切掉位數
-        today = ["", bold(rgb(CYAN, fmt_usd(st["today_usd"]))), "", ""]
-    tiles.append([dim(T("h_today"))] + today + [""] +
-                 [dim(T("h_month") % fmt_usd(st["total_cost_usd"]))])
-    rate = sum(m["recent"]["tok_s"] for m in st["machines"])
-    busy = [m for m in st["machines"] if m["ai_active"]]
-    if rate:
-        spin = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f"[frame % 10] if not _ascii else "*"
-        tiles.append([dim(T("h_rate"))] + big_num("%d" % round(rate), "tok/s", GREEN) + [""] +
-                     [rgb(GREEN, spin + " " + T("h_busy") % len(busy))])
-    elif st["machines"]:
-        watts = sum(m["power_w"] or 0 for m in st["machines"])
-        tiles.append([dim(T("h_power"))] + big_num("%d" % round(watts), "W") + [""] +
-                     [dim(T("machine_1") if len(st["machines"]) == 1 else T("machines_n") % len(st["machines"]))])
-    main, extra = tiles[:len(limits) + 1], tiles[len(limits) + 1:]
-    fits = sum(max(vlen(x) for x in t) + 3 for t in main + extra) <= width - 4
-    lines = [" " + x for x in hud_tiles(main + (extra if fits else []), width - 4)]  # 次要的格子放得下才放
+    lines = [" " + x for x in hud_tiles(tiles, width - 4)] if tiles else []
     have = {r["source"] for r in limits}
     for x in st["sources"]:
         if x["source"] in SUBSCRIPTION_SOURCES and x["source"] not in have:
@@ -7539,7 +7520,7 @@ def hero_panel(st, width, frame=0):
             for i, ln in enumerate(wrap(unlinked_hint(x["source"]), max(20, width - vlen(name) - 6))):
                 lines.append(" %s  %s" % (bold(name) if i == 0 else " " * vlen(name), dim(ln)))
     if not limits and not any(x["source"] in SUBSCRIPTION_SOURCES for x in st["sources"]):   # 一個額度都沒有：說怎麼接
-        lines += [""] + [" " + dim(ln) for ln in wrap(T("q_none"), max(20, width - 6))]
+        lines += [" " + dim(ln) for ln in wrap(T("q_none"), max(20, width - 6))]
     state, level = limits_state(limits)
     foot = dim(T("q_foot" if _limit_view == "left" else "q_foot_used").replace("\u2503", sym("\u2503", "|"))) if any(r.get("elapsed_pct") is not None for r in limits) else ""
     return panel(ptitle(1, T("q_title")), state, lines, width, 0, foot=foot, level=level)
