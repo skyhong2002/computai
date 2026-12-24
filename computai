@@ -9438,6 +9438,7 @@ WEB_HTML = """<!doctype html>
   <div class="brand"><b>COMPUTAI</b><span id="tagline">where your compute and AI money goes</span></div>
   <a id="notice" href="#attention" hidden></a>
   <div id="clock"></div>
+  <div id="announce" class="sr" aria-live="polite"></div>
   <nav hidden>
     <a href="#verdict"></a><a href="#h-compute"></a><a href="#h-usage"></a>
   </nav>
@@ -9447,7 +9448,7 @@ WEB_HTML = """<!doctype html>
 <main hidden>
   <section id="start" class="card" hidden></section>
   <div id="overview" hidden>
-    <section id="verdict" tabindex="-1" class="verdict" aria-live="polite"></section>
+    <section id="verdict" tabindex="-1" class="verdict"></section>
     <div id="line"></div>
     <div id="tiles" class="tiles"></div>
     <section id="quota" class="card quota" hidden>
@@ -9503,6 +9504,7 @@ header { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding
 header:has(#notice:not([hidden])) #tagline { display:none; }
 @media (max-width:420px) { header { column-gap:6px; } #clock { font-size:12px; } }
 [hidden] { display:none !important; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 header { position:sticky; top:0; z-index:2; background:var(--bg); }
 header, main, footer { max-width:1520px; margin:auto; }
 #clock { margin-left:auto; font-variant-numeric:tabular-nums; }
@@ -9931,6 +9933,8 @@ function verdictBand(v) {
   const kids = [el("span", {class: "word"}, (v.level === "ok" ? "● " : "▲ ") + v.word)];
   if (v.items.length) kids.push(el("span", {class: "head"}, v.items[0][1]));
   if (v.items.length) kids.push(el("a", {href:"#attention"}, t.w_attention + " (" + v.items.length + ")"));
+  const spoken = v.word + (v.items.length ? ": " + v.items[0][1] : "");   // 總覽藏起來時也要唸得到新警示
+  if ($("#announce").textContent !== spoken) $("#announce").textContent = spoken;
   if (box.textContent !== kids.map(k => k.textContent).join("")) box.replaceChildren(...kids);
 }
 let t = {src: {}};
