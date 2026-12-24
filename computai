@@ -9936,7 +9936,8 @@ function verdictBand(v) {
   if (box.textContent !== kids.map(k => k.textContent).join("")) box.replaceChildren(...kids);
 }
 function announce(v, empty) {   // 三個分頁都唸得到。只在警示增減或換了內容時唸，倒數和百分比變動不重複唸
-  const key = empty ? "empty" : [v.word, ...v.items.map(i => i[1].replace(/\b(\d+[dhms]?)+/g, ""))].join("\n");
+  const live = /(?:\d+[dhms])+(?![\w.-])|\d+(?:\.\d+)?%|\$[\d.,]+/g;   // 只略過時間、百分比和金額，機器名稱裡的數字要留著
+  const key = empty ? "empty " + t.w_no_usage : [v.word, ...v.items.map(i => i[1].replace(live, "")).sort()].join("\n");
   const box = $("#announce");
   if (box.dataset.key === key) return;
   box.dataset.key = key;
