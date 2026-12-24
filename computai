@@ -1433,13 +1433,13 @@ def export_usage(db, since=0, t=None):
     t = now() if t is None else t
     head = {"computai_export": 1, "device": dev, "name": name, "written": int(t), "version": __version__,
             "cols": list(EXPORT_COLS)}
-    lines = [json.dumps(head, ensure_ascii=False)]
+    lines = [json.dumps(head)]      # 全部跳脫成 ASCII：接收端用什麼編碼、名字裡有沒有 U+2028 都讀得回來
     q = ("SELECT %s FROM usage WHERE device = '' AND source IN (%s) AND ts >= ? ORDER BY ts"
          % (", ".join(EXPORT_COLS), ",".join("?" * len(EXPORT_SOURCES))))
     for r in db.execute(q, EXPORT_SOURCES + (int(since),)):
         row = [r[c] for c in EXPORT_COLS]
         row[4] = os.path.basename((row[4] or "").rstrip("/\\"))[:120]
-        lines.append(json.dumps(row, ensure_ascii=False, separators=(",", ":")))
+        lines.append(json.dumps(row, separators=(",", ":")))
     return "\n".join(lines) + "\n", len(lines) - 1
 
 

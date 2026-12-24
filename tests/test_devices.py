@@ -113,7 +113,7 @@ class ExportCommand(unittest.TestCase):
         m = helpers.load()
         db = m.open_ledger(os.path.join(sb.data, "ledger.sqlite"))
         m.add_usage(db, [dict(source="claude", uid=p, ts=int(time.time()) - 60, model="claude-opus-5-5", project="/p/" + p, output=5)
-                         for p in ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59")])
+                         for p in ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59", "a\u2028b")])
         db.commit()
         db.close()
         for enc in ("ascii", "latin-1", "cp932"):
@@ -122,7 +122,10 @@ class ExportCommand(unittest.TestCase):
                                    env=sb.env(PYTHONIOENCODING=enc), timeout=30)
                 self.assertEqual(r.returncode, 0, (enc, flags, r.stderr))
                 for word in words:
-                    self.assertTrue(word in r.stdout.decode("utf-8") or json.dumps(word)[1:-1] in r.stdout.decode("utf-8"), (enc, flags))
+                    self.assertIn(word if flags == ("--card",) else json.dumps(word)[1:-1], r.stdout.decode("utf-8"), (enc, flags))
+                if flags != ("--card",):          # 接收端不論用什麼編碼解讀都一樣
+                    names = {row["project"] for row in m.parse_export(r.stdout.decode("ascii"))[1]}
+                    self.assertEqual(names, {"\u5c08\u6848\u7532", "\u5c08\u6848\u4e59", "a\u2028b"})
 
     def test_export_usage_round_trip(self):
         sb = helpers.Sandbox()
