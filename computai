@@ -1929,7 +1929,7 @@ def summary(db, start, end, prices=None, plan_table=None, label=""):
             s["plan_detected"] = detected_plan(db, name)
         if plan:
             fee = plan["usd"] if 27 <= days <= 32 else plan["usd"] * days / 30.44
-            s["plan"] = dict(plan, fee_in_range=round(fee, 2),
+            s["plan"] = dict(plan, fee_in_range=round(fee, 2), fee_ratio=s["cost_usd"] / fee if fee else None,
                              value_ratio=round(s["cost_usd"] / fee, 2) if fee else None)
         out_sources.append(s)
     return {"range": {"start": int(start), "end": int(end), "label": label},
@@ -7733,7 +7733,7 @@ def fee_pct(plan):
     """本月至今的 API 等值佔整月月費幾 %；沒有月費就是 None。"""
     # 回顧的 value_ratio 只保留一位小數，顯示百分比時從金額重算。
     fees = plan.get("subscription_fees_usd")
-    ratio = plan["subscription_usage_usd"] / fees if fees else plan.get("value_ratio")
+    ratio = plan["subscription_usage_usd"] / fees if fees else plan.get("fee_ratio", plan.get("value_ratio"))
     return None if ratio is None else "<1%" if 0 < ratio < 0.01 else "%d%%" % int(100 * ratio + 0.5)
 
 
@@ -10086,7 +10086,7 @@ function usageCard(st) {
     const box = el("div", {class:"src"}, el("div", {class:"top"}, el("b", {}, t.src[s.source] || s.source),
       el("span", {class:"cost"}, what)));
     if (p) box.append(el("div", {class:"plan"}, fmt(t.plan_fee, usd(p.fee_in_range), p.name),
-      p.value_ratio == null ? null : el("span", {class:"muted"}, fmt(t.w_ratio, feePct(p.value_ratio)))));
+      p.value_ratio == null ? null : el("span", {class:"muted"}, fmt(t.w_ratio, feePct(p.fee_ratio ?? p.value_ratio)))));
     else if (s.plan_missing) box.append(el("div", {class:"muted"}, t.plan_unset));
     const series = sources[s.source] || [], peak = Math.max(0, ...series);
     if (peak) {
