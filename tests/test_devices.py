@@ -173,7 +173,7 @@ class Card(unittest.TestCase):
         c = m.card_data(db, "30d", prices={}, plan_table={}, t=t)
         self.assertEqual(c["devices"], 2)
         svg = m.render_card_svg(c, t=t)
-        self.assertIn("2 RIGS", svg)
+        self.assertIn("2 DEVICES", svg)
         self.assertNotIn("secret", svg)
 
 

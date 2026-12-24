@@ -12476,15 +12476,15 @@ CARD_TXT = {
     "en": {"usage": "AI_OPS", "kana": "エージェント稼働ログ", "tokens": "TOKENS", "api": "AT API PRICES",
            "value": "OF PLAN FEES TO DATE", "hours": "AGENT HOURS", "parallel": "PEAK PARALLEL", "run": "LONGEST RUN",
            "cache_hit": "CACHE HIT", "activity": "ACTIVITY // 13W", "less": "LESS", "more": "MORE", "fleet": "TOKEN SHARE", "other": "OTHER",
-           "rank": "RANK", "xp": "XP %d%% > LV.%d", "all": "ALL-TIME %s TOK", "prompts": "PROMPTS", "subagents": "SUBAGENTS",
-           "loadout": "LOADOUT", "streak": "STREAK %dD", "rigs": "%d RIGS", "peak": "PEAK %02d:00", "cache": "EST. CACHE SAVINGS %s AT API RATES",
+           "rank": "RANK", "xp": "XP %d%% > LV.%d", "all": "ALL-TIME %s TOK", "prompts": "REQUESTS", "pulse": "TOKENS PER DAY // 30D", "subagents": "SUBAGENTS",
+           "loadout": "LOADOUT", "streak": "STREAK %dD", "rigs": "%d DEVICES", "peak": "PEAK %02d:00", "cache": "EST. CACHE SAVINGS %s AT API RATES",
            "sync": "SYNC %s", "online": "ONLINE", "none": "NO SIGNAL // NO USAGE YET",
            "30d": "30D", "month": "MONTH", "year": "YEAR", "all_p": "ALL TIME",
            "src": {"claude": "CLAUDE", "codex": "CODEX", "local": "LOCAL", "anthropic": "ANTHROPIC API", "openai": "OPENAI API"}},
     "zh": {"usage": "AI_OPS", "kana": "エージェント稼働ログ", "tokens": "TOKEN", "api": "照 API 價格",
            "value": "至今佔方案費用", "hours": "AGENT 工時", "parallel": "最多同時", "run": "最長連續",
            "cache_hit": "快取命中", "activity": "活動 // 13 週", "less": "少", "more": "多", "fleet": "TOKEN 佔比", "other": "其他",
-           "rank": "等級", "xp": "XP %d%% > LV.%d", "all": "累計 %s TOK", "prompts": "請求", "subagents": "子代理",
+           "rank": "等級", "xp": "XP %d%% > LV.%d", "all": "累計 %s TOK", "prompts": "請求", "pulse": "每日 TOKEN // 近 30 天", "subagents": "子代理",
            "loadout": "裝備", "streak": "連續 %d 天", "rigs": "%d 台裝置", "peak": "高峰 %02d:00", "cache": "快取節省 %s（按 API 價格推估）",
            "sync": "同步 %s", "online": "在線", "none": "沒有訊號 // 還沒有用量",
            "30d": "近 30 天", "month": "本月", "year": "今年", "all_p": "全部",
@@ -12682,6 +12682,7 @@ def render_card_svg(c, theme="dark", handle=None, t=None, lang=None, style="netr
     # 分隔線：近 30 天的脈搏
     pv = c["pulse"]
     pt = max(pv) or 1
+    o.append(text(W - 34, 277, tx["pulse"], 11, p["gray"], anchor="end", spacing=.5))
     pts = " ".join("%.1f,%.1f" % (34 + i * ((W - 68.0) / (len(pv) - 1)), 295 - 13 * v / pt) for i, v in enumerate(pv))
     o.append('<line x1="34" y1="295" x2="%d" y2="295" stroke="%s"/>' % (W - 34, p["frame"]))
     o.append('<polyline class="pl" points="%s" fill="none" stroke="%s" stroke-width="1.5" opacity=".8"/>' % (pts, p["violet"]))

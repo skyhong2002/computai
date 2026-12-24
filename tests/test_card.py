@@ -48,6 +48,16 @@ class Card(unittest.TestCase):
                     if r.tag.endswith("}rect") and r.get("height") == "7" and r.get("y") == "240"]
             self.assertEqual(keys, expected)
 
+    def test_counts_use_dashboard_words_and_the_pulse_has_a_title(self):
+        card = dict(self.card(), devices=3)
+        for lang, words in (("en", ("REQUESTS", "3 DEVICES", "TOKENS PER DAY // 30D")),
+                            ("zh", ("請求", "3 台裝置", "每日 TOKEN // 近 30 天"))):
+            svg = self.m.render_card_svg(card, lang=lang)
+            for word in words:
+                self.assertIn(word, svg)
+            for word in ("PROMPTS", "RIGS"):
+                self.assertNotIn(word, svg)
+
     def test_periods(self):
         sept = 4 * 3100000 + 500000 + 4000
         self.assertEqual(self.card("30d")["tokens"], sept + 1000000)      # 8/20 的那筆還在 30 天內
