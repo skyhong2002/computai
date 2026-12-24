@@ -2,11 +2,11 @@
 
 `computai --line` prints one line such as
 
-    Claude 42%｜Codex 100% (1d0h)｜today $6.9
+    Claude 42%｜Codex 100% (1d0h)｜API value today $6.90
 
 - **Claude / Codex %**: the most used limit window of each subscription. When a window is at 90% or
   more, the time until it resets is shown in brackets. A window whose reset time has passed counts as 0%.
-- **today**: the API-equivalent cost of everything recorded today (local time).
+- **API value today**: the API-equivalent cost of everything recorded today (local time).
 - `--sep " | "` changes the separator, `--json` gives the same data as JSON.
 - `--line` re-reads the logs at most every 30 seconds, so it is cheap to call often.
 

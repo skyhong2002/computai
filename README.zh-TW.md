@@ -85,7 +85,7 @@ computai --discover --add             # 把連得上的機器都加進來，附�
 ```sh
 computai                          # 終端機即時畫面，1–6 切換分頁（含時間軸），j/k 捲動，q 離開
 computai --summary --month        # 這個月；--since 2026-09-01、--by project|day|session
-computai --line                   # Claude 5h 58% left｜Codex week 0% left (1d0h)｜today $6.9
+computai --line                   # Claude 5h 58% left｜Codex week 0% left (1d0h)｜API value today $6.90
 computai --analyze                # 預測、方案建議、快取浪費、電費
 computai --web                    # http://127.0.0.1:8765/（手機排版）和 /metrics
 computai --tailscale              # 同一個網頁，用 Tailscale 安全地開到你自己的手機和電腦（HTTPS）
