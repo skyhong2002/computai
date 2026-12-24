@@ -25,6 +25,7 @@
 │ Codex           $1.10 · monthly fee not set (computai --setup)                         │
 │   last 14 days ▁▁▁▁▁▁▁▁▁▁▁▁▁▂ $0-$10.40  Peak $1.10 on 09-21 · today $1.10 worth       │
 │ Local models   438k tokens · free apart from electricity · ≈ $0.67 at API prices       │
+│                counted models only                                                     │
 ╰────────────────────────────────────────────────────────────────────────────────────────╯
 ╭── ALERTS ─────────────────────────────────────────────────────────────────────────── 1 ╮
 │ ⚠ Codex weekly limit has only 7% left - resets in 8h20m                                │

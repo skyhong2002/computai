@@ -14,7 +14,7 @@
 │     █     █               │ │   █   █ ▄▄ █   █   █      │ │ █   █                     │ │ ▀▀▀█▀     █   █           │
 │    ▀▀▀   ▀▀▀              │ │    ▀▀▀  ▀▀  ▀▀▀   ▀▀▀     │ │  ▀▀▀  tok/s               │ │    ▀  ▀▀▀▀   ▀▀▀ W        │
 │ usage value at API prices │ │ Est. bill $0.01           │ │ ⠋ gpubox · Qwen/Qwen3-32B │ │ ⠉⠒⠢⠤⢄⣀⠤⠤⠒⠊⠉⠒⠢⠤⣀⡠⠤⠔⠒⠉⠑⠒⠤⠤⣀ │
-│ yesterday $0.00           │ │ API value $15.50          │ │ today 438k token          │ │ 0.04 kWh · $0.01          │
+│ yesterday $0.00           │ │ API value $15.50          │ │ today 438k counted        │ │ 0.04 kWh · $0.01          │
 ╰───────────────────────────╯ ╰───────────────────────────╯ ╰───────────────────────────╯ ╰───────────────────────────╯
 ╭─ MACHINES ────────────────────────────────────────────────────── 2/2 ONLINE ╮ ╭─ NEEDS ATTENTION ──────────── 1 OPEN ╮
 │ STATE    MACHINE  CPU   GPU   MEM    W  MODEL                               │ │ WARNING                              │

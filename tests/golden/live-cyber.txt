@@ -38,9 +38,10 @@
 ╭─ LOCAL MODELS ─────────────────────────────────────────────────────────── Machines generating: 1 ╮
 │  model          machine state      now         today     month   API value                       │
 │  Qwen/Qwen3-32B gpubox  ⠋ busy     -           438k      438k    ≈ $0.67                         │
-│  qwen3:0.6b     mac     ○ idle     -           0         0                                       │
+│  qwen3:0.6b     mac     ○ idle     -           —         —                                       │
 │                                                                                                  │
 │  Local tokens today 438k, this month 438k - worth $0.67 at API prices, electricity about $0.01   │
+│  — = not counted in that period. Totals cover counted models only.                               │
 │  50/50 what-if savings: computai --local-cost                                                    │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Actual input and output at claude-haiku-4 prices. Ollama needs computai --proxy.                 │
@@ -59,6 +60,7 @@
 │  09-11                   $0.00   09-16                   $0.00   09-21 ██████████████▒▒ $11.50   │
 │  09-12                   $0.00   09-17                   $0.00                                   │
 │  Local models   438k tokens · free apart from electricity · ≈ $0.67 at API prices                │
+│                 counted models only                                                              │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ API value is for comparison only                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

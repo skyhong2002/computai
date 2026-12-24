@@ -347,7 +347,7 @@ class Dashboard(unittest.TestCase):
 
     def test_dials_are_dropped_when_they_do_not_fit(self):
         self.m.set_lang("en")
-        for view, mark in (("machines", "WATT"), ("local", "last minute")):
+        for view, mark in (("machines", "WATT"), ("local", "SPEED NOW")):
             self.assertNotIn(mark, self.m.render_live(self.st, 72, height=14, theme_name="cyber", view=view))
             self.assertIn(mark, self.m.render_live(self.st, 72, height=90, theme_name="cyber", view=view))
 

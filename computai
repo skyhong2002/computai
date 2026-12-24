@@ -5662,23 +5662,46 @@ def render_local_cost(r, label=""):
     return "\n".join(lines)
 
 
+def counted_models(db, machines_state):
+    """現在數得到 token 的模型：{(機器, 模型): 最新讀數的時間}。用量是相鄰兩次讀數的差，所以最新兩次取樣
+    都要有這個模型的計數器，而且最新一次沒有過期，「沒有增加」才真的是 0。"""
+    out = {}
+    for m in machines_state:
+        if m.get("stale", True):
+            continue
+        rows = db.execute("SELECT ts, counters FROM samples WHERE machine = ? ORDER BY ts DESC LIMIT 2",
+                          (m["machine"],)).fetchall()
+        if len(rows) == 2:
+            new, old = (json.loads(r["counters"] or "{}") for r in rows)
+            for key in set(new) & set(old):      # 服務:埠:模型
+                out[(m["machine"], normalize_model(key.split(":", 2)[-1]))] = rows[0]["ts"]
+    return out
+
+
 def local_overview(db, machines_state, energy, t=None):
     """本地模型一覽：每台機器的每個模型一列——狀態、現在多快、今天和本月的 token，
-    以及「這些 token 照 API 價格值多少」。也列出載入了但這個月還沒用過的模型。"""
+    以及「這些 token 照 API 價格值多少」。也列出載入了但這個月還沒用過的模型。
+    today_measured／month_measured：這段期間有用量紀錄，或計數器在這段期間讀得到（那麼 0 就是真的 0）。
+    兩段各自判斷：月初有紀錄不代表今天數得到。沒接 proxy 的 Ollama 兩個都是 False，數字維持 0。"""
     t = now() if t is None else t
     ms, me, _l = month_range()
     ts, _te = today_range()
     rows = {}
     q = ("SELECT project AS machine, model, session, SUM(input + cache_read) AS i, SUM(output) AS o, "
-         "SUM(CASE WHEN ts >= ? THEN input + cache_read + output ELSE 0 END) AS today, COUNT(*) AS n "
+         "SUM(CASE WHEN ts >= ? THEN input + cache_read + output ELSE 0 END) AS today, "
+         "SUM(CASE WHEN ts >= ? THEN 1 ELSE 0 END) AS n_today "
          "FROM usage WHERE source = 'local' AND ts >= ? AND ts < ? GROUP BY project, model")
-    for r in db.execute(q, (ts, ms, me)):
+    logged = {"today": set(), "month": set()}
+    for r in db.execute(q, (ts, ts, ms, me)):
         key = (r["machine"], normalize_model(r["model"]))   # 計數器記的名字保留大小寫，比對時統一小寫
         row = rows.setdefault(key, {"machine": r["machine"], "model": r["model"], "input": 0, "output": 0,
                                     "today_tokens": 0, "service": None, "busy": False, "tok_s": 0.0})
         row["input"] += r["i"] or 0
         row["output"] += r["o"] or 0
         row["today_tokens"] += r["today"] or 0
+        logged["month"].add(key)
+        if r["n_today"]:
+            logged["today"].add(key)
     for m in machines_state:
         for svc in m.get("services") or []:
             names = {normalize_model(x["name"]) for x in m.get("loaded") or []
@@ -5692,7 +5715,10 @@ def local_overview(db, machines_state, energy, t=None):
                 row["busy"] = bool(svc.get("busy"))
                 row["tok_s"] = svc.get("tok_s") or 0.0
     samples = {m["machine"]: m for m in machines_state}
-    for row in rows.values():
+    counted = counted_models(db, machines_state)
+    for key, row in rows.items():
+        for period, start in (("today", ts), ("month", ms)):
+            row[period + "_measured"] = key in logged[period] or counted.get(key, -1) >= start
         row["stale"] = samples.get(row["machine"], {}).get("stale", True)
         if row["stale"]:
             row["busy"], row["tok_s"] = False, 0.0
@@ -6681,13 +6707,15 @@ UI = {
         "h_also": "ALSO NEEDS ATTENTION",
         "l_sum": "Local tokens today %s, this month %s", "l_worth": " - worth %s at API prices, electricity about %s",
         "l_foot": "Actual input and output at %s prices. Ollama needs computai --proxy.",
+        "l_uncounted": "not counted", "l_counted": "counted", "l_counted_only": "counted models only",
+        "l_gap": "%s = not counted in that period. Totals cover counted models only.",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
         "tab_spend": "SPEND", "tab_attention": "ATTENTION", "more_in_tab": "more in tab 5",
         "scroll_keys": "j/k scroll · f/b page · g/G ends · q quit",
         "hud_keys": ["1-6 switch tabs", "Tab next", "q quit", "computai --web for the browser"],
         "local_tip": "computai --bench measures tokens/s and electricity per 1M tokens for each model",
         "lg_title": "SPEED AND USAGE", "lg_now": "SPEED NOW", "lg_avg": "average over the last minute",
-        "lg_busy": "%d of %d models generating", "lg_month": "TOKENS THIS MONTH", "lg_share": "SHARE OF THIS MONTH'S LOCAL TOKENS",
+        "lg_busy": "%d of %d models generating", "lg_month": "TOKENS THIS MONTH", "lg_share": "SHARE OF THIS MONTH'S LOCAL TOKENS", "lg_share_counted": "SHARE OF COUNTED TOKENS THIS MONTH",
         "em_doctor": "check what was found and what still needs setup", "em_sync": "import new usage into the ledger",
         "t_gen": "generating %s tok/s", "b_linking": "linking logs and machines...", "b_ready": "SYSTEM READY",
         "h_today": "TODAY'S USAGE VALUE", "h_month": "this month %s", "h_rate": "LOCAL TOKENS/S",
@@ -7018,13 +7046,15 @@ UI = {
         "h_also": "其他需要處理",
         "l_sum": "本地今天 %s token、本月 %s", "l_worth": "，照 API 價格值 %s，電費約 %s",
         "l_foot": "依實際輸入和輸出量換算 %s API 價值；Ollama 要在前面接 computai --proxy 才數得到",
+        "l_uncounted": "未計量", "l_counted": "已計量", "l_counted_only": "僅含已計量模型",
+        "l_gap": "%s 表示該期間未計量；合計僅含已計量模型。",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
         "tab_spend": "花費", "tab_attention": "注意", "more_in_tab": "其他在分頁 5",
         "scroll_keys": "j/k 捲動 · f/b 翻頁 · g/G 首尾 · q 離開",
         "hud_keys": ["1-6 切換分頁", "Tab 下一頁", "q 離開", "computai --web 開網頁版"],
         "local_tip": "computai --bench 會量每個模型的速度和每百萬 token 電費",
         "lg_title": "速度與用量", "lg_now": "目前速度", "lg_avg": "最近一分鐘平均",
-        "lg_busy": "%d/%d 個模型推論中", "lg_month": "本月 token", "lg_share": "各模型佔本月本地 token",
+        "lg_busy": "%d/%d 個模型推論中", "lg_month": "本月 token", "lg_share": "各模型佔本月本地 token", "lg_share_counted": "各模型佔本月已計量 token",
         "em_doctor": "檢查找到哪些資料、還缺什麼設定", "em_sync": "把新的用量匯入帳本",
         "t_gen": "推論中 %s tok/s", "b_linking": "正在連線 log 和機器…", "b_ready": "系統就緒",
         "h_today": "今天用量價值", "h_month": "本月 %s", "h_rate": "本地推論 tok/s",
@@ -7638,6 +7668,21 @@ def local_valued(st):
     return bool(lo.get("compare") and lo.get("month_tokens"))
 
 
+def local_tokens(lo, period):
+    """period（today／month）的本地 token 合計：(文字, 有沒有任何一個模型數得到, 是不是每個模型都數得到)。
+    一個都數不到就是破折號，不寫 0。"""
+    seen = [r.get(period + "_measured", True) for r in lo.get("rows") or []]
+    total = lo.get(period + "_tokens") or 0
+    known = bool(total) or any(seen)
+    return fmt_tok(total) if known else sym("\u2014", "-"), known, known and all(seen)
+
+
+def local_partial(st):
+    """本月的本地合計少了數不到的模型：旁邊要寫「僅含已計量模型」。"""
+    _text, known, complete = local_tokens(st.get("local") or {}, "month")
+    return known and not complete
+
+
 def local_panel(st, width):
     """◢ 本地模型：每個模型一列（狀態、現在 tok/s、今天、本月、照 API 價格值多少），最後一行總結。"""
     lo = st.get("local") or {}
@@ -7646,12 +7691,13 @@ def local_panel(st, width):
         return []
     mw = min(22, max([vlen(r["model"]) for r in rows] + [vlen(T("b_model"))]))
     nw = min(14, max([vlen(r["machine"]) for r in rows] + [vlen(T("b_machine"))]))
+    count = lambda r, period: fmt_tok(r[period + "_tokens"]) if r.get(period + "_measured", True) else sym("\u2014", "-")
     sw, vw, dw, tw = 10, 11, 9, 7      # 狀態、現在、今天、本月
     if mw + nw + sw + vw + dw + tw + 6 > width - 4:   # 窄的時候欄位縮到剛好放得下內容
         sw = max(vlen(T(k)) + (2 if k != "l_state" else 0) for k in ("l_state", "busy", "idle", "w_stale"))
         vw = max([vlen(T("l_now"))] + [vlen("%.0f tok/s" % r["tok_s"]) for r in rows if r["tok_s"]])
-        dw = max([vlen(T("l_today"))] + [vlen(fmt_tok(r["today_tokens"])) for r in rows])
-        tw = max([vlen(T("l_month"))] + [vlen(fmt_tok(r["month_tokens"])) for r in rows])
+        dw = max([vlen(T("l_today"))] + [vlen(count(r, "today")) for r in rows])
+        tw = max([vlen(T("l_month"))] + [vlen(count(r, "month")) for r in rows])
     head = " %s %s %s %s %s %s" % (cell(T("b_model"), mw), cell(T("b_machine"), nw), cell(T("l_state"), sw),
                                    cell(T("l_now"), vw), cell(T("l_today"), dw), cell(T("l_month"), tw))
     if any(r.get("api_usd") for r in rows) and vlen(head) + 1 + vlen(T("api_short")) <= width - 4:
@@ -7664,7 +7710,7 @@ def local_panel(st, width):
         now_ = rgb(GREEN, cell("%.0f tok/s" % r["tok_s"], vw)) if r["tok_s"] else dim(cell("-", vw))
         val = (" " + dim(sym("\u2248 ", "~ ") + fmt_usd(r["api_usd"]))) if r.get("api_usd") else ""
         line = " %s %s %s %s %s %s%s" % (bold(cell(r["model"], mw)), cell(r["machine"], nw), state, now_,
-                                         cell(fmt_tok(r["today_tokens"]), dw), cell(fmt_tok(r["month_tokens"]), tw), val)
+                                         cell(count(r, "today"), dw), cell(count(r, "month"), tw), val)
         if vlen(line.rstrip()) > width - 4:
             base = line[:-len(val)].rstrip() if val else line.rstrip()
             lines += [base] if vlen(base) <= width - 4 else wrap_colored(base, width - 4, "   ")
@@ -7673,13 +7719,16 @@ def local_panel(st, width):
         else:
             lines.append(line)
     lines.append("")
-    tail = T("l_sum") % (bold(fmt_tok(lo["today_tokens"])), bold(fmt_tok(lo["month_tokens"])))
+    today, month = local_tokens(lo, "today"), local_tokens(lo, "month")
+    tail = T("l_sum") % (bold(today[0]), bold(month[0]))
     if lo.get("api_usd"):
         worth = bold(rgb(GREEN, fmt_usd(lo["api_usd"])))
         tail += T("l_worth") % (worth, fmt_usd(lo["power_usd"])) if lo.get("power_usd") is not None else T("l_worth_only") % worth
     if lo.get("power_usd") is None and energy_missing(st):
         tail += sym(" · ", " | ") + energy_word(st)
     lines += [" " + x for x in wrap_colored(tail, width - 5)]
+    if not (today[2] and month[2]):
+        lines += [" " + dim(x) for x in wrap(T("l_gap") % sym("\u2014", "-"), width - 5)]
     if local_valued(st):
         lines += [" " + dim(x) for x in wrap(T("l_more"), width - 5)]
     busy = sum(1 for r in rows if r["busy"])
@@ -7817,8 +7866,13 @@ def usage_panel(st, width, big=False, tight=False, history=True):
             val = (st.get("local") or {}).get("api_usd") if local_valued(st) else None
             row = " %s %s" % (bold(cell(name, 14)), T("local_free").replace("·", sym("·", "|")) % fmt_tok(x["tokens"]))
             worth = dim(sym("≈ ", "~ ") + fmt_usd(val) + " " + T("w_at_api")) if val else ""
-            joined = row + (dim(sym(" · ", " | ")) + worth if worth else "")
-            lines.extend([joined] if vlen(joined) <= room or not worth else [row, " " * 16 + worth])   # 金額和單位不拆開
+            lines.append(row)
+            for part in [worth] * bool(worth) + [dim(T("l_counted_only"))] * local_partial(st):   # 金額和單位不拆開
+                joined = lines[-1] + (dim(sym(" · ", " | ")) if lines[-1].strip() else "") + part
+                if vlen(joined) <= room:
+                    lines[-1] = joined
+                else:
+                    lines.append(" " * 16 + part)
             continue
         sep = dim(sym(" \u00b7 ", " | "))
         if src in SUBSCRIPTION_SOURCES:
@@ -8402,21 +8456,30 @@ def local_gauges(st, width):
     else:
         rate, busy = sum(r["tok_s"] or 0 for r in fresh), sum(1 for r in fresh if r["busy"])
         note = T("lg_busy") % (busy, len(fresh))
-        speed = [dim(T("lg_now"))] + big_num("%d" % round(rate), "tok/s", GREEN if rate else None) + \
-            ["", dim(T("lg_avg")), rgb(GREEN, note) if busy else dim(note)]
-    tokens = fmt_tok(lo["month_tokens"])
+        note = rgb(GREEN, note) if busy else dim(note)
+        if rate or any(r.get("today_measured", True) for r in fresh):
+            speed = [dim(T("lg_now"))] + big_num("%d" % round(rate), "tok/s", GREEN if rate else None) + \
+                ["", dim(T("lg_avg")), note]
+        else:      # 沒有計數器就量不到速度，但看得出有沒有在推論
+            speed = [dim(T("lg_now")), "", bold("\u2014"), "", "", "", dim(T("l_uncounted")), note]
+    tokens, known, complete = local_tokens(lo, "month")
     num = tokens.rstrip("kMB")
-    month = [dim(T("lg_month"))] + big_num(num, tokens[len(num):], CYAN) + \
-        ["", dim(T("io_value")), bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "\u2014")]
+    month = [dim(T("lg_month"))] + (
+        big_num(num, tokens[len(num):], CYAN) + ["" if complete else dim(T("l_counted_only")), dim(T("io_value")),
+                                                 bold(fmt_usd(lo.get("api_usd")) if lo.get("compare") else "\u2014")]
+        if known else ["", bold(tokens), "", "", "", dim(T("l_uncounted"))])
     blocks = [speed, month]
     total = sum(r["month_tokens"] or 0 for r in rows)
     used = sum(max(vlen(x) for x in b) + 3 for b in blocks)
     bw = min(24, width - 4 - used - 29)      # 29 = 燈號、模型名、百分比、token 數和間隔
     if total and bw >= 8:
-        bars = [dim(T("lg_share")), ""]
-        for r in sorted(rows, key=lambda r: -(r["month_tokens"] or 0))[:6]:
+        bars = [dim(T("lg_share" if complete else "lg_share_counted")), ""]
+        for r in sorted(rows, key=lambda r: (not r.get("month_measured", True), -(r["month_tokens"] or 0)))[:6]:
             pct = 100.0 * (r["month_tokens"] or 0) / total
             lamp = rgb(GREEN, spinner()) if r["busy"] else rgb(GREY, sym("\u25cb", "o"))
+            if not r.get("month_measured", True):      # 數不到的模型沒有比例，不畫空的長條和 0%
+                bars.append("%s %s %s" % (lamp, cell(r["model"], 14), dim(T("l_uncounted"))))
+                continue
             bars.append("%s %s %s %4s %s" % (lamp, cell(r["model"], 14), seg_meter(pct, bw, GREEN if r["busy"] else CYAN),
                                              "<1%" if 0 < pct < 0.5 else "%d%%" % round(pct), dim(fmt_tok(r["month_tokens"]))))
         blocks.append(bars)
@@ -8758,11 +8821,16 @@ def render_mission(st, width, height, frame):
         who = rgb(GREEN, spinner()) + " " + (target if vlen(target) <= iw - 2 else clip(target, iw - 3) + "…")
     else:
         who = dim(sym("\u25cb ", "o ") + T("idle"))
-    speed = big_num("%d" % round(rate), "tok/s", GREEN if rate else None)
-    if max(vlen(x) for x in speed) > iw:   # 單位不能被切掉：改用小一號的大字
-        speed = big_value("%d" % round(rate), "tok/s", GREEN if rate else None)
+    tokens, known, complete = local_tokens(lo, "today")
+    if rate or known:
+        speed = big_num("%d" % round(rate), "tok/s", GREEN if rate else None)
+        if max(vlen(x) for x in speed) > iw:   # 單位不能被切掉：改用小一號的大字
+            speed = big_value("%d" % round(rate), "tok/s", GREEN if rate else None)
+    else:      # 沒有任何計數器：速度和 token 都是不知道，不是 0
+        speed = [dim("\u2014")]
     t3 = tile(T("h_local"), speed,
-              [who, dim(T("m_today") + " ") + bold(fmt_tok(lo.get("today_tokens") or 0)) + dim(" token")], tw,
+              [who, dim(T("m_today") + " ") + (bold(tokens) + dim(" token" if complete else " " + T("l_counted"))
+                                               if known else dim(T("l_uncounted")))], tw,
               rgb(GREEN, T("busy")) if gen else dim(T("idle")))
     watts = sum(m["power_w"] or 0 for m in ms)
     nn = max([len(m["history"]["power"]) for m in ms] or [0])
@@ -8935,6 +9003,7 @@ def spend_lines(st, width):
         if x["source"] == "local":
             lo = st.get("local") or {}
             val = (sym(" \u2248 ", " ~ ") + fmt_usd(lo["api_usd"]) + " " + T("w_at_api")) if lo.get("api_usd") else ""
+            val += (sym(" \u00b7 ", " | ") + T("l_counted_only")) if local_partial(st) else ""
             out.append(" %s %s%s" % (bold(cell(name, 13)), T("local_free").replace("·", sym("·", "|")) % fmt_tok(x["tokens"]), dim(val)))
         elif plan:
             pct, fee = fee_pct(plan), fmt_usd(plan["fee_in_range"])
