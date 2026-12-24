@@ -4283,7 +4283,7 @@ def render_cloud(insts, alerts=None, errors=None):
     for e in errors or []:
         lines.append("  " + e)
     for a in alerts or []:
-        lines.append("! " + a["message"])
+        lines.append(rgb(tone(alert_level(a)), "! " + a["message"]))
     return "\n".join(lines)
 
 
@@ -7926,13 +7926,19 @@ def daily_panel(st, width):
 
 def cloud_panel(st, width):
     lines = []
+    idle = {(a["provider"], a["id"]) for a in st.get("alerts") or [] if a["kind"] == "cloud_idle_billing"}   # 忙碌是正常的；閒著計費才是警報
     for c in st["cloud"]:
         u = c["gpu_util"]
         lines.append(" %s %s %s %s %s" % (cell(rgb(CYAN, "%s/%s" % (c["provider"], c["name"])), 24),
                                           cell("%s x%d" % (c["gpu"], c["gpu_count"] or 1), 16),
                                           gradbar(u or 0, 8), _num(u, "%3.0f%%", "  ?"),
                                           rgb(MAG, fmt_usd(c["usd_per_hour"]) + "/h") if c["billing"] else dim(c["status"])))
-    idle = any(a["kind"] == "cloud_idle_billing" for a in st.get("alerts") or [])   # 忙碌是正常的；閒著計費才是警報
+        if (c.get("provider"), c.get("id")) in idle:
+            mark = rgb(RED, "! " + T("cl_idle").replace("·", sym("·", "|")))
+            if vlen(lines[-1]) + 2 + vlen(mark) <= width - 4:
+                lines[-1] += "  " + mark
+            else:
+                lines.append("   " + mark)
     return panel(bold(T("cloud")), "", lines, width, level="fail" if idle else None)
 
 
@@ -14396,9 +14402,13 @@ def run(args, db):
         insts, errors = sample_clouds(db)
         if not args.summary and not args.sample:
             al = cloud_alerts(db)
-            emit({"cloud": insts, "errors": errors, "alerts": al}, render_cloud(insts, al, errors)
-                 if insts or errors else "No cloud GPUs (set RUNPOD_API_KEY, VAST_API_KEY or LAMBDA_API_KEY).",
-                 args.json)
+            if (insts or errors) and not args.json:
+                set_style(use_color(), not can_draw_blocks())
+                # 先清掉資料裡的控制字元再上色：emit 會把色碼一起拿掉，閒置計費就不會是紅色
+                print(render_cloud(clean_strings(insts), clean_strings(al), clean_strings(errors)))
+                return 0
+            emit({"cloud": insts, "errors": errors, "alerts": al},
+                 "No cloud GPUs (set RUNPOD_API_KEY, VAST_API_KEY or LAMBDA_API_KEY).", args.json)
             return 0
     if args.sample:
         sample_machines(db)

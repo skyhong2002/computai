@@ -39,6 +39,31 @@ class Cloud(unittest.TestCase):
         confirmed = self.m.render_cloud([low], self.m.cloud_alerts(self.db, 2500))
         self.assertIn("idle · billing", confirmed)
 
+    def test_only_sustained_idle_is_red_and_the_cli_keeps_the_colour(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+        self.m.set_lang("en")
+        red, amber = "38;2;248;113;113m", "38;2;251;191;36m"
+        insts = list(self.fetch().values())
+        self.m.set_style(color=True, theme="cyber")
+        low = self.m.render_cloud(insts)
+        self.assertNotIn(red, low)
+        self.assertIn(amber + "  ! low GPU use", low)
+        self.assertIn(amber + "  ! usage unknown", low)
+        os.environ["COMPUTAI_DATA_DIR"] = self.sb.data
+        for color in (True, False):
+            for t in (1790000000, 1790001800):
+                os.environ["COMPUTAI_FAKE_NOW"] = str(t)
+                out = io.StringIO()
+                with patch.object(self.m, "use_color", return_value=color), contextlib.redirect_stdout(out):
+                    self.assertEqual(self.m.main(["--cloud"]), 0)
+            text = out.getvalue()
+            self.assertEqual(text.count(red + "  ! idle"), 2 if color else 0)       # forgot-me 和 sweep-a
+            self.assertEqual(text.count("  ! idle \u00b7 billing"), 2)
+            self.assertEqual(text.count(amber + "! lambda"), int(color))            # 使用率未知是注意，不是閒置
+            self.assertEqual("\033" in text, color)
+
     def test_normalized(self):
         i = self.fetch()
         self.assertEqual(len(i), 7)
