@@ -8208,7 +8208,8 @@ def render_boot(st, width, height, shown, frame=0):
     step = "STEP %d / %d" % (min(shown, len(checks)), len(checks))
     if done:
         foot = bold(rgb(tone(v["level"]) if v["level"] != "ok" else GREEN,
-                        sym("\u25b2 " if v["level"] != "ok" else "\u25cf ", "* ") + v["word"])) + "  " + bold(T("b_ready"))
+                        sym("\u25b2 " if v["level"] != "ok" else "\u25cf ", "* ") + v["word"])) + "  " + \
+            bold(T("b_check") % len(v["items"]) if v["items"] else T("b_ready"))      # 有事就說幾件，不要接著寫就緒
     else:
         foot = rgb(CYAN, spinner()) + " " + dim(T("b_linking"))
     for ln in mpanel(tag(sym("\u25ce ", "") + "SYSTEM CHECK"), body, box, dim(step), foot, dim("v" + __version__)):

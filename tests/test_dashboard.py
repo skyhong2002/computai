@@ -1235,8 +1235,21 @@ class Hud(unittest.TestCase):
         done = self.m.render_boot(self.st, 80, 30, 99)
         self.assertIn("GENERATING  RTX", done)
         self.assertIn("DEPLETED", done)
-        self.assertIn("ALERT  SYSTEM READY", done)
+        self.assertIn("ALERT  1 TO CHECK", done)
+        self.assertNotIn("SYSTEM READY", done)                  # 有警示就不同時寫就緒
         self.assertIn("linking", self.m.render_boot(None, 80, 30, 0))
+
+    def test_boot_is_ready_only_without_alerts(self):
+        calm = dict(self.st, limits=[dict(self.st["limits"][0], used_percent=20.0)])
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for ascii_ in (False, True):
+                self.m.set_style(color=False, ascii_=ascii_, theme="cyber")
+                for width in (44, 60, 112):
+                    for st, want, no in ((calm, "b_ready", "b_check"), (self.st, "b_check", "b_ready")):
+                        page = self.m.render_boot(st, width, 30, 99)
+                        self.assertIn(self.m.T(want) % 1 if want == "b_check" else self.m.T(want), page, (lang, width))
+                        self.assertNotIn(self.m.T(no).replace("%d", "1"), page, (lang, width))
 
     def test_boot_flags_early_and_old_limits_in_words_and_colour(self):
         base = dict(self.st["limits"][0], used_percent=42.0, resets_in=7200, age=60, eta_full=None)
