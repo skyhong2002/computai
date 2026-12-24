@@ -378,6 +378,168 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("tok/s", text)                    # 太久沒取樣：不知道，不是 0
         self.assertIn("stale", text)
 
+    def mixed(self, **change):
+        """一個數得到、一個數不到、一個數得到而且真的是 0 的模型。"""
+        row = dict(machine="gpubox", busy=False, stale=False, tok_s=0.0, api_usd=0.0, today_tokens=0, month_tokens=0,
+                   today_measured=True, month_measured=True)
+        rows = [dict(row, model="counted", today_tokens=120000, month_tokens=750000, api_usd=0.2, busy=True, tok_s=333.0),
+                dict(row, model="blind", today_measured=False, month_measured=False), dict(row, model="zero")]
+        return dict(dict(rows=rows, today_tokens=120000, month_tokens=750000, api_usd=0.2, power_usd=None, compare="cloud"), **change)
+
+    def test_uncounted_model_is_a_dash_and_a_real_zero_is_zero(self):
+        self.addCleanup(self.m.set_lang, "en")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for ascii_, dash in ((False, "\u2014"), (True, "-")):
+                self.m.set_style(color=False, ascii_=ascii_, theme="cyber")
+                for width in range(60, 151):
+                    lines = self.m.local_panel(dict(self.st, local=self.mixed()), width)
+                    self.assertTrue(all(self.m.vlen(ln) == width for ln in lines), (lang, ascii_, width))
+                    row = lambda name: next(ln for ln in lines if " " + name + " " in ln).strip("\u2502| ").split()
+                    self.assertEqual(row("blind")[-3:], ["-", dash, dash], (lang, ascii_, width))
+                    self.assertEqual(row("zero")[-3:], ["-", "0", "0"], (lang, ascii_, width))
+                    flat = re.sub(r"[\s\u2502|]", "", "".join(lines))
+                    self.assertIn(re.sub(r"\s", "", self.m.T("l_gap") % dash), flat, (lang, ascii_, width))
+                    if ascii_ and lang == "en":
+                        "".join(lines).encode("ascii")
+            self.m.set_style(color=False, theme="cyber")
+            for width in range(60, 151):       # 上面的讀數：數不到的沒有 0%，真的 0 才有
+                lines = self.m.local_gauges({"local": self.mixed()}, width)
+                self.assertTrue(lines and all(self.m.vlen(ln) == width for ln in lines), (lang, width))
+                self.assertIn(self.m.T("l_counted_only"), "\n".join(lines))
+                for name, want in (("blind", self.m.T("l_uncounted")), ("zero", "0%")):
+                    for ln in (x for x in lines if name in x):
+                        self.assertIn(want, ln)
+                        self.assertEqual("%" in ln, name == "zero")
+            self.assertIn("blind", "\n".join(lines))
+            whole = self.mixed(rows=[r for r in self.mixed()["rows"] if r["model"] != "blind"])
+            for page in (self.m.local_gauges({"local": whole}, 150), self.m.local_panel(dict(self.st, local=whole), 112)):
+                self.assertFalse(any(self.m.T(k).replace("%s ", "") in "\n".join(page) for k in ("l_counted_only", "l_gap")))
+
+    def test_nothing_counted_never_looks_like_zero(self):
+        self.addCleanup(self.m.set_lang, "en")
+        blind = [r for r in self.mixed()["rows"] if r["model"] == "blind"]
+        lo = self.mixed(rows=blind, today_tokens=0, month_tokens=0, api_usd=0)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            top = "\n".join(self.m.local_gauges({"local": lo}, 112))
+            self.assertNotRegex(top, r"tok/s|\$|%|\u2588")            # 速度、token、金額、比例都不畫
+            self.assertEqual(top.count(self.m.T("l_uncounted")), 2)
+            for width in (100, 112, 160):
+                page = self.m.render_live(dict(self.st, local=lo), width, height=40, theme_name="cyber", view="overview")
+                self.assertIn(self.m.T("m_today") + " " + self.m.T("l_uncounted"), page)
+                self.assertNotIn("tok/s", page)
+                page = self.m.render_live(dict(self.st, local=self.mixed()), width, height=40, theme_name="cyber", view="overview")
+                self.assertIn("120k " + self.m.T("l_counted") + " ", page)       # 有模型數不到：說明這是已計量的
+
+    def test_measured_flags_follow_each_period_and_working_counters(self):
+        now, day = 1790000000, 86400
+        svc = lambda kind, model, counters: {"kind": kind, "port": 1, "running": 0, "counters": counters,
+                                             "models": [{"name": model, "vram_mb": None}]}
+        count = lambda n: {"Q": {"prompt": n, "generation": n}}
+        use = lambda ts, model="Q", n=5: dict(source="local", uid="%s%d" % (model, ts), ts=ts, model=model,
+                                              project="box", session="proxy", output=n)
+        def flags(samples=(), usage=(), t=now):
+            db = self.m.open_ledger(":memory:")
+            self.addCleanup(db.close)
+            for ts, services in samples:
+                self.m.record_sample(db, {"name": "box"}, {"cpu": None, "gpus": [], "services": services}, ts)
+            self.m.add_usage(db, list(usage))
+            rows = self.m.local_overview(db, self.m.latest_samples(db, t), [], t)["rows"]
+            self.assertTrue(all(type(r[k]) is bool for r in rows for k in ("today_measured", "month_measured")))
+            return {r["model"].lower(): (r["today_measured"], r["month_measured"], r["today_tokens"], r["month_tokens"]) for r in rows}
+        ollama = [svc("ollama", "q", {})]
+        both = lambda n: [svc("vllm", "Q", count(n))]
+        self.assertEqual(flags([(now - 60, ollama), (now, ollama)]), {"q": (False, False, 0, 0)})      # 沒接 proxy
+        self.assertEqual(flags([(now - 60, both(7)), (now, both(7))]), {"q": (True, True, 0, 0)})       # 計數器沒動：真的 0
+        self.assertEqual(flags([(now, both(7))]), {"q": (False, False, 0, 0)})                           # 第一次讀數還沒有差值
+        self.assertEqual(flags([(now - 60, ollama), (now, both(7))]), {"q": (False, False, 0, 0)})
+        self.assertEqual(flags([(now - 60, both(7)), (now, ollama)]), {"q": (False, False, 0, 0)})       # 計數器不見了
+        self.assertEqual(flags([(now - 960, both(7)), (now - 900, both(7))]), {"q": (False, False, 0, 0)})   # 過期
+        self.assertEqual(flags([(now - 960, both(7)), (now - 900, both(9))]), {"q": (True, True, 4, 4)})     # 過期但有紀錄
+        self.assertEqual(flags([(now - 60, ollama), (now, ollama)], [use(now - 9 * day)]), {"q": (False, True, 0, 5)})
+        self.assertEqual(flags([(now - 60, ollama), (now, ollama)], [use(now - 9 * day), use(now - 5)]), {"q": (True, True, 5, 10)})
+        self.assertEqual(flags([(now - 60, ollama), (now, ollama)], [use(now - 5, n=0)]), {"q": (True, True, 0, 0)})
+        self.assertEqual(flags([(now - 60, both(7)), (now, both(7))], [use(now - 9 * day)]), {"q": (True, True, 0, 5)})
+        midnight = self.m.today_range()[0]                # 剛過午夜：最新一次取樣還是昨天的，今天還不知道
+        self.assertEqual(flags([(midnight - 120, both(7)), (midnight - 60, both(7))], t=midnight + 30), {"q": (False, True, 0, 0)})
+
+    def many_alerts(self, n=5):
+        limits = [dict(self.quotas()[0], source=src, name=name, used_percent=60.0, resets_in=4 * 86400, eta_full=3600 * k)
+                  for k, (src, name) in enumerate([(s, w) for s in ("codex", "claude") for w in ("week", "5h", "week:X")][:n], 1)]
+        return dict(self.st, limits=limits, alerts=[dict(kind="machine_unreachable", machine="nas", message="nas: SSH timed out")])
+
+    def test_every_overview_alert_has_its_action_once_even_with_long_tips(self):
+        self.addCleanup(self.m.set_lang, "en")
+        tips = [{"kind": "plan", "text": "LONGTIP%d " % i + "word " * 60} for i in range(4)]
+        squash = lambda x: re.sub(r"[\s\u2502|]", "", x)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for n in (1, 5):
+                for insights in ([], tips):
+                    st = dict(self.many_alerts(n), insights=insights)
+                    v = self.m.verdict(st)
+                    want = [v["actions"][msg] for _lv, msg in v["items"]]
+                    for ascii_ in (False, True):
+                        for width, height in ((60, 24), (72, 24), (99, 40), (100, 24), (112, 38), (160, 45)):
+                            page = self.m.render_live(st, width, height=height, ascii_=ascii_, theme_name="cyber", view="overview")
+                            where = (lang, n, bool(insights), ascii_, width)
+                            self.assertTrue(all(self.m.vlen(ln) <= width for ln in page.splitlines()), where)
+                            split = width - max(36, width // 3) if width >= 100 and not ascii_ else (width - 2) // 2 + 2 if width >= 110 else 0
+                            flat = squash("".join(self.m.cell(ln, width)[-(width - split):] if split and lang == "en" else ln
+                                                  for ln in page.splitlines()))
+                            arrow = ">" if ascii_ else "\u2192"
+                            if not split or lang == "en":
+                                for text in set(want):
+                                    self.assertEqual(flat.count(arrow + squash(text)), want.count(text), where)
+                            self.assertEqual(page.count(arrow + " "), len(want), where)
+                            # 捲到底看得到每一件，標頭和按鍵提示一直都在
+                            seen = "".join(self.m.live_viewport(page, width, height + 1, k)[0] for k in range(0, 90, 5))
+                            self.assertEqual(all(ln.strip() in seen for ln in page.splitlines()[:-1]), True, where)
+
+    def test_tips_only_use_the_room_alerts_leave(self):
+        self.m.set_lang("en")
+        tips = [{"kind": "plan", "text": "SHORT"}, {"kind": "plan", "text": "LONG " * 80}]
+        st = dict(self.many_alerts(1), insights=tips)
+        page = self.m.render_live(st, 72, height=40, theme_name="cyber", view="overview")
+        self.assertIn("TIP  SHORT", page)
+        self.assertNotIn("LONG", page)
+        self.assertIn("+1 more tips in tab 5", page)
+        self.assertIn("LONG LONG", self.m.render_live(st, 72, height=90, theme_name="cyber", view="spend"))     # 全文在花費分頁
+        for insights in ([], None):
+            self.assertNotIn("TIP", self.m.render_live(dict(st, insights=insights), 72, height=40, theme_name="cyber", view="overview"))
+        plain = dict(self.m.verdict(st))
+        plain.pop("actions")
+        self.assertEqual(self.m.action_lines(plain, plain["items"][0][1], 40), [])         # 舊的 verdict 沒有建議也能畫
+
+    def test_quota_area_has_no_money_and_the_spend_area_keeps_today(self):
+        self.addCleanup(self.m.set_lang, "en")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for ascii_ in (False, True):
+                for width in (60, 112, 160):
+                    self.m.set_style(color=False, ascii_=ascii_, theme="cyber")
+                    st = dict(self.st, today_usd=9.38)
+                    quota = "\n".join(self.m.hero_panel(st, width))
+                    self.assertNotIn("$", quota)
+                    self.assertNotIn(self.m.T("today"), quota)
+                    page = self.m.render_live(st, width, ascii_=ascii_, theme_name="cyber")
+                    self.assertIn(self.m.T("today_x") % "$9.38", page, (lang, ascii_, width))
+            self.assertTrue(self.m.hero_panel(dict(self.st, limits=[], sources=[]), 72))
+
+    def test_idle_cloud_row_is_red_only_for_the_idle_one(self):
+        self.addCleanup(self.m.set_style)
+        c = dict(provider="runpod", id="a", name="forgot", gpu="A5000", gpu_count=2, gpu_util=0.5, usd_per_hour=0.44, billing=1, status="running")
+        st = dict(self.st, cloud=[c, dict(c, id="b", name="busy", gpu_util=97.0)],
+                  alerts=[dict(kind="cloud_idle_billing", provider="runpod", id="a")])
+        self.m.set_lang("en")
+        for width in (60, 72, 112):
+            self.m.set_style(color=True, theme="cyber")
+            page = "\n".join(self.m.cloud_panel(st, width))
+            self.assertEqual(page.count("38;2;248;113;113m! idle \u00b7 billing"), 1, width)
+            self.assertNotIn("idle", "\n".join(self.m.cloud_panel(dict(st, alerts=[]), width)))
+            self.assertTrue(all(self.m.vlen(ln) == width for ln in page.splitlines()))
+
     def test_empty_ledger_says_what_each_command_does(self):
         st = dict(self.st, ledger_empty=True, sources=[], machines=[], limits=[], alerts=[], devices=[], cloud=[],
                   insights=[], forecast={"projected_usd": 300.0})

@@ -20,10 +20,10 @@
 │ STATE    MACHINE  CPU   GPU   MEM    W  MODEL                               │ │ WARNING                              │
 │ ⠋ busy   gpubox   50%   90%   33%  410  Qwen/Qwen3-32B                      │ │ Codex weekly limit has only 7% left  │
 │ ○ idle   mac      21%   22%   85%   21  qwen3:0.6b                          │ │ - resets in 8h20m                    │
-│                                                                             │ │                                      │
-│ average load, recent                                                        │ │ TIP                                  │
+│                                                                             │ │ → Reserve quota for priority work    │
+│ average load, recent                                                        │ │                                      │
+│                                                                             │ │ TIP                                  │
 │                                                                             │ │ Codex: example advice                │
-│                                                                             │ │                                      │
 │            ⣀⣀⡠⠤⠤⣀⣀⡀                     ⣀⣀⡠⠤⠤⣀⣀⡀                     ⣀⣀⡠⠤   │ │                                      │
 │  ⢀⣀⣀⠤⠤⠔⠒⠊⠉⠉       ⠈⠉⠉⠒⠒⠤⠤⢄⣀⣀  ⢀⣀⣀⠤⠤⠔⠒⠊⠉⠉       ⠈⠉⠉⠒⠒⠤⠤⢄⣀⣀  ⢀⣀⣀⠤⠤⠔⠒⠊⠉⠉       │ │                                      │
 │ ⠉⠁                          ⠉⠉⠁                          ⠉⠉⠁                │ │                                      │

@@ -6710,7 +6710,7 @@ UI = {
         "l_uncounted": "not counted", "l_counted": "counted", "l_counted_only": "counted models only",
         "l_gap": "%s = not counted in that period. Totals cover counted models only.",
         "tab_overview": "OVERVIEW", "tab_limits": "LIMITS", "tab_machines": "MACHINES", "tab_local": "LOCAL MODELS",
-        "tab_spend": "SPEND", "tab_attention": "ATTENTION", "more_in_tab": "more in tab 5",
+        "tab_spend": "SPEND", "tab_attention": "ATTENTION",
         "scroll_keys": "j/k scroll · f/b page · g/G ends · q quit",
         "hud_keys": ["1-6 switch tabs", "Tab next", "q quit", "computai --web for the browser"],
         "local_tip": "computai --bench measures tokens/s and electricity per 1M tokens for each model",
@@ -7048,7 +7048,7 @@ UI = {
         "l_uncounted": "未計量", "l_counted": "已計量", "l_counted_only": "僅含已計量模型",
         "l_gap": "%s 表示該期間未計量；合計僅含已計量模型。",
         "tab_overview": "總覽", "tab_limits": "額度", "tab_machines": "機器", "tab_local": "本地模型",
-        "tab_spend": "花費", "tab_attention": "注意", "more_in_tab": "其他在分頁 5",
+        "tab_spend": "花費", "tab_attention": "注意",
         "scroll_keys": "j/k 捲動 · f/b 翻頁 · g/G 首尾 · q 離開",
         "hud_keys": ["1-6 切換分頁", "Tab 下一頁", "q 離開", "computai --web 開網頁版"],
         "local_tip": "computai --bench 會量每個模型的速度和每百萬 token 電費",
@@ -7977,15 +7977,31 @@ def cloud_panel(st, width):
     return panel(bold(T("cloud")), "", lines, width, level="fail" if idle else None)
 
 
-def alerts_panel(st, width):
+def action_lines(v, message, width):
+    """警示下面那一行「→ 該怎麼做」；verdict 沒有給建議就是空的。"""
+    action = (v.get("actions") or {}).get(message)
+    return wrap(sym("\u2192 ", "> ") + action, width, "  ") if action else []
+
+
+def alert_rows(st, width):
+    """全部警示，嚴重的在前：[(等級, 訊息的每一行, 建議的每一行)]。機器和雲端的警示寫完整訊息，
+    建議跟總結列是同一句（verdict 用自己那句短訊息當 key）。"""
+    v = verdict(dict(st, alerts=[]))
+    out = [(lv, wrap(message, width), action_lines(v, message, width)) for lv, message in v["items"]]
+    for a in st["alerts"]:
+        one = verdict({"alerts": [a]})
+        out.append((alert_level(a), wrap(a["message"], width), action_lines(one, one["items"][0][1], width)))
+    return sorted(out, key=lambda x: x[0] != "fail")
+
+
+def alerts_panel(st, width, actions=True):
     warn_ = "!" if _ascii else "⚠"
     lines = []
     worst = None
-    items = verdict(dict(st, alerts=[]))["items"]
-    items.extend((alert_level(a), a["message"]) for a in st["alerts"])
-    for lv, message in sorted(items, key=lambda item: item[0] != "fail"):
+    items = alert_rows(st, max(20, width - (7 if theme().get("flat") else 6)))
+    for lv, message, action in items:
         worst = worst or lv
-        for i, ln in enumerate(wrap(message, max(20, width - (7 if theme().get("flat") else 6)))):
+        for i, ln in enumerate(message + (action if actions else [])):
             lines.append(" %s %s" % (rgb(tone(lv), warn_) if i == 0 else " ", ln))
     if not lines and no_readings(st):
         lines = [" " + dim(T("w_no_usage"))] + [" " + x for x in start_commands(width - 5)]
@@ -8230,30 +8246,36 @@ def start_commands(width):
     return out
 
 
-def dashboard_status(st, width):
+def dashboard_status(st, width, action=False):
     v = verdict(st)
     if no_readings(st) and not v["items"]:
         return " " + dim(T("no_data"))
-    return verdict_line(v, width)
+    return verdict_line(v, width, action)
 
 
-def verdict_line(v, width):
-    """總結列：等級（正常是綠字；注意、警告是整個畫面唯一的反白色塊）＋最嚴重那件事＋還有幾件。"""
+def verdict_line(v, width, action=False):
+    """總結列：等級（正常是綠字；注意、警告是整個畫面唯一的反白色塊）＋最嚴重那件事＋還有幾件。
+    action：下面再接一行該怎麼做。"""
     if v["level"] == "ok":
         return " " + rgb(GREEN, sym("\u25cf ", "* ") + v["word"])
     more = (dim(sym(" \u00b7 ", " | ")) + dim(T("v_more") % (len(v["items"]) - 1))) if len(v["items"]) > 1 else ""
     lead = (" " + bold(rgb(tone(v["level"]), sym("\u25b2 ", "! ") + v["word"])) + "  ") if theme().get("flat") and _color \
         else " " + badge(v["level"], v["word"]) + " "
     text = rgb(tone(v["level"]), v["items"][0][1]) + more
-    rows = wrap(v["items"][0][1], max(20, width - vlen(lead) - 1))
+    pad_ = " " * vlen(lead)
+    room = max(20, width - vlen(lead) - 1)
+    todo = action_lines(v, v["items"][0][1], room) if action else []
+    rows = wrap(v["items"][0][1], room)
     if len(rows) == 1 and vlen(lead + text) <= width:
-        return lead + text
+        return "\n".join([lead + text] + [pad_ + x for x in todo])
     if more and vlen(lead + rows[-1] + more) <= width:
         rows[-1] += more
         more = ""
-    pad_ = " " * vlen(lead)
-    return "\n".join((lead if i == 0 else pad_) + rgb(tone(v["level"]), r) for i, r in enumerate(rows)) + \
-        ("\n" + pad_ + more.lstrip(" \u00b7|").strip() if more else "")
+    elif more and todo and vlen(pad_ + todo[-1] + more) <= width:      # 還有幾件跟建議同一列，不多佔一列
+        todo[-1] += more
+        more = ""
+    return "\n".join([(lead if i == 0 else pad_) + rgb(tone(v["level"]), r) for i, r in enumerate(rows)] +
+                     [pad_ + x for x in todo]) + ("\n" + pad_ + more.lstrip(" \u00b7|").strip() if more else "")
 
 
 def header_parts(st):
@@ -8585,8 +8607,9 @@ ALERT_KIND = {"idle_model": "MODEL", "machine_unreachable": "MACHINE", "cloud_id
 
 
 def attention_cards(st, width, room=12):
-    """需要處理：每件事一張小卡（分類字用狀態色、內容白字），最嚴重的在上面；
-    剩下的空間放建議，放不下就截短並說還有幾條。"""
+    """需要處理：每件事一張小卡（分類字用狀態色、內容白字、下面一行該怎麼做），最嚴重的在上面。
+    警示一件都不能少：超過 room 就先拿掉空白列，再超過就讓面板變高（畫面可以捲動）。
+    剩下的空間才放方案建議，放不下就截短並說還有幾條。"""
     v = verdict(st)
     lines = []
     for lv, txt in v["items"]:
@@ -8600,7 +8623,10 @@ def attention_cards(st, width, room=12):
         else:
             lines.append(tag(T("h_fail") if lv == "fail" else T("h_warn"), tone(lv)))
             lines += wrap(txt, width)
-        lines.append("")
+        lines += action_lines(v, txt, width) + [""]
+    if len(lines) - 1 > room:
+        lines = [ln for ln in lines if ln]
+    alerts = len(lines) - (lines[-1:] == [""])
     tips = st.get("insights") or []
     shown = 0
     for x in tips:
@@ -8614,8 +8640,20 @@ def attention_cards(st, width, room=12):
         lines += [tag(T("h_tip"))] + body + [""]
         shown += 1
     if len(tips) > shown:
-        lines.append(dim(T("h_more_tips") % (len(tips) - shown)))
-    return lines[:room] or [rgb(GREEN, sym("\u25cf ", "* ") + T("v_ok"))]
+        more = dim(T("h_more_tips") % (len(tips) - shown))
+        lines = lines + [more] if len(lines) < room else lines[:-1] + [more] if lines[-1:] == [""] else lines
+    return lines[:max(room, alerts)] or [rgb(GREEN, sym("\u25cf ", "* ") + T("v_ok"))]
+
+
+def tip_lines(st, width, room):
+    """警示後面的方案建議：只放整條放得下的，其他寫還有幾條。建議再長也不會把警示擠掉；全文在花費分頁。"""
+    tips, lines = [x["text"] for x in st.get("insights") or []], []
+    for i, text in enumerate(tips):
+        body = wrap_colored(bold(T("h_tip")) + "  " + text, width)
+        if len(lines) + len(body) + (i + 1 < len(tips)) > room:
+            return lines + [dim(T("h_more_tips") % (len(tips) - i))]
+        lines += body
+    return lines
 
 
 # 5×7 點陣大字（總覽用）：比 3×5 好認得多，一個數字 5 欄寬、4 列高。
@@ -8913,14 +8951,18 @@ def render_mission(st, width, height, frame):
     status = rgb(GREEN if online == count else AMBER, T("hm_online") % (online, count)) if count else ""
     if compact and any(m["power_w"] is not None for m in ms):
         status = bold("%.0f W" % watts) + " · " + status
-    nodes = mpanel(tag(T("h_nodes")), rows_, nw, status, height=bh)
-    att = attention_cards(st, aw - 4, bh if side else max(3, room - bh - 2))
     items, att_title = v["items"], T("h_attention")
-    if not side and items:   # 最嚴重的那件已經寫在最上面的總結列，這裡只列其他的，不重複
-        items, att_title = items[1:], T("h_also")
-        att = [line for level, msg in items for line in wrap_colored(rgb(tone(level), msg), aw - 4)] + [
-            line for tip in st.get("insights") or [] for line in wrap(tip["text"], aw - 4)]
+    if side:
+        att = attention_cards(st, aw - 4, bh)
+        bh = max(bh, len(att))
+    else:      # 最嚴重的那件和它的建議已經寫在最上面的總結列，這裡只列其他的，不重複
+        items, att_title = items[1:], T("h_also") if items else att_title
+        att = [line for level, msg in items for line in
+               wrap_colored(rgb(tone(level), msg), aw - 4) + action_lines(v, msg, aw - 4)]
+        att += tip_lines(st, aw - 4, room - bh - 2 - len(att) if height else sys.maxsize) or (
+            [] if v["items"] else [rgb(GREEN, sym("\u25cf ", "* ") + T("v_ok"))])
     right_ = rgb(tone(items[0][0]), T("h_open") % len(items)) if items else "" if v["items"] else rgb(GREEN, T("m_ok"))
+    nodes = mpanel(tag(T("h_nodes")), rows_, nw, status, height=bh)
     blocks = [nodes]
     if mixw and side:
         parts, legend = [], []
@@ -8997,17 +9039,14 @@ def spend_lines(st, width):
     return [part for x in out for part in wrap_colored(x, width, "   ")]
 
 
-def attention_lines(st, width):
-    """注意：警示（嚴重的在前）加上建議的前幾條，每條折行。"""
+def attention_lines(st, width, room=sys.maxsize):
+    """注意：每件警示（嚴重的在前）和該怎麼做，一件都不省略；room 剩下的列數才放方案建議。"""
     out = []
     warn_ = "!" if _ascii else "\u26a0"
-    items = verdict(dict(st, alerts=[]))["items"] + [(alert_level(a), a["message"]) for a in st["alerts"]]   # 額度的事也算
-    for lv, message in sorted(items, key=lambda x: x[0] != "fail"):
-        for i, ln in enumerate(wrap(message, max(20, width - 4))):
+    for lv, message, action in alert_rows(st, max(20, width - 4)):
+        for i, ln in enumerate(message + action):
             out.append(" %s %s" % (rgb(tone(lv), warn_) if i == 0 else " ", ln))
-    for x in (st.get("insights") or [])[:3]:
-        for i, ln in enumerate(wrap(x["text"], max(20, width - 4))):
-            out.append(" %s %s" % (rgb(CYAN, sym("\u2192", ">")) if i == 0 else " ", ln))
+    out += [" " + ln for ln in tip_lines(st, max(20, width - 1), room - len(out))]
     if not out and no_readings(st):
         return [" " + dim(T("w_no_usage"))] + [" " + x for x in start_commands(width - 1)]
     return out or [" " + rgb(GREEN, sym("\u25cf ", "* ") + T("clear"))]
@@ -9016,7 +9055,9 @@ def attention_lines(st, width):
 def render_hud(st, width, height, frame, view):
     """cyber 主題的分頁畫面。總覽一定放得進一個畫面；細節在其他分頁。"""
     clock = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st["time"]))
-    head = [hud_header(st, width, clock, frame), hud_tabs(view, width)] + dashboard_status(st, width).split("\n")
+    # 窄的總覽不重複列出最嚴重的那件，所以該怎麼做直接接在總結列下面
+    top = view == "overview" and width < 100 and not _ascii
+    head = [hud_header(st, width, clock, frame), hud_tabs(view, width)] + dashboard_status(st, width, top).split("\n")
     gap = [] if height and height < 32 else [""]   # 矮螢幕把空白列讓給資料
     room = height - len(head) - len(gap) - 1 if height else sys.maxsize   # 不捲動時主體可以用幾列
     body = []
@@ -9034,10 +9075,7 @@ def render_hud(st, width, height, frame, view):
             body += panel(ptitle(2, T("compute")), dim(T("power_now") % ("%.0f W" % watts)) + dim("  [3]"), rows, width, 0)
         col = (width - 2) // 2 if width >= 110 else width
         left = panel(ptitle(3, T("tab_spend")) + " " + dim(st["month"]), dim("[5]"), spend_lines(st, col - 4), col, 0)
-        att = attention_lines(st, col - 4)
-        most = max(4, (height or 60) - len(head) - len(body) - 5)
-        if len(att) > most:
-            att = att[:most - 1] + [dim("  \u2026 " + T("more_in_tab"))]
+        att = attention_lines(st, col - 4, max(4, (height or 60) - len(head) - len(body) - 5))
         right = panel(ptitle(4, T("tab_attention")), "", att, col, 0)
         body += side_by_side(left, right) if col < width else left + right
     elif view == "limits":   # 卡片整組放得下才畫；放不下就只留比較表，同一個數字不要出現兩次、也不要切一半
@@ -9101,7 +9139,7 @@ def render_hud(st, width, height, frame, view):
         if len(top) + len(body) <= room:   # 錶盤的數字表格裡都有，放不下就不畫
             body = top + body
     elif view == "spend":
-        rest = alerts_panel(st, width) + advice_panel(st, width)
+        rest = alerts_panel(st, width, actions=False) + advice_panel(st, width)      # 該怎麼做寫在總覽
         chart = daily_panel(st, width) if width >= 100 else []
         charts = [chart, []] if chart else [[]]
         # 放不下時依序讓出：來源列併進框線、大數字、耗電說明，最後才是每日歷史
