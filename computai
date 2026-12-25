@@ -3681,25 +3681,36 @@ def energy_gaps(report):
 def token_gaps(db, start, end):
     """範圍內載入過、但 token 數不到的模型：{機器: (模型名, 是不是一個模型都數不到)}。數得到＝有用量紀錄，
     或同一個計數器讀到至少兩次（用量是兩次的差，沒增加才是真的 0）。只給文字報表用，不進 JSON。"""
+    def key(model):      # Ollama 列出 llama3:latest，經過 proxy 記下的是請求裡寫的 llama3
+        m = normalize_model(model)
+        return m[:-7] if m.endswith(":latest") else m
     out = {}
     logged = {}
     for r in db.execute("SELECT DISTINCT project, model FROM usage WHERE source = 'local' AND ts >= ? AND ts < ?", (start, end)):
-        logged.setdefault(r["project"], set()).add(normalize_model(r["model"]))
+        logged.setdefault(r["project"], set()).add(key(r["model"]))
     where = " FROM samples WHERE machine = ? AND ts >= ? AND ts < ?"
     for (name,) in db.execute("SELECT DISTINCT machine FROM samples WHERE ts >= ? AND ts < ?", (start, end)).fetchall():
-        seen = {normalize_model(x["name"]): x["name"] for (loaded,) in
+        seen = {key(x["name"]): x["name"] for (loaded,) in
                 db.execute("SELECT DISTINCT loaded" + where, (name, start, end)) for x in json.loads(loaded or "[]")}
         counted, before = set(logged.get(name, ())), set()
         for (counters,) in db.execute("SELECT counters" + where + " AND counters NOT IN ('', '{}') ORDER BY ts", (name, start, end)):
             if set(seen) <= counted:
                 break
             keys = set(json.loads(counters))
-            counted |= {normalize_model(k.split(":", 2)[-1]) for k in keys & before}      # 服務:埠:模型
+            counted |= {key(k.split(":", 2)[-1]) for k in keys & before}      # 服務:埠:模型
             before |= keys
         missing = sorted(seen[k] for k in set(seen) - counted)
         if missing:
             out[name] = (missing, not counted)
     return out
+
+
+def ai_share_text(r, gaps):
+    """AI 佔比靠計數器、GPU 或 Ollama 的 expires_at 判斷。沒有計數器又一次都沒看到活動，可能是真的閒著，
+    也可能是漏看（載入模型的那次、很長的請求），所以寫「-」而不是 0%。"""
+    if r["ai_share"] is None or (not r["ai_share"] and gaps.get(r["machine"], ((), False))[1]):
+        return "-"
+    return "%d%%" % round(100 * r["ai_share"])
 
 
 def token_gap_note(gaps):
@@ -3717,7 +3728,7 @@ def render_machines(report, alerts=None, gaps=None):
         measured = energy_measured(r)
         lines.append("%s %7.1f %8s %8s %9s %9s %10s" % (
             cell(r["machine"], 16), r["covered_hours"], "%.3f" % r["kwh"] if measured else "-",
-            "-" if r["ai_share"] is None else "%d%%" % round(100 * r["ai_share"]), cost_s if measured else "-",
+            ai_share_text(r, gaps), cost_s if measured else "-",
             "-" if gaps.get(r["machine"], ((), False))[1] else fmt_tok(r["input_tokens"] + r["output_tokens"]),
             "-" if r["j_per_token"] is None else "%.2f" % r["j_per_token"]))
         for x in r.get("loaded") or []:
@@ -6739,7 +6750,7 @@ UI = {
         "kwh_wait": "kWh pending", "kwh_no_power": "Energy unmeasured: no power reading",
         "energy_hint": "kWh pending%s: totals start at the second reading. Keep computai or computai --web running.",
         "kwh_wait_note": "kWh pending: %s. Needs two power readings within %d minutes.",
-        "tok_gap_note": "Tokens not counted (not zero): %s. Totals cover counted models only. Ollama needs computai --proxy.",
+        "tok_gap_note": "Tokens not counted (not zero): %s. Totals cover counted models only, and AI share may miss their activity. Ollama needs computai --proxy.",
         "kwh_none_note": "Energy unmeasured: %s. No power reading; set idle_watts/max_watts in [machine.NAME] or run computai --doctor.",
         "sp_wait_power": "kWh pending: electricity not included",
         "h_also": "ALSO NEEDS ATTENTION",
@@ -7079,7 +7090,7 @@ UI = {
         "kwh_wait": "等待累計度數", "kwh_no_power": "尚未量測耗電：沒有功率讀數",
         "energy_hint": "等待累計度數%s：第二次讀數後開始累計，請讓 computai 或 computai --web 保持執行。",
         "kwh_wait_note": "等待累計度數：%s。需要兩次間隔不超過 %d 分鐘的功率讀數。",
-        "tok_gap_note": "token 未計量（不是 0）：%s。合計僅含已計量模型；Ollama 要接 computai --proxy。",
+        "tok_gap_note": "token 未計量（不是 0）：%s。合計僅含已計量模型，AI 佔比也可能漏掉它們的活動；Ollama 要接 computai --proxy。",
         "kwh_none_note": "尚未量測耗電：%s。沒有功率讀數；在 [machine.名稱] 設 idle_watts/max_watts，或執行 computai --doctor。",
         "sp_wait_power": "等待累計度數：電費未計入",
         "h_also": "其他需要處理",
@@ -11116,7 +11127,7 @@ def render_report_html(r, theme_name=None, gaps=None):
              for g in r["projects"]])
     records("Machines", ["Machine", "Hours", "kWh", "AI share", "Electricity", "J/token"],
             [(m["machine"], "%.1f" % m["covered_hours"], "%.3f" % m["kwh"] if energy_measured(m) else "Unmeasured",
-              "-" if m["ai_share"] is None else "%d%%" % round(100 * m["ai_share"]),
+              ai_share_text(m, gaps or {}),
               "%.2f %s" % (m["energy_cost"], m["currency"]) if energy_measured(m) else "—",
               "-" if m["j_per_token"] is None else "%.2f" % m["j_per_token"]) for m in r["machines"]])
     records("Local models", ["Model", "Machine", "Counted by", "Prompt", "Output", "Requests"],
@@ -14664,7 +14675,7 @@ def run(args, db):
         if not args.summary:
             start, end, label = pick_range(args)
             rep, al = machine_report(db, start, end), machine_alerts() + idle_alerts(db)
-            emit({"machines": rep, "alerts": al}, render_machines(rep, al, token_gaps(db, start, end)), args.json)
+            emit({"machines": rep, "alerts": al}, render_machines(rep, al, {} if args.json else token_gaps(db, start, end)), args.json)
             return 0
     if args.line:
         if not args.no_sync:
@@ -14766,7 +14777,7 @@ def run(args, db):
                 f.write(render_report_html(r, gaps=token_gaps(db, start, end)))
             print("computai: wrote %s" % args.html)
             return 0
-        emit(r, render_report_text(r, token_gaps(db, start, end)), args.json)
+        emit(r, render_report_text(r, {} if args.json else token_gaps(db, start, end)), args.json)
         return 0
     if args.analyze:
         if not args.no_sync:
@@ -14798,7 +14809,7 @@ def run(args, db):
     s["cloud"] = latest_cloud(db)
     s["alerts"] = idle_alerts(db) + cloud_alerts(db)
     if s["machines"]:
-        text += "\n\n" + render_machines(s["machines"], gaps=token_gaps(db, start, end))
+        text += "\n\n" + render_machines(s["machines"], gaps={} if args.json else token_gaps(db, start, end))
     if s["cloud"]:
         text += "\n\n" + render_cloud(s["cloud"])
     if s["alerts"]:

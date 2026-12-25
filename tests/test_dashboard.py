@@ -490,6 +490,13 @@ class Dashboard(unittest.TestCase):
         for render in (self.m.render_report_text, self.m.render_report_html):
             self.assertIn("Tokens not counted (not zero): blind (tiny)", render(data, gaps=gaps))
         self.assertEqual(self.m.token_gaps(db, now - 30, now + 1)["zero"], (["Q"], True))         # 只讀到一次：還不知道
+        row = next(r for r in rep if r["machine"] == "blind")
+        share = lambda r, g: self.m.render_machines([r], gaps=g).splitlines()[1].split()[3]
+        self.assertEqual([share(dict(row, ai_share=x), gaps) for x in (None, 0.0, 0.25)], ["-", "-", "25%"])
+        self.assertEqual(share(dict(row, ai_share=0.0), {}), "0%")          # 數得到的機器：0% 就是 0%
+        self.m.record_sample(db, {"name": "blind"}, {"cpu": None, "gpus": [], "services": [svc("ollama", 11434, "tiny:latest", {})]}, now)
+        self.m.add_usage(db, [dict(source="local", uid="p", ts=now, model="tiny", project="blind", session="proxy", output=5)])
+        self.assertNotIn("blind", self.m.token_gaps(db, *span))             # proxy 記的名字沒有 :latest
 
     def many_alerts(self, n=5):
         limits = [dict(self.quotas()[0], source=src, name=name, used_percent=60.0, resets_in=4 * 86400, eta_full=3600 * k)
