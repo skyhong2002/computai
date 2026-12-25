@@ -4721,7 +4721,7 @@ def render_plans(sims):
     lines = []
     for r in sims:
         rows = [r["reason"]] if r["reason"] else []
-        if r["options"]:
+        if r["options"] and plan_verdict(r)[0] == "unknown":      # 其他的依據已經寫在結論那一段
             rows.append("Peak from " + plan_evidence(r))
         rows.append("API-equivalent %s, looking back up to %d days%s" % (
             fmt_usd(r["api_equivalent_usd"]), PLAN_DAYS,
@@ -6425,7 +6425,7 @@ def insights(db, t=None):
                         args["alt"] = T("i_alt") % (names.get(o, o), round(left))
             if best["fits"] and r["source"] in urgent and best["usd"] <= (r["current_usd"] or 0):
                 current = urgent[r["source"]]
-                args.update(risk=limit_label(current["name"]))      # 幾點用完由警示和額度那邊說，這裡講該怎麼做
+                args.update(why=T("i_why") % limit_label(current["name"]))      # 幾點用完由警示和額度那邊說，這裡講該怎麼做
                 out.append({"kind": "plan", "text": T("i_plan_risk") % args})
             elif best["name"] == r["current"]:
                 key = "i_plan_ok"
@@ -6828,8 +6828,9 @@ UI = {
         "wk_pct": "%g%% used", "wk_total": "total at API prices: %s",
         "i_plan_down": "%(src)s: you never used more than %(peak)g%% of the %(win)s%(basis)s - %(plan)s ($%(usd)d/month) would probably be enough",
         "i_plan_up": "%(src)s: %(best_of)s. On %(plan)s ($%(usd)d/month) the same peak would use about %(proj)g%%",
-        "i_plan_risk": "%(src)s: keep %(cur)s, but slow down: the %(risk)s may run out early. %(small)s%(best_of)s.",
+        "i_plan_risk": "%(src)s: keep %(cur)s, but slow down%(why)s. %(small)s%(best_of)s.",
         "i_plan_ok": "%(src)s: keep %(cur)s. %(small)s%(best_of)s, and the current plan fits that peak.",
+        "i_why": ": the %s may run out early", "wk_plan_basis": "Plan advice above: the limit readings do not cover a full 30 days.",
         "i_tight": "%s would leave at most 10%% spare (about %g%% used). ",
         "i_small": "%s would go over (about %g%%). ", "i_peak": "Peak %(peak)g%% of the %(win)s%(basis)s",
         "i_peak_full": "30-day peak %(peak)g%% of the %(win)s%(basis)s", "i_basis": " (%s, not a full 30 days)",
@@ -7167,8 +7168,9 @@ UI = {
         "wk_pct": "已用 %g%%", "wk_total": "等值 API 花費合計：%s",
         "i_plan_down": "%(src)s：%(win)s最多只用到 %(peak)g%%%(basis)s，改用 %(plan)s（每月 $%(usd)d）應該就夠了",
         "i_plan_up": "%(src)s：%(best_of)s。改用 %(plan)s（每月 $%(usd)d）時，相同高峰約用掉 %(proj)g%%",
-        "i_plan_risk": "%(src)s：留在 %(cur)s，但要放慢，%(risk)s可能提早用完。%(small)s%(best_of)s。",
+        "i_plan_risk": "%(src)s：留在 %(cur)s，但要放慢%(why)s。%(small)s%(best_of)s。",
         "i_plan_ok": "%(src)s：留在 %(cur)s。%(small)s%(best_of)s，目前方案能容納這個峰值。",
+        "i_why": "，%s可能提早用完", "wk_plan_basis": "以上方案建議的額度讀數不滿 30 天。",
         "i_tight": "改用 %s 只剩一成以內的餘裕（約用掉 %g%%）。",
         "i_small": "改用 %s 會超量（約 %g%%）。", "i_peak": "%(win)s最高用到 %(peak)g%%%(basis)s",
         "i_peak_full": "近 30 天%(win)s最高用到 %(peak)g%%%(basis)s", "i_basis": "（%s，不滿 30 天）",
@@ -10409,7 +10411,13 @@ function attentionCard(st) {   // 先放警示（嚴重的在前），剩下放�
   }
   for (const a of st.alerts) if (!items.some(([, msg]) => msg === a.message))
     card.append(el("div", {class:"att"}, a.message));
-  for (const x of (st.insights || []).slice(0, 4)) card.append(el("div", {class: "att"}, el("span", {class: "w"}, t.h_tip), x.text));
+  // 上面的警示已經說了哪個額度何時用完，同一張卡的建議只留結論和依據
+  const told = Object.values(st.verdict.early || {}).map(e => e.name);
+  const brief = text => told.reduce((s, name) => {
+    const src = Object.values(t.src).find(x => name.startsWith(x + " ") && s.startsWith(x));
+    return src ? s.replace(fmt(t.i_why, name.slice(src.length + 1)), "") : s;
+  }, text);
+  for (const x of (st.insights || []).slice(0, 4)) card.append(el("div", {class: "att"}, el("span", {class: "w"}, t.h_tip), brief(x.text)));
   if (!items.length && !(st.insights || []).length) card.append(el("div", {class: "muted"}, st.verdict.word));
 }
 // Keep links shareable and browser history intact. A refresh must never move focus or scroll.
@@ -11136,8 +11144,12 @@ def weekly(db, t=None):
     lines = [T("wk_title") % (stamp(start), stamp(t)), "", "- " + T("wk_total") % fmt_usd(s["total_cost_usd"])]
     lines += ["! " + msg for _lv, msg in verdict({"limits": current_limits(db, t)})["items"]]
     lines += ["! " + a["message"] for a in idle_alerts(db, t) + cloud_alerts(db, t)]
-    for x in insights(db, t):
-        lines.extend(wrap("> " + x["text"], 100, "  "))
+    tips = [x["text"] for x in insights(db, t)]
+    short, plain = (T(k).split("%s")[1] for k in ("i_basis", "wk_basis"))      # 「, not a full 30 days)」和「)」
+    if sum(short in x for x in tips) > 1:      # 每條留著自己的筆數和跨度，不滿 30 天合起來說一次
+        tips = [x.replace(short, plain) for x in tips] + [T("wk_plan_basis")]
+    for x in tips:
+        lines.extend(wrap("> " + x, 100, "  "))
     lines.append("")
     for src in s["sources"]:
         top = ", ".join(m["model"] for m in src["models"][:2])

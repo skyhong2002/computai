@@ -166,7 +166,7 @@ class Plans(unittest.TestCase):
         text = self.report(self.m.simulate_plans(self.db, t=t))
         self.assertIn("  claude     CAN DOWNGRADE to Max 5x ($100.00/month), saving $100.00/month", text)
         self.assertIn("peak was only 15% of the week limit; Max 5x would peak around 60%", text)
-        self.assertEqual(text.count("2 limit readings over 23h00m, not a full 30 days"), 2)      # 結論和算式都寫依據
+        self.assertEqual(text.count("2 limit readings over 23h00m, not a full 30 days"), 1)      # 依據寫在結論，算式不重複
         self.assertLess(text.index("CAN DOWNGRADE"), text.index("peak was only"))      # 先講結論，再列算式
         self.assertIn("  codex      UPGRADE to Pro ($200.00/month)", text)
         self.assertIn("you reached 100% of the week limit", text)
@@ -204,6 +204,25 @@ class Plans(unittest.TestCase):
                                          window_minutes=10080) for i in range(60 * 32)])
         self.assertIn("30-day peak 34%", next(x["text"] for x in self.m.insights(self.db, t=t)))
         self.assertNotIn("not a full", self.m.weekly(self.db, t))
+
+    def test_weekly_states_the_short_plan_basis_once(self):
+        t = 90 * 86400
+        for sources in (("claude",), ("claude", "codex")):
+            for src in sources:
+                self.m.add_limits(self.db, [dict(source=src, name="week", ts=t - 3000 + i * (600 if src == "claude" else 300) , used_percent=20.0 + i,
+                                                 window_minutes=10080) for i in range(5)])
+            for lang, words in (("en", "not a full 30 days"), ("zh", "不滿 30 天")):
+                self.m.set_lang(lang)
+                self.addCleanup(self.m.set_lang, "en")
+                text = self.m.weekly(self.db, t)
+                if len(sources) == 1:
+                    self.assertEqual(text.count(words), 1)
+                else:
+                    self.assertEqual(text.count(self.m.T("wk_plan_basis")), 1)
+                    self.assertNotIn(words + (")" if lang == "en" else "）"), text)
+                    self.assertIn("40m", text)          # 各自的跨度還在
+                    self.assertIn("20m", text)
+        self.m.set_lang("en")
 
     def test_reports_survive_encodings_without_the_decorative_signs(self):
         sb = helpers.Sandbox()
