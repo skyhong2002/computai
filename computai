@@ -13237,7 +13237,7 @@ def serve_mcp(db, stdin=None, stdout=None):
                 last_sync = time.time()
             out = mcp_handle(db, msg) if isinstance(msg, dict) else None
         if out is not None:
-            stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+            stdout.write(json_text(out, stdout, indent=None) + "\n")
             stdout.flush()
     return 0
 
@@ -14295,14 +14295,35 @@ def pick_range(args):
     return month_range(args.month or None)
 
 
-PLAIN_SIGNS = {"\uff5c": "|", "\u00b7": "|", "\u00d7": "x", "\u2014": "-", "\u2013": "-", "\u2248": "~", "\u2192": ">", "\u2026": "...", "\u2019": "'"}
+PLAIN_SIGNS = {"\uff5c": "|", "\u2503": "|", "\u2264": "<=", "\uff5e": "~", "\u00b7": "|", "\u00d7": "x", "\u2014": "-", "\u2013": "-", "\u2248": "~", "\u2192": ">", "\u2026": "...", "\u2019": "'"}
 
 
 def plain_signs(e):
-    """輸出編碼（cp932、cp437、LANG=C）寫不出來的字元換成相近的 ASCII，其餘寫 ?，不讓整份報表中斷。"""
+    """輸出編碼（cp932、cp437、LANG=C）寫不出來的符號換成相近的 ASCII；文字寫成 \\u5c08 這種跳脫，
+    兩個中文專案才不會都變成 ???。其餘裝飾符號寫 ?。"""
     if not isinstance(e, UnicodeEncodeError):
         raise e
-    return "".join(PLAIN_SIGNS.get(c, "?") for c in e.object[e.start:e.end]), e.end
+    return "".join(PLAIN_SIGNS.get(c) or (c.encode("ascii", "backslashreplace").decode() if c.isalnum() else "?")
+                   for c in e.object[e.start:e.end]), e.end
+
+
+def can_encode(text, stream):
+    try:
+        text.encode(getattr(stream, "encoding", None) or "utf-8")
+        return True
+    except (LookupError, UnicodeEncodeError):
+        return False
+
+
+def can_write_ui(stream):
+    """輸出編碼寫得出目前語言的介面字嗎。寫不出「剩」和「已用」的話，百分比會看不出方向，不如改用英文。"""
+    return can_encode("".join(re.findall("[\u4e00-\u9fff]", json.dumps(UI[_lang], ensure_ascii=False))), stream)
+
+
+def json_text(obj, stream, indent=2):
+    """JSON 文字。編碼寫不出來就全部跳脫成 \\uXXXX：解析後的值一模一樣，只是檔案裡看起來不同。"""
+    text = json.dumps(obj, indent=indent, ensure_ascii=False)
+    return text if can_encode(text, stream) else json.dumps(obj, indent=indent)
 
 
 def tolerate_encoding(stream):
@@ -14324,7 +14345,7 @@ def write_data(text):
 
 def emit(obj, text, as_json):
     if as_json:
-        print(json.dumps(obj, indent=2, ensure_ascii=False))   # JSON 會把控制字元跳脫掉
+        print(json_text(obj, sys.stdout))   # JSON 會把控制字元跳脫掉
     else:
         # 專案路徑、模型、機器名稱來自 log 和別的機器；資料夾名稱裡的 ESC 序列可以改終端機的畫面、
         # 標題或剪貼簿，所以文字輸出一律去掉控制字元
@@ -14385,6 +14406,10 @@ ACTIONS = ("import_cursor", "team", "local_cost", "timeline", "hook", "pick", "e
            "report", "once", "discover", "csv", "mcp", "recap", "wrapped", "card", "weekly", "wake", "totals", "lab")
 
 
+NOT_STDOUT_TEXT = ("json", "mcp", "web", "tailscale", "proxy", "watch", "send", "html", "svg", "csv", "card", "totals", "hook",
+                   "pick", "setup", "install_watch", "uninstall_watch", "notify_test")
+
+
 def config_theme(cp=None):
     cp = cp or load_config()
     return (cp.get("general", "theme", fallback="cyber") or "cyber").strip().lower()
@@ -14403,6 +14428,9 @@ def run(args, db):
         print("computai: %s %s" % ("updated" if changed else "no change to", os.path.join(config_dir(), "config.ini")))
         return 0
     set_lang(args.lang or config_lang())
+    # 只管印在終端機的文字；檔案、網頁、通知、給程式讀的輸出都是 UTF-8 或跳脫過的，語言照設定
+    if not any(getattr(args, a) for a in NOT_STDOUT_TEXT) and args.export_usage is None and not can_write_ui(sys.stdout):
+        set_lang("en")
     if args.tailscale and not (args.web or args.install_watch or args.uninstall_watch):
         args.web = "127.0.0.1:8765"   # computai --tailscale 就是 --web --tailscale
     asked = (args.payback is not None or any(getattr(args, a) for a in ACTIONS) or args.json
@@ -14480,7 +14508,7 @@ def run(args, db):
             print("computai: wrote %s" % args.svg)
             return 0
         if args.json:
-            print(json.dumps(tl, ensure_ascii=False, indent=2))
+            print(json_text(tl, sys.stdout))
             return 0
         set_style(use_color(), not can_draw_blocks())
         # 先清理資料裡的控制字元，再產生可信的 ANSI 樣式；不能把畫好的色碼只去掉 ESC。
@@ -14493,7 +14521,7 @@ def run(args, db):
         p_ = pick_agent(subs, local, args.task)
         reason = pick_reason(p_)
         if args.json:
-            print(json.dumps(dict(p_, reason=reason), ensure_ascii=False, indent=2))
+            print(json_text(dict(p_, reason=reason), sys.stdout))
         else:
             if p_["command"]:
                 print(p_["command"])

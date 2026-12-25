@@ -127,6 +127,39 @@ class ExportCommand(unittest.TestCase):
                     names = {row["project"] for row in m.parse_export(r.stdout.decode("ascii"))[1]}
                     self.assertEqual(names, {"\u5c08\u6848\u7532", "\u5c08\u6848\u4e59", "a\u2028b"})
 
+    def test_json_is_lossless_and_text_never_hides_words_as_question_marks(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        os.makedirs(sb.data)
+        m = helpers.load()
+        db = m.open_ledger(os.path.join(sb.data, "ledger.sqlite"))
+        ts = int(time.time())
+        names = ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59")
+        m.add_usage(db, [dict(source="claude", uid=p, ts=ts - 60, model="claude-opus-5-5", project="/p/" + p, output=5) for p in names])
+        m.add_limits(db, [dict(source="claude", name="week", ts=ts - 60, used_percent=42.0, window_minutes=10080, resets_at=ts + 86400)])
+        db.commit()
+        db.close()
+        def run(enc, *flags):
+            r = subprocess.run([sys.executable, helpers.SCRIPT, *flags, "--no-sync"], stdin=subprocess.DEVNULL, capture_output=True,
+                               env=sb.env(PYTHONIOENCODING=enc), timeout=30)
+            self.assertEqual(r.returncode, 0, (enc, flags, r.stderr))
+            return r.stdout.decode(enc)
+        for flags in (("--summary", "--by", "project", "--json"), ("--report", "--json"), ("--timeline", "--json")):
+            want = json.loads(run("utf-8", *flags))
+            for enc in ("ascii", "cp1252", "cp950"):
+                got = json.loads(run(enc, *flags))
+                self.assertEqual(got.keys(), want.keys())
+                self.assertFalse("?" in json.dumps(got.get("by_project") or got.get("projects") or ""), (enc, flags))
+        rows = json.loads(run("cp1252", "--summary", "--by", "project", "--json"))["by_project"]
+        self.assertEqual({m.short_path(r["project"]).split("/")[-1] for r in rows}, set(names))
+        for enc, word in (("ascii", "58% left"), ("cp1252", "58% left"), ("cp932", "58% left"), ("cp950", "\u526958%"), ("utf-8", "\u526958%")):
+            line = run(enc, "--line", "--lang", "zh")
+            self.assertIn(word, line, enc)
+            self.assertNotIn("?", line)
+        text = run("ascii", "--summary", "--by", "project")
+        for name in names:
+            self.assertIn(name.encode("ascii", "backslashreplace").decode(), text)
+
     def test_export_usage_round_trip(self):
         sb = helpers.Sandbox()
         self.addCleanup(sb.close)

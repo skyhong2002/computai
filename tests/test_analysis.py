@@ -214,7 +214,7 @@ class Plans(unittest.TestCase):
                                    env=sb.env(PYTHONIOENCODING=enc, COMPUTAI_LANG="en"), timeout=30)
                 self.assertEqual(r.returncode, 0, (enc, flag, r.stderr))
                 r.stdout.decode(enc)
-        for enc, want in (("ascii", "a | b x 2 ?"), ("cp1252", "a \u00b7 b \u00d7 2 ?"), ("utf-8", "a \u00b7 b \u00d7 2 \u8a9e")):
+        for enc, want in (("ascii", "a | b x 2 \\u8a9e"), ("cp1252", "a \u00b7 b \u00d7 2 \\u8a9e"), ("utf-8", "a \u00b7 b \u00d7 2 \u8a9e")):
             out = io.TextIOWrapper(io.BytesIO(), encoding=enc)
             self.m.tolerate_encoding(out)
             out.write("a \u00b7 b \u00d7 2 \u8a9e")
