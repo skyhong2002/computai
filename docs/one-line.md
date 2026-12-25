@@ -8,7 +8,7 @@
   Order: used up, then forecast to run out before it resets (earliest first), then the highest use.
   A reading older than 6 hours comes last and shows its age. A window whose reset time has passed counts as 0%.
 - The percentage is what is **left**; `[general] limits = used` shows what is used instead. At 90% used or more,
-  the time until the reset is shown in brackets.
+  the time until the reset is shown in brackets, unless a forecast or the age of the reading is shown instead.
 - **API value today**: the API-equivalent cost of everything recorded today (local time).
 - `--sep " | "` changes the separator, `--json` gives the same data as JSON.
 - `--line` re-reads the logs at most every 30 seconds, so it is cheap to call often.
@@ -29,7 +29,8 @@
 - Alerts of the form "`used_percent` above N" can miss a fuller window that is not the most urgent one. Read
   `limits` from `computai --summary --json`, which lists every window, when you need the maximum.
 - `eta_full` appears only for windows forecast to run out early, `age` only for old readings.
-- The text form also changed: window name, "left" instead of a bare percentage, and `API value today` with cents.
+- The text form also changed: it adds the window name and the forecast or age, and ends with `API value today $8.59`
+  where beta.1 wrote `today $8.6`. The percentage was already what is left.
 
 Codex limits come from the Codex session logs. Claude limits only exist in the JSON that Claude Code
 passes to its status line, so they appear once `computai --statusline` has run at least once
@@ -78,7 +79,7 @@ folder and make it executable. The menu bar shows the line; the drop-down shows 
 
 `computai --line` 輸出一行：每個訂閱最急迫的額度週期還剩多少，加上今天的 API 等值。最急迫的不一定是用量最高的，
 順序是已用完、預計在重置前用完（最早的在前）、用量最高；超過 6 小時的舊讀數排最後，並標出多久以前。
-百分比預設是**剩下**，`[general] limits = used` 改為已用。已用 90% 以上會附重置倒數。
+百分比預設是**剩下**，`[general] limits = used` 改為已用。已用 90% 以上會附重置倒數；有耗盡預測或讀數過舊時，改寫預測或多久以前。
 輸出編碼寫不出中文時改用英文，避免看不出是剩下還是已用。
 
 **用程式讀取時請注意**：`0.1.0-beta.1` 選的是 `used_percent` 最高的週期，現在選最急迫的。**同一份資料的
