@@ -4728,12 +4728,10 @@ def plan_conclusions(sims):
 
 
 def render_plans(sims):
-    """結論（plan_conclusions）背後的算式和它用的讀數。"""
+    """結論背後的算式。有幾筆讀數、跨多久寫在 plan_conclusions，這裡不重複。"""
     lines = []
     for r in sims:
         rows = [r["reason"]] if r["reason"] else []
-        if r["options"] and plan_verdict(r)[0] == "unknown":      # 其他的依據已經寫在結論那一段
-            rows.append("Peak from " + plan_evidence(r))
         rows.append("API-equivalent %s, looking back up to %d days%s" % (
             fmt_usd(r["api_equivalent_usd"]), PLAN_DAYS,
             ", on %s (%s/month)" % (r["current"], fmt_usd(r["current_usd"])) if r["current"] else ""))
@@ -13814,6 +13812,8 @@ class Setup:
         if a in UI and a != cur:
             self.changes.append(("general", "lang", a))
             set_lang(a)
+            if not can_write_ui(sys.stdout):      # 設定照存；這個終端機寫不出來，問答就繼續用英文
+                set_lang("en")
         cur_t = config_theme()
         b = self.q(T("su_theme"), cur_t).lower()
         if b in THEMES and b != cur_t:
@@ -14379,7 +14379,7 @@ def main(argv=None):
     global _card_style_flag, _limit_view
     args = parse_args(argv)
     _card_style_flag = args.card_style
-    if not (args.json or args.mcp):      # 給程式讀的輸出不改字
+    if not (args.json or args.mcp) or args.weekly:      # 給程式讀的輸出不改字；週報只有文字
         tolerate_encoding(sys.stdout)
     if args.paths:
         print("config: " + config_dir())
@@ -14430,7 +14430,7 @@ ACTIONS = ("import_cursor", "team", "local_cost", "timeline", "hook", "pick", "e
 
 
 NOT_STDOUT_TEXT = ("json", "mcp", "web", "tailscale", "proxy", "watch", "send", "html", "svg", "csv", "card", "totals", "hook",
-                   "pick", "setup", "install_watch", "uninstall_watch", "notify_test")
+                   "pick", "install_watch", "uninstall_watch", "notify_test")
 
 
 def config_theme(cp=None):
@@ -14452,7 +14452,7 @@ def run(args, db):
         return 0
     set_lang(args.lang or config_lang())
     # 只管印在終端機的文字；檔案、網頁、通知、給程式讀的輸出都是 UTF-8 或跳脫過的，語言照設定
-    if not any(getattr(args, a) for a in NOT_STDOUT_TEXT) and args.export_usage is None and not can_write_ui(sys.stdout):
+    if not any(getattr(args, a) for a in NOT_STDOUT_TEXT if not (args.weekly and a == "json")) and args.export_usage is None and not can_write_ui(sys.stdout):
         set_lang("en")
     if args.tailscale and not (args.web or args.install_watch or args.uninstall_watch):
         args.web = "127.0.0.1:8765"   # computai --tailscale 就是 --web --tailscale

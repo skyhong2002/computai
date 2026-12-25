@@ -156,9 +156,31 @@ class ExportCommand(unittest.TestCase):
             line = run(enc, "--line", "--lang", "zh")
             self.assertIn(word, line, enc)
             self.assertNotIn("?", line)
+        self.assertNotIn("\\u", run("cp1252", "--weekly", "--json", "--lang", "zh"))       # 週報只有文字，也不能中斷
         text = run("ascii", "--summary", "--by", "project")
         for name in names:
             self.assertIn(name.encode("ascii", "backslashreplace").decode(), text)
+
+    @unittest.skipIf(os.name == "nt", "POSIX pty")
+    def test_setup_asks_in_english_when_the_terminal_cannot_write_chinese(self):
+        import pty
+        import select
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        for enc, want in (("cp1252", b"ComputAI setup"), ("utf-8", "ComputAI \u8a2d\u5b9a".encode("utf-8"))):
+            master, slave = pty.openpty()
+            p = subprocess.Popen([sys.executable, helpers.SCRIPT, "--setup", "--lang", "zh"], stdin=slave, stdout=slave,
+                                 stderr=subprocess.DEVNULL, env=sb.env(PYTHONIOENCODING=enc))
+            os.close(slave)
+            out, end = b"", time.time() + 15
+            while want not in out and time.time() < end:
+                if select.select([master], [], [], 0.2)[0]:
+                    out += os.read(master, 4096)
+            p.kill()
+            p.wait()
+            os.close(master)
+            self.assertIn(want, out)
+            self.assertNotIn(b"\\u", out)
 
     def test_export_usage_round_trip(self):
         sb = helpers.Sandbox()
