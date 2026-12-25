@@ -99,7 +99,7 @@ All commands accept `--json`. Ranges: `--month [YYYY-MM]`, `--since YYYY-MM-DD`,
 | `computai` | On a terminal: the live dashboard. Otherwise the same as `--summary`. |
 | `--summary [--by model\|project\|session\|day]` | Totals per source and model, API-equivalent cost, plan comparison, limits, machines, cloud and alerts. |
 | `--sync` | Import new usage and print how many rows were added per source. |
-| `--line [--sep " · "]` | One line: each subscription's fullest limit window and today's cost. Re-reads logs at most every 30 s. |
+| `--line [--sep " · "]` | Shows each subscription’s most urgent limit window and today’s API value. Exhausted windows appear first, followed by the earliest forecast depletion, then highest usage. Re-reads logs at most every 30 s. |
 | `--statusline` | For Claude Code's `statusLine`: records Claude's limits from stdin, prints `--line`. |
 | `--live [-n SEC]` | Live terminal dashboard: one panel per machine (bars and sparklines for CPU, memory, every GPU and power, plus its inference servers), AI usage with limit bars and 14-day cost trends, and alerts. Two columns on wide terminals, one line per machine when the window is short. `q` quits. |
 | `--once` | Print the live dashboard once and exit (reads logs and samples machines first). |
@@ -248,7 +248,8 @@ What is read: CPU use, memory, NVIDIA GPUs (`nvidia-smi`), AMD GPUs (sysfs), App
 Set `services = kind:port, ...` per machine to change the list. Token counters that grow
 between two samples become `local` usage rows (cost $0; their cost is the electricity).
 Ollama has no metrics, so its tokens need the proxy, but ComputAI still notices Ollama
-activity: every request pushes the model's `expires_at` forward.
+activity: every request pushes the model's `expires_at` forward. A model whose tokens cannot be read
+shows `—` (not counted) rather than 0, and totals say when they cover counted models only.
 
 **Alerts**: a model that stays loaded with no activity for `idle_alert_minutes` raises
 "loaded but idle (holding N MB)".
@@ -290,7 +291,11 @@ from the day before the last sync). Subscription usage (Pro, Max, Plus) is never
 
 ## Analysis
 
-`computai --analyze` (uses the chosen range for the cache report, the current month for the rest):
+`computai --analyze` and the text report open with the expected bill and plan recommendations.
+The plan check gives the number of limit readings and the span from first to last. A short span
+can miss peaks. A projected 95% on a cheaper plan leaves only 5% spare, below the recommended
+margin. A projection above 100% exceeds that plan's allowance. Calculations and assumptions follow.
+The cache report uses the chosen date range.
 
 - **Month-end forecast**: subscription fees + money already spent this month (cloud, API,
   electricity) + the last 7 days' daily average for the rest of the month. Also what each
@@ -311,16 +316,26 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
 
 ## Dashboards
 
-- `computai` / `--live` (cyber theme) has tabs: **1 overview** (fits one screen: limit gauges, one line per machine, spend, the top alerts and advice), **2 limits**, **3 machines**, **4 local models**, **5 spend**, **6 timeline**; `1`-`6` or `Tab` switch, `q` quits. Limits show what is left by default (`[general] limits = used` flips it). The panels, top to bottom:
-  - **Verdict**: ALL CLEAR, WATCH or ALERT and the worst problem in plain words
+- `computai` / `--live` (cyber theme) has tabs: **1 overview** (fits one screen: limit gauges, one line per machine, spend, the top alerts and advice), **2 limits**, **3 machines**, **4 local models**, **5 spend**, **6 timeline**; `1`-`6` or `Tab` switch, `j`/`k` or the arrow keys scroll, `f`/`b` or PageDown/PageUp move a page, `q` quits. Limits show what is left by default (`[general] limits = used` flips it). The panels, top to bottom:
+  - **Verdict**: ALL CLEAR, WARNING or ALERT and the worst problem in plain words
     ("Codex weekly limit is used up - resets in 4h43m · +1 more").
   - **LIMITS**: a thick gauge per limit window with its percentage. A white `┃` marks how much of the
-    window has passed, so a bar beyond it is burning faster than time. Under it: "at this pace it runs out
-    in 1h20m" or "about 65% by the reset". A subscription with usage but no limit data says how to connect it.
+    window remains. A shorter remaining quota bar indicates faster use. In used mode, the marker shows elapsed time. Under it: "at this pace it runs out
+    in 1h20m" or "about 65% by the reset". On cyber dashboards, amber means at least 80% used
+    or likely to run out before reset. Red means exhausted. Old readings lose their status color.
+    The bar compares cumulative use with time elapsed. The forecast can use a faster pace from
+    the last hour. A subscription with usage but no limit data says how to connect it.
   - **COMPUTE**: a panel per machine (CPU, memory, each GPU, power, inference servers and their models).
-    Its data source and age are on the bottom border.
+    Its data source and age are on the bottom border. A power reading in watts can appear before
+    enough samples exist to measure energy in kWh.
   - **AI subscriptions & spend**: value at API prices versus the monthly fee, and what you actually pay.
   - **ALERTS** and **ADVICE**.
+
+  Wide terminals also show upcoming resets and estimated exhaustion in time order, monthly readings per machine,
+  and a 14-day chart of subscription usage at API prices when there is room and data for at least two days.
+  On a short screen, the footer shows the visible row range. Use `j` and `k` to scroll down and up,
+  `f` and `b` to page forward and back, or `g` and `G` to jump to the top and bottom.
+  Switching tabs returns to the top. Both themes support scrolling.
 
   It refreshes every `-n` seconds. `--once` prints it once; it falls back to ASCII when the terminal
   can't draw block characters.
@@ -339,11 +354,12 @@ time-of-use tariff it assumes the work is scheduled off-peak where possible.
     [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) (an identity check
     before any request reaches you), and will refuse with that reason otherwise. If you set one up by hand, put
     an Access policy in front of it first and point the tunnel at `http://127.0.0.1:8765`.
-- The web page follows the terminal overview: verdict, limits, four tiles (today vs yesterday, this month with each
-  plan's payback and what you will pay, local inference speed, power with a trend line), then a machine table, a
-  usage-mix donut and "needs attention" (alerts first, then advice), with the detailed panels below. Everything
-  comes from the same `dashboard_state()` as the terminal. It has a web manifest and icons, so on a phone opened
-  through `--tailscale` you can "Add to Home Screen" and it opens like an app.
+- On the web, **Overview** shows the main alert, four summary tiles, limits, machines, usage mix and advice.
+  **Compute** opens the machine, local model and cloud details. **Spend** separates the expected bill from
+  usage at API prices. Bookmark any view or use the browser's Back button. The alert count opens the list
+  on Overview. During a connection failure, the page keeps the last sample with its timestamp and lets you retry.
+  All three views use the terminal's `dashboard_state()`. The web manifest and icons support Add to Home Screen
+  when you open the dashboard over HTTPS through `--tailscale`.
 - `/metrics`: gauges prefixed `computai_` (month cost and tokens per source, limit use, machine
   CPU/GPU/power, cloud price and GPU use, forecast, alerts by kind).
 - `--report --html FILE`: a single HTML file you can keep or send.
@@ -423,8 +439,8 @@ Once a day, `computai`, `--web` or `--watch` rewrites the two card SVGs there an
 - **Carbon**: kWh × `[energy] grid_kg_per_kwh`. The default is Taiwan's 2024 electricity emission factor,
   0.474 kg CO2e/kWh (Energy Administration, MOEA, published 2025-04-14); set your own grid's factor or 0.
 
-The local models tab and Wrapped carry the one-line version: "This month local models saved you $17 and used
-0.6 kWh".
+The local models tab values recorded input and output tokens at API prices when available.
+Use `--local-cost` for the 50/50 comparison. A power reading alone cannot determine energy use.
 
 ## Local model benchmark
 
@@ -493,7 +509,7 @@ Tab 6 (and `computai --timeline`) draws the day's activity from timestamps and t
 snapshot time and hourly scale appear above numbered Claude/Codex sessions and explicitly labeled local models.
 Remote sessions include `@laptop`, subagents sit below their parent, and `↶` marks continuation from yesterday.
 
-- `━` shows estimated activity, `·` shows gaps between requests, `│` marks hours, and `┃` marks now.
+- The legend shows minutes per cell. Estimated activity fills less than 25% (`▂`), 25–75% (`▄`), or over 75% (`▇`) of that interval. `·` marks gaps, `│` marks time ticks at the interval in the legend and `┃` marks now. ASCII uses `+`, `=` and `#` for the same three levels and `^` for the present. Past days omit the current time marker.
 - Wide terminals show accumulated activity and tokens on the right. A second line shows each row's first-to-last activity range; accumulated time excludes gaps.
 - The summary separates Claude/Codex hours from local inference hours. Both add across rows, including concurrent sessions.
 - Requests up to five minutes apart form a segment, with a one-minute minimum for isolated requests. This estimates activity rather than task content or exact runtime.

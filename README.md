@@ -99,10 +99,14 @@ computai --discover --add             # add every reachable machine with suggest
 
 ## Use
 
+Open **Spend** (terminal key `5`) for the estimated full-month bill and any missing costs. The plan percentage compares usage at API prices so far with the full monthly fee. The 14-day charts share a scale. The web dashboard labels each day and opens **Daily amounts at API prices** by default on wide screens. The weekly report covers the last 168 hours, so the first and last dates may be partial days.
+
+On **Compute**, the 4-bit model estimate names the GPU with the most free memory. A multi-GPU estimate uses 90% of combined free VRAM. On a Mac with unified memory it uses 75% of free RAM.
+
 ```sh
-computai                          # live dashboard: tabs 1-5 (overview, limits, machines, local models, spend), q quits
+computai                          # live dashboard, tabs 1–6 include the timeline. j/k scroll, q quits
 computai --summary --month        # this month; --since 2026-09-01, --by project|day|session
-computai --line                   # Claude 42%｜Codex 100% (1d0h)｜today $6.9
+computai --line                   # Claude 5h 58% left｜Codex week 0% left (1d0h)｜API value today $6.90
 computai --analyze                # forecast, plan check, cache waste, energy
 computai --web                    # http://127.0.0.1:8765/ (phone layout) and /metrics
 computai --report --month 2026-09 --html september.html
@@ -157,13 +161,13 @@ Claude Code and Codex need no setup. If you have used them on this computer, the
 | Part | What it means |
 |---|---|
 | **Tokens** | Every token that went through your agents in the last 30 days (input, cache, output). |
-| **At API prices / plan value** | What those tokens would cost at API list prices (`prices.ini`), and how many times over your subscriptions paid for themselves. |
+| **At API prices / share of plan fees** | API value at list prices (`prices.ini`) and subscription usage at those prices as a percentage of plan fees to date. |
 | **Agent hours** | Time your agents were actually working: gaps under 5 minutes inside a session count, longer pauses don't. |
 | **Peak parallel** | The most agent sessions working at the same moment. |
 | **Longest run** | The longest stretch one session worked without a 5-minute pause. |
 | **Cache hit** | Share of input served from the prompt cache. Higher means cheaper, faster agents. |
 | **Activity // 13W** | One square per day for 13 weeks; the brightest squares are your busiest days. |
-| **Fleet** | Split between Claude Code, Codex and local models. |
+| **Token share** | Percentage of tokens from each source. With more than four sources, the smallest are grouped under Other. |
 | **Rank** | A level from all-time tokens (the square root of millions, so it gets harder), with a title: INITIATE, PROMPT RUNNER, CONTEXT HACKER, CACHE WEAVER, TOKEN ALCHEMIST, NETRUNNER, GHOST IN THE SHELL, AI OVERLORD. |
 | **Prompts / subagents** | Requests sent, and sessions where agents spawned subagents. |
 | **Loadout** | Your top three models and their share. |

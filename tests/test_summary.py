@@ -19,6 +19,41 @@ class Summary(unittest.TestCase):
         self.db = self.m.open_ledger(":memory:")
         self.addCleanup(self.db.close)
 
+    def test_local_counters_leave_unknown_requests_unset_in_reports(self):
+        start, end, label = self.m.month_range()
+        self.m.add_usage(self.db, [dict(source="local", uid="v", ts=start + 10, model="qwen",
+                                       project="box", requests=0, input=100000, output=20000)])
+        report = self.m.report_data(self.db, start, end, label)
+        text = self.m.render_report_text(report)
+        self.assertEqual(text.count(self.m.LOCAL_REQUEST_NOTE), 1)
+        for label in ("qwen", "total", "box +local"):
+            self.assertRegex(text, label + r" +- +100k")
+        self.assertEqual(report["summary"]["sources"][0]["totals"]["requests"], 0)
+        page = self.m.render_report_html(report)
+        self.assertIn(self.m.LOCAL_REQUEST_NOTE, page)
+        self.assertEqual(page.count('<td data-label="Requests">-</td>'), 3)
+        self.assertEqual(self.m.request_count("local", 7), "7")
+        self.assertEqual(self.m.request_count("codex", 0), "0")
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "needs local time zone switching")
+    def test_daily_chart_uses_calendar_days_at_clock_changes(self):
+        try:
+            os.environ["TZ"] = "EST5EDT,M3.2.0,M11.1.0"
+            time.tzset()
+            for mo, day in ((3, 8), (11, 1)):
+                t = self.m.local_ts(2026, mo, day) + 23 * 3600
+                t = min(t, self.m.local_ts(2026, mo, day + 1) - 1)
+                first = self.m.local_ts(2026, mo, day + 1) - (23 if mo == 3 else 25) * 3600
+                self.m.add_usage(self.db, [dict(source="claude", uid=str(ts), ts=ts, model="demo", cost_usd=1)
+                                          for ts in (first - 1, first, t)])
+                d = self.m.daily_costs(self.db, 14, t)
+                self.assertEqual(len(set(d["days"])), 14)
+                self.assertEqual(d["days"][-1], self.m.day_label(t))
+                self.assertEqual(d["sources"]["claude"][-2:], [1, 2])
+        finally:
+            os.environ["TZ"] = "UTC"
+            time.tzset()
+
     def test_cost_and_plan_ratio(self):
         start, end, label = self.m.month_range("2026-09")
         self.m.add_usage(self.db, [
@@ -34,6 +69,12 @@ class Summary(unittest.TestCase):
         self.assertAlmostEqual(claude["plan"]["value_ratio"], 0.32)
         self.assertEqual(s["unpriced_models"], ["gpt-x"])
         self.assertIn("No price for: gpt-x", self.m.render_summary(s))
+
+    def test_missing_label_infers_only_an_exact_month(self):
+        start, end, _ = self.m.month_range("2026-12")
+        for stop, label in [(end, "2026-12"), (end - 86400, "Usage")]:
+            s = self.m.summary(self.db, start, stop, PRICES, {})
+            self.assertTrue(self.m.render_summary(s).startswith("ComputAI  " + label + "  ("))
 
     def test_explicit_cost_wins(self):
         self.m.add_usage(self.db, [dict(source="cloud", uid="1", ts=5, model="H100", cost_usd=3.5)])
@@ -183,7 +224,15 @@ class Lab(unittest.TestCase):
             rows, total, srcs = m.lab(folder)
             self.assertEqual([r["who"] for r in rows], ["alice", "bob"])
             self.assertEqual(total["sources"]["claude"]["cost_usd"], 25.5)
-            self.assertIn("total", m.render_lab(rows, total, srcs))
+            text = m.render_lab(rows, total, srcs)
+            self.assertTrue(text.startswith("API value by person \u00b7 2026-09\n"))
+            self.assertIn("Not a bill", text)
+            self.assertNotIn("Actual charges", text)
+            head, first = text.splitlines()[3:5]
+            self.assertEqual(head.index("claude") + len("claude"), first.index("$20.00") + len("$20.00"))   # 表頭對齊金額
+            self.assertIn("Actual charges, included in total: openai-api", m.render_lab(rows, total, srcs + ["local", "openai-api"]))
+            self.assertIn("total", text)
+            self.assertIn(m.T("round_note"), m.render_lab(rows, total, srcs + ["codex"]))
             db.close()
         finally:
             sb.close()

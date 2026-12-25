@@ -49,6 +49,75 @@ class Wrapped(unittest.TestCase):
     def run_wrapped(self, **kw):
         return self.m.wrapped(self.db, self.start, self.end, self.label, self.kind, PRICES, PLANS, t=self.t, **kw)
 
+    def test_wrapped_chart_separates_zeros_and_future_dates(self):
+        self.t = self.m.calendar_ts(2026, 9, 11, 0)
+        w = self.run_wrapped()
+        bars = self.m.wrapped_bars(w)
+        self.assertEqual(w["as_of"], "2026-09-11")
+        self.assertGreater(bars[9], 0)
+        self.assertEqual(bars[10:], [0] + [None] * 19)
+        self.assertNotIn(None, self.m.wrapped_bars(dict(w, as_of="2026-10-01")))
+        self.assertEqual(self.m.wrapped_bars(dict(w, label="2028-02")), [None] * 29)
+        year = self.m.wrapped_bars(dict(w, label="2026", kind="year"))
+        self.assertGreater(year[8], 0)
+        self.assertEqual(year[9:], [None] * 3)
+        self.m.set_lang("en")
+        for export in (self.m.render_wrapped_html, self.m.render_wrapped_svg):
+            body = export(w)
+            self.assertIn("Dot = future", body)
+            self.assertIn("Line = $0", body)
+            self.assertIn("TOP MODEL", body)
+        self.assertEqual(self.m.render_wrapped_svg(w).count("<circle "), 19)
+
+    def test_small_amounts_grow_above_the_future_and_zero_marks(self):
+        svg = self.m.svg_bars([None, 0, 0.05, 0.28, 9.38], 0, 0, 200, 47, "#fff")
+        future = 2 * float(re.search(r' r="([0-9.]+)"', svg).group(1))
+        zero, small, more, peak = map(float, re.findall(r'height="([0-9.]+)"', svg))
+        self.assertTrue(future <= zero < small < more < peak == 47)
+
+    def test_fee_shares_use_the_amounts_and_distinguish_open_periods(self):
+        w = dict(self.run_wrapped(), subscription_usage_usd=111.27, subscription_fees_usd=300, value_ratio=0.4)
+        self.assertEqual(self.m.fee_pct(w), "37%")
+        self.assertEqual(self.m.fee_pct(dict(w, subscription_usage_usd=0.11)), "<1%")
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            for date in ("2026-09-23", "2026-10-01"):
+                slides = self.m.wrapped_slides(dict(w, as_of=date))
+                body = next(s for s in slides if s["id"] == "value")["punch"]
+                self.assertIn("37%", body)
+                self.assertEqual(date in body, date.startswith("2026-09"))
+        self.m.set_lang("en")
+        recap = dict(w, year=2026, top_models=[], as_of="2026-09-23", fee_months=1)
+        for render in (self.m.render_recap, self.m.render_recap_html):
+            self.assertIn("37%", render(recap))
+            self.assertIn("of 1 full month of fees", render(recap))
+            self.assertIn("of 3 full months of fees", render(dict(recap, fee_months=3, as_of="2027-01-01")))
+        c = self.m.card_data(self.db, "month", prices=PRICES, plan_table=PLANS, t=self.m.calendar_ts(2026, 9, 23, 12))
+        card = self.m.render_card_svg(c, lang="en")
+        self.assertIn("114%", card)
+        self.assertIn("OF PLAN FEES TO DATE", card)
+
+    def test_cache_is_an_estimate_on_both_exports(self):
+        w = self.run_wrapped()
+        c = self.m.card_data(self.db, t=self.t, prices=PRICES, plan_table=PLANS)
+        c["cache_savings_usd"] = 267.39
+        c.update(devices=3, streak=20, persona="nine_to_five", peak_hour=15)
+        for lang, heading, note in (("en", "API ESTIMATE", "EST. CACHE SAVINGS $267.39 AT API RATES"),
+                                    ("zh", "按 API 價格推估", "$267.39（按 API 價格推估）")):
+            self.m.set_lang(lang)
+            cache = next(s for s in self.m.wrapped_slides(w) if s["id"] == "cache")
+            self.assertIn(heading, cache["kicker"])
+            self.assertIn(note, self.m.render_card_svg(c, lang=lang))
+
+    def test_weekday_and_hour_explain_different_measures(self):
+        w = self.run_wrapped()
+        for lang, basis, hour in (("en", "API prices", "requests by local hour"),
+                                  ("zh", "API 等值", "本地時間")):
+            self.m.set_lang(lang)
+            slides = {x["id"]: x for x in self.m.wrapped_slides(w)}
+            self.assertIn(basis, slides["weekday"]["punch"])
+            self.assertIn(hour, slides["hour"]["punch"])
+
     def test_period_parsing(self):
         self.assertEqual(self.m.wrapped_period("2026")[2:], ("2026", "year"))
         self.assertEqual(self.m.wrapped_period("2026-9")[3], "month")
@@ -65,6 +134,14 @@ class Wrapped(unittest.TestCase):
         self.assertEqual(w["output_tokens"], 4000000 + 500000 + 3000)
         self.assertEqual(w["local_tokens"], 4000)
         self.assertEqual(w["subscription_fees_usd"], 100.0)
+
+    def test_local_comparison_uses_actual_tokens(self):
+        w = self.run_wrapped()
+        self.assertEqual(w["local_compare"], "claude-sonnet-5-5")
+        self.assertEqual(w["local_api_usd"], round((1000 * 3 + 3000 * 15) / 1e6, 2))
+        local = next(page for page in self.m.wrapped_slides(w) if page["id"] == "local")
+        self.assertIn("$0.05", local["punch"])
+        self.assertIn(self.m.T("no_energy"), local["punch"])
 
     def test_streak_function(self):
         f = self.m.longest_streak
@@ -172,6 +249,23 @@ class WrappedText(unittest.TestCase):
             self.assertNotIn("secret", text)
             self.assertNotIn("sess-3f9a1c", text)
 
+    def test_one_isolated_sample_skips_session_slide_and_keeps_units(self):
+        sample = dict(self.w, sessions=1, biggest_session=dict(tokens=200, duration_s=0))
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            slides = {x["id"]: x for x in self.m.wrapped_slides(sample)}
+            self.assertNotIn("sessions", slides)
+            self.assertIn("token", slides["local"]["big"])
+            self.assertEqual(sample["sessions"], 1)
+
+    def test_single_timestamp_does_not_imply_zero_duration(self):
+        self.w["biggest_session"]["duration_s"] = 0
+        for lang, message in (("en", "Duration unavailable"), ("zh", "無法計算時長")):
+            self.m.set_lang(lang)
+            slide = next(x for x in self.m.wrapped_slides(self.w) if x["id"] == "sessions")
+            self.assertIn(message, slide["punch"])
+            self.assertNotIn("0s", slide["punch"])
+
     def test_empty_period_slides(self):
         w = self.m.wrapped(self.db, 0, 100, "x", "month", PRICES, PLANS)
         self.assertEqual([s["id"] for s in self.m.wrapped_slides(w)], ["intro", "none"])
@@ -250,6 +344,10 @@ class WrappedHtml(unittest.TestCase):
         page = self.page()
         self.assertIn('lang="zh-Hant"', page)
         self.assertIn("夜貓子", page)
+        data = self.data(page)
+        self.assertEqual((data["prev"], data["next"], data["replay"]), ("上一張", "下一張", "重播"))
+        for control in ("prev", "next"):
+            self.assertIn('<button type="button" id="%s">' % control, page)
 
     def test_js_parses(self):
         node = shutil.which("node")
@@ -292,6 +390,9 @@ class WrappedSvg(unittest.TestCase):
     def test_share_card(self):
         import xml.etree.ElementTree as ET
         svg = self.m.render_wrapped_svg(self.wrapped())
+        self.assertIn("API value by day", svg)
+        year = dict(self.wrapped(), kind="year", label="2026")
+        self.assertIn("API value by month", self.m.render_wrapped_svg(year))
         root = ET.fromstring(svg)                              # 要是合法的 XML
         self.assertEqual((root.get("width"), root.get("height"), root.get("viewBox")), ("1200", "630", "0 0 1200 630"))
         for bad in ("<script", "<image", "<foreignObject", "href", "@font-face", "@import", "url(http"):
@@ -301,6 +402,20 @@ class WrappedSvg(unittest.TestCase):
         self.assertNotIn("sess-3f9a1c", svg)
         for want in ("2026-09", "Night owl", "02:00", "claude-opus-5-5"):
             self.assertIn(want, svg)
+
+    def test_share_card_labels_sit_closer_to_their_own_value(self):
+        import xml.etree.ElementTree as ET
+        w = self.wrapped()
+        w["previous"] = dict(w["previous"] or {}, tokens_change_pct=12.0)
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            right = [(int(x.get("y")), int(x.get("font-size"))) for x in ET.fromstring(self.m.render_wrapped_svg(w)).iter()
+                     if x.tag.endswith("}text") and x.get("x") == "1140"][1:]
+            self.assertEqual(len(right), 8)
+            for (value, _), (label, size), (following, big) in zip(right[::2], right[1::2], right[2::2]):
+                own, other = label - size * .72 - value, following - big * .72 - label      # 看得到的空白
+                self.assertGreaterEqual(other, 1.8 * own)
+            self.assertLess(right[-1][0], 500)          # 不碰到下面的長條圖
 
     def test_escapes_text(self):
         import xml.etree.ElementTree as ET
