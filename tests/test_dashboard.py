@@ -464,6 +464,33 @@ class Dashboard(unittest.TestCase):
         midnight = self.m.today_range()[0]                # 剛過午夜：最新一次取樣還是昨天的，今天還不知道
         self.assertEqual(flags([(midnight - 120, both(7)), (midnight - 60, both(7))], t=midnight + 30), {"q": (False, True, 0, 0)})
 
+    def test_reports_tell_uncounted_tokens_from_zero_without_new_json_fields(self):
+        now = 1790000000
+        svc = lambda kind, port, model, counters: {"kind": kind, "port": port, "running": 0, "counters": counters,
+                                                   "models": [{"name": model, "vram_mb": None}]}
+        ollama = svc("ollama", 11434, "tiny", {})
+        vllm = lambda n: svc("vllm", 8000, "Q", {"Q": {"prompt": n, "generation": n}})
+        db = self.m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        for ts, n in ((now - 60, 7), (now, 7)):
+            for name, services in (("blind", [ollama]), ("zero", [vllm(n)]), ("both", [ollama, vllm(n + (ts == now))])):
+                self.m.record_sample(db, {"name": name}, {"cpu": None, "gpus": [], "services": services}, ts)
+        span = (now - 3600, now + 1)
+        gaps = self.m.token_gaps(db, *span)
+        self.assertEqual(gaps, {"blind": (["tiny"], True), "both": (["tiny"], False)})
+        rep = self.m.machine_report(db, *span)
+        text = self.m.render_machines(rep, gaps=gaps)
+        tokens = {ln.split()[0]: ln.split()[-2] for ln in text.splitlines()[1:] if not ln.startswith((" ", "Tok", "kWh", "En"))}
+        self.assertEqual(tokens, {"blind": "-", "zero": "0", "both": "2"})
+        self.assertIn("Tokens not counted (not zero): blind (tiny), both (tiny).", text)
+        self.assertEqual([r["input_tokens"] for r in rep if r["machine"] == "blind"], [0])        # JSON 不變
+        self.assertFalse(any("gap" in k or "counted" in k for r in rep for k in r))
+        self.assertNotIn("Tokens not counted", self.m.render_machines(rep))
+        data = self.m.report_data(db, *span, "x")
+        for render in (self.m.render_report_text, self.m.render_report_html):
+            self.assertIn("Tokens not counted (not zero): blind (tiny)", render(data, gaps=gaps))
+        self.assertEqual(self.m.token_gaps(db, now - 30, now + 1)["zero"], (["Q"], True))         # 只讀到一次：還不知道
+
     def many_alerts(self, n=5):
         limits = [dict(self.quotas()[0], source=src, name=name, used_percent=60.0, resets_in=4 * 86400, eta_full=3600 * k)
                   for k, (src, name) in enumerate([(s, w) for s in ("codex", "claude") for w in ("week", "5h", "week:X")][:n], 1)]
