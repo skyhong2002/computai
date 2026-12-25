@@ -1,3 +1,4 @@
+import os
 import unittest
 
 from tests import helpers
@@ -266,6 +267,43 @@ class LiveViewport(unittest.TestCase):
         text = out.getvalue()
         self.assertLess(text.index("\033[?7l"), text.index("\033[H"))
         self.assertGreater(text.index("\033[?7h"), text.rindex("\033[H"))
+
+    @unittest.skipIf(os.name == "nt", "POSIX pty")
+    def test_function_keys_never_leak_digits_or_letters(self):
+        import pty
+        import tty
+        from unittest.mock import patch
+        m = helpers.load()
+        master, slave = pty.openpty()
+        tty.setcbreak(slave)
+        with os.fdopen(slave) as stdin, patch.object(m.sys, "stdin", stdin):
+            def keys(data):
+                os.write(master, data)
+                out = []
+                while True:
+                    k = m.read_key(0.1)
+                    if not k:
+                        return "".join(out)
+                    out.append(k)
+            for data, want in ((b"\x1b[6~", "f"), (b"\x1b[5~", "b"), (b"\x1b[A\x1b[B\x1bOA\x1bOB", "kjkj"),
+                               (b"\x1b[H\x1b[F\x1b[1~\x1b[4~\x1bOH\x1bOF", "gGgGgG"),
+                               (b"\x1b[3~\x1b[2~\x1b[15~\x1b[1;5C\x1b[[E\x1bOP", "\x1b" * 6),      # Del、Ins、F5、Ctrl-→、F1
+                               (b"\x1b[6~3\tq", "f3\tq"), (b"123456jkfbgG\t q", "123456jkfbgG\t q"),
+                               (b"\x1b", "\x1b"), (b"\x1b2", "2"), (b"\x1b\x1b[5~1", "b1"), (b"\x1b[5", "\x1b")):
+                self.assertEqual(keys(data), want, data)
+        os.close(master)
+
+    def test_windows_function_keys(self):
+        import types
+        from unittest.mock import patch
+        m = helpers.load()
+        def keys(text):
+            queue = list(text)
+            fake = types.SimpleNamespace(kbhit=lambda: bool(queue), getwch=lambda: queue.pop(0))
+            with patch.dict("sys.modules", msvcrt=fake), patch.object(m.os, "name", "nt"):
+                return [m.read_key(0.05) for _ in range(6)]
+        self.assertEqual(keys("\xe0Q\xe0I\xe0H\xe0P\0;q"), ["f", "b", "k", "j", "\x1b", "q"])
+        self.assertEqual(keys("\xe0"), ["\xe0"] + [""] * 5)
 
     @unittest.skipIf(__import__("os").name == "nt", "POSIX terminal")
     def test_burst_of_keys_is_consumed_without_waiting_for_another_key(self):

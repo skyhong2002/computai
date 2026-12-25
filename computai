@@ -9397,22 +9397,52 @@ def run_live(interval, sample_every, intro=True):
     return 0
 
 
+# 方向鍵、PageUp／PageDown、Home／End 等同 j/k、f/b、g/G。左邊是終端機的跳脫序列去掉 ESC [ 或 ESC O，
+# 右邊是 Windows 主控台前綴碼後面的那一個字。
+ESCAPE_KEYS = {"A": "k", "B": "j", "H": "g", "F": "G", "5~": "b", "6~": "f", "1~": "g", "7~": "g", "4~": "G", "8~": "G"}
+WINDOWS_KEYS = {"H": "k", "P": "j", "G": "g", "O": "G", "I": "b", "Q": "f"}
+
+
+def escape_key(byte):
+    """讀完 ESC 後面的整段序列再回傳對應的鍵；不認得的回傳 ESC。只吃掉一半的話，
+    PageUp（ESC [ 5 ~）的 5 會被當成切到第 5 頁。byte(秒) 讀一個字，沒有就是空字串。"""
+    k = byte(0.05)
+    while k == "\033":
+        k = byte(0.05)
+    if k not in ("[", "O"):
+        return k or "\033"        # 單獨按 Esc，或 Esc 之後馬上按了別的鍵
+    seq = ""
+    while len(seq) < 32:
+        c = byte(0.5)             # 已經確定是序列：連線慢時多等一下
+        seq += c
+        if not c or ("@" <= c <= "~" and seq != "["):
+            break
+    return ESCAPE_KEYS.get(seq, "\033")
+
+
 def read_key(timeout):
-    """等 timeout 秒，回傳按下的鍵（沒按就是空字串）。"""
+    """等 timeout 秒，回傳按下的鍵（沒按就是空字串）。功能鍵換成對應的字母，不認得的是 ESC。"""
     if os.name == "nt":
         import msvcrt
         end = time.time() + timeout
         while time.time() < end:
             if msvcrt.kbhit():
-                return msvcrt.getwch()
+                k = msvcrt.getwch()
+                if k in ("\0", "\xe0") and msvcrt.kbhit():      # 功能鍵分兩個字送，PageDown 的第二個字是 Q
+                    return WINDOWS_KEYS.get(msvcrt.getwch(), "\033")
+                return k
             time.sleep(0.03)
         return ""
     if not sys.stdin.isatty():
         time.sleep(timeout)
         return ""
     import select
-    r, _, _ = select.select([sys.stdin], [], [], timeout)
-    return os.read(sys.stdin.fileno(), 1).decode("ascii", "ignore") if r else ""
+
+    def byte(wait):
+        r, _, _ = select.select([sys.stdin], [], [], wait)
+        return os.read(sys.stdin.fileno(), 1).decode("ascii", "ignore") if r else ""
+    k = byte(timeout)
+    return escape_key(byte) if k == "\033" else k
 
 
 # ---- 網頁（--web）
