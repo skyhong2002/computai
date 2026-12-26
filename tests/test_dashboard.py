@@ -522,6 +522,15 @@ class Dashboard(unittest.TestCase):
         report = m.report_data(db, now - 60, now + 1, "test")
         for render in (m.render_report_text, m.render_report_html):
             self.assertIn("box (other:latest)", render(report, gaps=gaps))
+        local = m.local_overview(db, m.latest_samples(db, now), [], now)
+        self.assertEqual({r["model"]: r["tok_s"] for r in local["rows"]},
+                         {"tiny:latest": 0, "other:latest": 0, "other": 1})
+        m.add_usage(db, [dict(source="local", uid="p", ts=now, model="tiny", project="box",
+                              session="proxy", output=120)])
+        local = m.local_overview(db, m.latest_samples(db, now), [], now)
+        self.assertEqual({r["model"]: r["tok_s"] for r in local["rows"]},
+                         {"tiny:latest": 2, "other:latest": 0, "other": 1})
+        self.assertIn(m.T("h_busy") % 1, "\n".join(m.local_panel(dict(self.st, local=local), 112)))
 
     def test_reports_tell_uncounted_tokens_from_zero_without_new_json_fields(self):
         now = 1790000000

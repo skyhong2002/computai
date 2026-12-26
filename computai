@@ -5802,13 +5802,27 @@ def local_overview(db, machines_state, energy, t=None):
             logged["today"].add(key)
     for m in machines_state:
         for svc in m.get("services") or []:
-            for name in service_models(m, svc):
+            names = service_models(m, svc)
+            recent = {}
+            if len(names) > 1:  # 服務的速率不能重複算到每個模型。查最近一分鐘，包含剛跨月的部分。
+                for session, model, tokens in db.execute(
+                        "SELECT session, model, SUM(output) FROM usage WHERE source = 'local' AND project = ? "
+                        "AND ts > ? AND session IN (?, 'proxy') GROUP BY session, model",
+                        (m["machine"], t - 60, svc["kind"])):
+                    key = normalize_model(model)
+                    key = aliases[m["machine"]].get(session, {}).get(key, key)
+                    recent[key] = recent.get(key, 0) + tokens
+            for name in names:
                 row = rows.setdefault((m["machine"], name), {
                     "machine": m["machine"], "model": name, "input": 0, "output": 0, "today_tokens": 0,
                     "service": None, "busy": False, "tok_s": 0.0})
                 row["service"] = "%s:%s" % (svc["kind"], svc["port"])
-                row["busy"] = bool(svc.get("busy"))
-                row["tok_s"] = svc.get("tok_s") or 0.0
+                if len(names) > 1:
+                    row["tok_s"] = round(recent.get(name, 0) / 60.0, 1)
+                    row["busy"] = row["tok_s"] > 0
+                else:
+                    row["busy"] = bool(svc.get("busy"))
+                    row["tok_s"] = svc.get("tok_s") or 0.0
     samples = {m["machine"]: m for m in machines_state}
     counted = counted_models(db, machines_state, aliases)
     for key, row in rows.items():
@@ -7811,9 +7825,9 @@ def local_panel(st, width):
         lines += [" " + dim(x) for x in wrap(T("l_gap") % sym("\u2014", "-"), width - 5)]
     if local_valued(st):
         lines += [" " + dim(x) for x in wrap(T("l_more"), width - 5)]
-    busy = sum(1 for r in rows if r["busy"])
-    state = rgb(GREEN, T("h_busy") % busy) if busy else ""
-    if busy > 1:   # 好幾個模型同時在跑：加上合計速度
+    busy = [r["machine"] for r in rows if r["busy"]]
+    state = rgb(GREEN, T("h_busy") % len(set(busy))) if busy else ""
+    if len(busy) > 1:   # 好幾個模型同時在跑：加上合計速度
         state += rgb(GREEN, sym(" \u00b7 ", " | ") + "%.0f tok/s" % sum(r["tok_s"] or 0 for r in rows))
     foot = dim(T("l_foot") % lo["compare"]) if lo.get("compare") else ""
     if vlen(foot) > width - 4:
