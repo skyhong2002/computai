@@ -493,6 +493,36 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(rows["tiny"]["today_tokens"], 120)
         self.assertEqual(rows["tiny:latest"]["today_tokens"], 60)
 
+    def test_ollama_counters_match_default_tag_for_zero_and_positive_deltas(self):
+        m, now = self.m, 1790000000
+        db = m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        for age, count in ((120, 0), (60, 0), (0, 120)):
+            svc = dict(kind="ollama", port=11434, running=0, counters={"tiny": {"generation": count}},
+                       models=[dict(name="tiny:latest")])
+            m.record_sample(db, {"name": "box"}, dict(services=[svc]), now - age)
+            rows = m.local_overview(db, m.latest_samples(db, now), [], now)["rows"]
+            self.assertEqual([r["model"] for r in rows], ["tiny:latest"])
+            self.assertEqual(rows[0]["today_measured"], age != 120)
+            self.assertEqual(rows[0]["month_tokens"], count)
+            self.assertEqual(rows[0]["tok_s"], count / 60)
+
+    def test_report_keeps_ollama_gaps_separate_from_vllm_counts(self):
+        m, now = self.m, 1790000000
+        db = m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        for age, count in ((60, 0), (0, 60)):
+            services = [dict(kind="vllm", port=8000, running=0, counters={"other": {"generation": count}},
+                             models=[dict(name="other")]),
+                        dict(kind="ollama", port=11434, running=0, counters={"tiny": {"generation": 0}},
+                             models=[dict(name="tiny:latest"), dict(name="other:latest")])]
+            m.record_sample(db, {"name": "box"}, dict(services=services), now - age)
+        gaps = m.token_gaps(db, now - 60, now + 1)
+        self.assertEqual(gaps, {"box": (["other:latest"], False)})
+        report = m.report_data(db, now - 60, now + 1, "test")
+        for render in (m.render_report_text, m.render_report_html):
+            self.assertIn("box (other:latest)", render(report, gaps=gaps))
+
     def test_reports_tell_uncounted_tokens_from_zero_without_new_json_fields(self):
         now = 1790000000
         svc = lambda kind, port, model, counters: {"kind": kind, "port": port, "running": 0, "counters": counters,

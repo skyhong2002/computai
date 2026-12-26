@@ -3681,25 +3681,41 @@ def energy_gaps(report):
 def token_gaps(db, start, end):
     """範圍內載入過、但 token 數不到的模型：{機器: (模型名, 是不是一個模型都數不到)}。數得到＝有用量紀錄，
     或同一個計數器讀到至少兩次（用量是兩次的差，沒增加才是真的 0）。只給文字報表用，不進 JSON。"""
-    def key(model):      # Ollama 列出 llama3:latest，經過 proxy 記下的是請求裡寫的 llama3
-        m = normalize_model(model)
-        return m[:-7] if m.endswith(":latest") else m
+    def key(kind, model):
+        model = normalize_model(model)
+        if kind == "ollama" and model.endswith(":latest"):
+            model = model[:-7]
+        return kind, model
+
     out = {}
     logged = {}
-    for r in db.execute("SELECT DISTINCT project, model FROM usage WHERE source = 'local' AND ts >= ? AND ts < ?", (start, end)):
-        logged.setdefault(r["project"], set()).add(key(r["model"]))
+    for r in db.execute("SELECT DISTINCT project, session, model FROM usage WHERE source = 'local' AND ts >= ? AND ts < ?",
+                        (start, end)):
+        logged.setdefault(r["project"], set()).add((r["session"], normalize_model(r["model"])))
     where = " FROM samples WHERE machine = ? AND ts >= ? AND ts < ?"
     for (name,) in db.execute("SELECT DISTINCT machine FROM samples WHERE ts >= ? AND ts < ?", (start, end)).fetchall():
-        seen = {key(x["name"]): x["name"] for (loaded,) in
-                db.execute("SELECT DISTINCT loaded" + where, (name, start, end)) for x in json.loads(loaded or "[]")}
-        counted, before = set(logged.get(name, ())), set()
+        seen, exact = {}, {}
+        for (loaded,) in db.execute("SELECT DISTINCT loaded" + where, (name, start, end)):
+            for x in json.loads(loaded or "[]"):
+                model = normalize_model(x["name"])
+                k = key(x.get("service"), model)
+                seen[k] = x["name"]
+                exact.setdefault(model, set()).add(k)
+        counted, before = set(), set()
+        for kind, model in logged.get(name, ()):
+            if kind == "proxy":  # 直接寫入的請求沒有服務資訊，先比對原名，再試 Ollama 預設標籤
+                counted.update(exact.get(model) or {key("ollama", model)})
+            else:
+                counted.add(key(kind, model))
         for (counters,) in db.execute("SELECT counters" + where + " AND counters NOT IN ('', '{}') ORDER BY ts", (name, start, end)):
             if set(seen) <= counted:
                 break
             keys = set(json.loads(counters))
-            counted |= {key(k.split(":", 2)[-1]) for k in keys & before}      # 服務:埠:模型
+            for counter in keys & before:
+                kind, _, model = counter.split(":", 2)
+                counted.add(key(kind, model))
             before |= keys
-        missing = sorted(seen[k] for k in set(seen) - counted)
+        missing = sorted({seen[k] for k in set(seen) - counted})
         if missing:
             out[name] = (missing, not counted)
     return out
@@ -5445,19 +5461,27 @@ def service_models(machine, svc):
     return names | {normalize_model(x if isinstance(x, str) else x.get("name")) for x in svc.get("models") or []}
 
 
-def proxy_aliases(machine):
-    """Ollama 的預設標籤可以省略。若同機有服務列出完全相符的名稱，優先歸給它。"""
-    aliases, exact = {}, set()
+def ollama_aliases(names):
+    """將省略預設標籤的計數器和請求對應回 Ollama 列出的名稱。"""
+    aliases = {}
+    for name in names:
+        if name.endswith(":latest"):
+            aliases[name[:-7]] = name
+        elif ":" not in name.rsplit("/", 1)[-1]:
+            aliases[name + ":latest"] = name
+    return {alias: name for alias, name in aliases.items() if alias not in names}
+
+
+def model_aliases(machine):
+    """計數器已知服務種類。只有直接寫入帳本的 proxy 請求需要優先比對同機所有服務的完整名稱。"""
+    ollama, exact = set(), set()
     for svc in machine.get("services") or []:
         names = service_models(machine, svc)
         exact.update(names)
         if svc["kind"] == "ollama":
-            for name in names:
-                if name.endswith(":latest"):
-                    aliases[name[:-7]] = name
-                elif ":" not in name.rsplit("/", 1)[-1]:
-                    aliases[name + ":latest"] = name
-    return {alias: name for alias, name in aliases.items() if alias not in exact}
+            ollama.update(names)
+    aliases = ollama_aliases(ollama)
+    return {"ollama": aliases, "proxy": {k: v for k, v in aliases.items() if k not in exact}}
 
 
 def latest_samples(db, t=None, n=HISTORY):
@@ -5502,7 +5526,7 @@ def latest_samples(db, t=None, n=HISTORY):
                     "recent": {"requests": rec["n"], "output": rec["o"], "tok_s": round(rec["o1"] / 60.0, 1)}})
         out[-1]["fits"] = fits(out[-1])
         # 每個服務自己的速率和忙碌狀態：計數器算出來的列 session 是服務種類，proxy 的列看模型名稱
-        aliases = proxy_aliases(out[-1])
+        aliases = model_aliases(out[-1])["proxy"]
         for svc in out[-1]["services"]:
             models = service_models(out[-1], svc)
             if svc["kind"] == "ollama":
@@ -5729,7 +5753,7 @@ def render_local_cost(r, label=""):
     return "\n".join(lines)
 
 
-def counted_models(db, machines_state):
+def counted_models(db, machines_state, aliases):
     """現在數得到 token 的模型：{(機器, 模型): 最新讀數的時間}。用量是相鄰兩次讀數的差，所以最新兩次取樣
     都要有這個模型的計數器，而且最新一次沒有過期，「沒有增加」才真的是 0。"""
     out = {}
@@ -5741,7 +5765,10 @@ def counted_models(db, machines_state):
         if len(rows) == 2:
             new, old = (json.loads(r["counters"] or "{}") for r in rows)
             for key in set(new) & set(old):      # 服務:埠:模型
-                out[(m["machine"], normalize_model(key.split(":", 2)[-1]))] = rows[0]["ts"]
+                kind, _, model = key.split(":", 2)
+                name = normalize_model(model)
+                name = aliases[m["machine"]].get(kind, {}).get(name, name)
+                out[(m["machine"], name)] = rows[0]["ts"]
     return out
 
 
@@ -5759,11 +5786,10 @@ def local_overview(db, machines_state, energy, t=None):
          "SUM(CASE WHEN ts >= ? THEN 1 ELSE 0 END) AS n_today "
          "FROM usage WHERE source = 'local' AND ts >= ? AND ts < ? GROUP BY project, model, session")
     logged = {"today": set(), "month": set()}
-    aliases = {m["machine"]: proxy_aliases(m) for m in machines_state}
+    aliases = {m["machine"]: model_aliases(m) for m in machines_state}
     for r in db.execute(q, (ts, ts, ms, me)):
-        model = r["model"]
-        if r["session"] == "proxy":
-            model = aliases.get(r["machine"], {}).get(normalize_model(model), model)
+        mapping = aliases.get(r["machine"], {}).get(r["session"], {})
+        model = mapping.get(normalize_model(r["model"]), r["model"])
         key = (r["machine"], normalize_model(model))   # 計數器記的名字保留大小寫，比對時統一小寫
         row = rows.setdefault(key, {"machine": r["machine"], "model": model, "input": 0, "output": 0,
                                     "today_tokens": 0, "service": None, "busy": False, "tok_s": 0.0})
@@ -5783,7 +5809,7 @@ def local_overview(db, machines_state, energy, t=None):
                 row["busy"] = bool(svc.get("busy"))
                 row["tok_s"] = svc.get("tok_s") or 0.0
     samples = {m["machine"]: m for m in machines_state}
-    counted = counted_models(db, machines_state)
+    counted = counted_models(db, machines_state, aliases)
     for key, row in rows.items():
         for period, start in (("today", ts), ("month", ms)):
             row[period + "_measured"] = key in logged[period] or counted.get(key, -1) >= start
