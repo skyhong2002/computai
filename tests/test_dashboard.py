@@ -493,6 +493,24 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(rows["tiny"]["today_tokens"], 120)
         self.assertEqual(rows["tiny:latest"]["today_tokens"], 60)
 
+    def test_busy_service_without_model_output_is_not_idle(self):
+        m, now = self.m, 1790000000
+        db = m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        svc = dict(kind="vllm", port=8000, running=1, counters={}, models=[dict(name=x) for x in ("a", "b")])
+        m.record_sample(db, {"name": "box"}, dict(services=[svc]), now)
+        for age in (0, m.SAMPLE_STALE + 1):
+            machines = m.latest_samples(db, now + age)
+            local = m.local_overview(db, machines, [], now + age)
+            self.assertTrue(all(not r["busy"] and not r["tok_s"] for r in local["rows"]))
+            st = dict(self.st, local=local, machines=machines)
+            panel = "\n".join(m.local_panel(st, 72))
+            self.assertEqual(m.T("h_busy") % 1 in panel, age == 0)
+            self.assertNotIn(m.T("idle"), panel)
+            if not age:
+                self.assertIn(m.T("l_unknown"), panel)
+                self.assertIn(m.T("l_unassigned"), "\n".join(m.local_gauges(st, 112)))
+
     def test_ollama_counters_match_default_tag_for_zero_and_positive_deltas(self):
         m, now = self.m, 1790000000
         db = m.open_ledger(":memory:")

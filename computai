@@ -5825,7 +5825,10 @@ def local_overview(db, machines_state, energy, t=None):
                 row["service"] = "%s:%s" % (svc["kind"], svc["port"])
                 if len(names) > 1:
                     row["tok_s"] = round(recent.get(name, 0) / 60.0, 1)
-                    row["busy"] = row["tok_s"] > 0
+                    row["busy"] = recent.get(name, 0) > 0
+                    # 服務可能正在處理第一個請求，尚無法把活動歸到個別模型。
+                    row["activity_unknown"] = bool(not row["busy"] and svc.get("busy") and
+                                                   (svc.get("running") or not any(recent.get(n) for n in names)))
                 else:
                     row["busy"] = bool(svc.get("busy"))
                     row["tok_s"] = svc.get("tok_s") or 0.0
@@ -5837,6 +5840,7 @@ def local_overview(db, machines_state, energy, t=None):
         row["stale"] = samples.get(row["machine"], {}).get("stale", True)
         if row["stale"]:
             row["busy"], row["tok_s"] = False, 0.0
+            row.pop("activity_unknown", None)
     name, price = local_compare()
     out = sorted(rows.values(), key=lambda r: (-r["busy"], -(r["input"] + r["output"])))
     for r in out:
@@ -6813,6 +6817,7 @@ UI = {
         "nt_high": "%s %s is %d%% used.", "nt_pace": "At this pace it runs out in %s.",
         "nt_test": "Notifications work. You will hear from ComputAI when a limit runs low, runs out or resets.",
         "l_title": "LOCAL MODELS", "l_state": "state", "l_now": "now", "l_today": "today", "l_month": "month",
+        "l_unknown": "unknown", "l_unassigned": "Service busy · model unknown",
         "no_energy": "Energy unmeasured",
         "kwh_wait": "kWh pending", "kwh_no_power": "Energy unmeasured: no power reading",
         "energy_hint": "kWh pending%s: totals start at the second reading. Keep computai or computai --web running.",
@@ -7153,6 +7158,7 @@ UI = {
         "nt_high": "%s %s已用 %d%%。", "nt_pace": "照目前速度 %s 後用完。",
         "nt_test": "通知可以用了。額度快用完、用完、重置的時候，ComputAI 會告訴你。",
         "l_title": "本地模型", "l_state": "狀態", "l_now": "現在", "l_today": "今天", "l_month": "本月",
+        "l_unknown": "未知", "l_unassigned": "服務推論中，模型未確定",
         "no_energy": "尚未量測耗電",
         "kwh_wait": "等待累計度數", "kwh_no_power": "尚未量測耗電：沒有功率讀數",
         "energy_hint": "等待累計度數%s：第二次讀數後開始累計，請讓 computai 或 computai --web 保持執行。",
@@ -7795,6 +7801,8 @@ def local_panel(st, width):
     sw, vw, dw, tw = 10, 11, 9, 7      # 狀態、現在、今天、本月
     if mw + nw + sw + vw + dw + tw + 6 > width - 4:   # 窄的時候欄位縮到剛好放得下內容
         sw = max(vlen(T(k)) + (2 if k != "l_state" else 0) for k in ("l_state", "busy", "idle", "w_stale"))
+        if any(r.get("activity_unknown") for r in rows):
+            sw = max(sw, vlen(T("l_unknown")))
         vw = max([vlen(T("l_now"))] + [vlen("%.0f tok/s" % r["tok_s"]) for r in rows if r["tok_s"]])
         dw = max([vlen(T("l_today"))] + [vlen(count(r, "today")) for r in rows])
         tw = max([vlen(T("l_month"))] + [vlen(count(r, "month")) for r in rows])
@@ -7807,6 +7815,8 @@ def local_panel(st, width):
         state = rgb(GREEN, cell(spinner() + " " + T("busy"), sw)) if r["busy"] else cell(sym("\u25cb ", "o ") + T("idle"), sw)
         if r.get("stale"):
             state = rgb(AMBER, cell("! " + T("w_stale"), sw))
+        elif r.get("activity_unknown"):
+            state = dim(cell(T("l_unknown"), sw))
         now_ = rgb(GREEN, cell("%.0f tok/s" % r["tok_s"], vw)) if r["tok_s"] else dim(cell("-", vw))
         val = (" " + dim(sym("\u2248 ", "~ ") + fmt_usd(r["api_usd"]))) if r.get("api_usd") else ""
         line = " %s %s %s %s %s %s%s" % (bold(cell(r["model"], mw)), cell(r["machine"], nw), state, now_,
@@ -7831,9 +7841,9 @@ def local_panel(st, width):
         lines += [" " + dim(x) for x in wrap(T("l_gap") % sym("\u2014", "-"), width - 5)]
     if local_valued(st):
         lines += [" " + dim(x) for x in wrap(T("l_more"), width - 5)]
-    busy = [r["machine"] for r in rows if r["busy"]]
-    state = rgb(GREEN, T("h_busy") % len(set(busy))) if busy else ""
-    if len(busy) > 1:   # 好幾個模型同時在跑：加上合計速度
+    busy = {r["machine"] for r in rows if not r.get("stale") and (r["busy"] or r.get("activity_unknown"))}
+    state = rgb(GREEN, T("h_busy") % len(busy)) if busy else ""
+    if sum(1 for r in rows if r["busy"]) > 1:   # 好幾個模型同時在跑：加上合計速度
         state += rgb(GREEN, sym(" \u00b7 ", " | ") + "%.0f tok/s" % sum(r["tok_s"] or 0 for r in rows))
     foot = dim(T("l_foot") % lo["compare"]) if lo.get("compare") else ""
     if vlen(foot) > width - 4:
@@ -8579,6 +8589,8 @@ def local_gauges(st, width):
     else:
         rate, busy = sum(r["tok_s"] or 0 for r in fresh), sum(1 for r in fresh if r["busy"])
         note = T("lg_busy") % (busy, len(fresh))
+        if any(r.get("activity_unknown") for r in fresh):
+            note = T("l_unassigned").replace("·", sym("·", "|"))
         note = rgb(GREEN, note) if busy else dim(note)
         if rate or any(r.get("today_measured", True) for r in fresh):
             speed = [dim(T("lg_now"))] + big_num("%d" % round(rate), "tok/s", GREEN if rate else None) + \
@@ -8600,6 +8612,8 @@ def local_gauges(st, width):
         for r in sorted(rows, key=lambda r: (not r.get("month_measured", True), -(r["month_tokens"] or 0)))[:6]:
             pct = 100.0 * (r["month_tokens"] or 0) / total
             lamp = rgb(GREEN, spinner()) if r["busy"] else rgb(GREY, sym("\u25cb", "o"))
+            if r.get("activity_unknown"):
+                lamp = dim("?")
             if not r.get("month_measured", True):      # 數不到的模型沒有比例，不畫空的長條和 0%
                 bars.append("%s %s %s" % (lamp, cell(r["model"], 14), dim(T("l_uncounted"))))
                 continue
@@ -10271,9 +10285,10 @@ function localCount(lo, period) {   // 本地 token 合計：一個模型都數�
 function localCard(st) {   // 本地模型：每個模型一列，狀態、現在多快、今天、本月、照 API 價格值多少
   const lo = st.local || {};
   if (!(lo.rows || []).length) return null;
-  const busy = new Set(lo.rows.filter(r => !r.stale && r.busy).map(r => r.machine)).size;
+  const busy = new Set(lo.rows.filter(r => !r.stale && (r.busy || r.activity_unknown)).map(r => r.machine)).size;
   const rows = lo.rows.map((r) => el("tr", {}, el("td", {}, el("b", {}, r.model)), el("td", {}, r.machine),
-    el("td", {class: r.stale ? "lv-warn" : r.busy ? "lv-ok" : ""}, r.stale ? "! " + t.w_stale : r.busy ? "● " + t.busy : "○ " + t.idle),
+    el("td", {class: r.stale ? "lv-warn" : r.busy ? "lv-ok" : ""},
+      r.stale ? "! " + t.w_stale : r.busy ? "● " + t.busy : r.activity_unknown ? t.l_unknown : "○ " + t.idle),
     el("td", {class: r.tok_s ? "lv-ok num" : "muted num"}, r.tok_s ? Math.round(r.tok_s) + " tok/s" : "—"),
     ...["today", "month"].map(p => r[p + "_measured"] === false ? el("td", {class: "num muted", title: t.l_uncounted, "aria-label": t.l_uncounted}, "—") :
       el("td", {class: "num"}, tok(r[p + "_tokens"]))),
