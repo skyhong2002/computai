@@ -114,6 +114,7 @@ class Doctor(unittest.TestCase):
         self.sb.close()
 
     def test_findings(self):
+        os.environ["COMPUTAI_FAKE_NOW"] = "1790000000"  # Keep the September fixture inside the 60-day window.
         self.m.sync(self.db, quiet=True)
         items = self.m.doctor(self.db)
         by = {}
@@ -133,6 +134,25 @@ class Doctor(unittest.TestCase):
         text = self.m.render_doctor(items)
         self.assertEqual(text.count("Claude Code\n"), 1)                      # 同一類只出現一次
         self.assertIn("thing(s) to set up", text)
+
+    def test_live_watts_need_a_second_sample(self):
+        os.environ["COMPUTAI_FAKE_NOW"] = "1790000000"
+        self.m.set_lang("en")
+        for ts, pending in [(1790000000, True), (1789999940, False)]:
+            self.db.execute("INSERT INTO samples (machine, ts, power_w) VALUES ('mac', ?, 0)", (ts,))
+            items = self.m.doctor(self.db, sample=False)
+            tips = [x for x in items if "kWh pending" in x["text"]]
+            self.assertEqual(bool(tips), pending)
+            if pending:
+                self.assertEqual(tips[0]["fix"], "computai --web")
+
+    def test_tips_are_counted_separately_from_required_setup(self):
+        self.m.set_lang("en")
+        item = dict(area="claude", level="tip", text="no logs", fix="")
+        report = self.m.render_doctor([item, item])
+        self.assertIn("2 advisory", report)
+        self.assertNotIn(self.m.T("dr_all_ok"), report)
+        self.assertIn(self.m.T("dr_all_ok"), self.m.render_doctor([dict(item, level="ok")]))
 
     def test_redact(self):
         """--doctor --redact：機器名、主機、IP、專案名、家目錄底下的路徑、email 都換成代號。"""

@@ -16,6 +16,50 @@ class Verdict(unittest.TestCase):
         v = self.m.verdict({"limits": [lim("claude", "5h", 42)], "alerts": [], "forecast": {}})
         self.assertEqual((v["level"], v["word"], v["items"]), ("ok", "ALL CLEAR", []))
 
+    def test_early_exhaustion_only_warns_on_fresh_projections_before_reset(self):
+        row = dict(lim("codex", "week", 60), eta_full=1800)
+        v = self.m.verdict({"limits": [row]})
+        self.assertEqual(v["level"], "warn")
+        self.assertIn("30m", v["items"][0][1])
+        self.assertEqual(v["early"][v["items"][0][1]], {"name": "Codex weekly limit", "eta": 1800, "reset": 3600})
+        for change in (dict(age=21601), dict(eta_full=3600), dict(resets_in=None)):
+            self.assertEqual(self.m.verdict({"limits": [dict(row, **change)]})["level"], "ok")
+
+    def test_earliest_exhaustion_heads_both_verdict_and_alerts(self):
+        self.m.set_style(False)
+        later = dict(lim("claude", "week", 65), eta_full=3000)
+        first = dict(lim("codex", "week", 50), eta_full=1200)
+        st = {"limits": [later, first], "alerts": [], "sources": []}
+        self.assertIn("Codex", self.m.verdict(st)["items"][0][1])
+        panel = "\n".join(self.m.alerts_panel(st, 72))
+        self.assertLess(panel.index("Codex"), panel.index("Claude"))
+        self.assertNotIn("all clear", panel.lower())
+        self.assertIn("1h00m", "\n".join(self.m.quota_panel(st, 72)))
+
+    def test_projected_percent_matches_display_mode_and_stops_when_old(self):
+        self.m.set_style(False)
+        r = dict(lim("claude", "5h", 45), projected_pct=81)
+        self.assertIn("19% left", self.m.limit_note(r))
+        self.m._limit_view = "used"
+        self.assertIn("81% used", self.m.limit_note(r))
+        old = dict(r, age=25000, eta_full=60)
+        self.assertNotIn("1m", self.m.limit_note(old))
+        self.assertNotIn("May run out", "\n".join(self.m.limit_station(old, 72)))
+
+    def test_advice_follows_each_message_even_when_urgent_items_sort_first(self):
+        limits = [dict(lim("claude", "week", 65), eta_full=300),
+                  dict(lim("codex", "week", 99), age=21601), lim("codex", "5h", 100)]
+        st = dict(limits=limits, alerts=[dict(kind="machine_unreachable", machine="nas"),
+                                       dict(kind="idle_model", machine="box"),
+                                       dict(kind="cloud_idle_billing", provider="gpu", id="test", usd_per_hour=1)],
+                  forecast=dict(over_budget=True, projected_usd=2, budget_usd=1))
+        for lang in ("en", "zh"):
+            self.m.set_lang(lang)
+            v = self.m.verdict(st)
+            self.assertEqual([v["actions"][msg] for _, msg in v["items"]],
+                             [self.m.T("act_" + k) for k in ("wait", "down", "cloud", "budget", "slow", "check", "idle")])
+            self.assertEqual(self.m.verdict({})["actions"], {})
+
     def test_worst_first(self):
         st = {"limits": [lim("claude", "5h", 85), lim("codex", "week", 100, 18480)],
               "alerts": [{"kind": "idle_model", "machine": "mac", "message": "..."}],
@@ -60,16 +104,19 @@ class Pace(unittest.TestCase):
         self.assertEqual(r["elapsed_pct"], 50.0)
         self.assertEqual(r["eta_full"], 6000)
         self.assertEqual(r["projected_pct"], 120)
+        self.assertEqual(r["pace_basis"], "cycle")
 
     def test_recent_rate_wins(self):
         # 最近一小時從 30% 到 31%：很慢，重置時只會到 ~34%
         r = self.pace([(15400, 30.0), (19000, 31.0)], 19000)
         self.assertIsNone(r["eta_full"])
         self.assertEqual(r["projected_pct"], 34)
+        self.assertEqual(r["pace_basis"], "recent")
 
     def test_used_up(self):
         r = self.pace([(19000, 100.0)], 19000)
         self.assertEqual(r["eta_full"], 0)
+        self.assertNotIn("pace_basis", r)
 
 
 class StaleLimits(unittest.TestCase):

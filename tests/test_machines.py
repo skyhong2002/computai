@@ -61,6 +61,26 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(d["services"][0]["models"][0]["name"], "qwen3-0.6b-q8_0")   # 從 /v1/models 拿到的名稱
         self.assertEqual(d["services"][0]["running"], 0.0)
 
+    def test_free_memory_identifies_the_gpu_and_estimation_basis(self):
+        gpu = dict(idx=0, vendor="nvidia", mem_total=81559, mem_used=30000)
+        f = self.m.fits({"gpus": [gpu, dict(gpu, idx=1, mem_used=500), dict(gpu, idx=2, mem_used=None)]})
+        self.assertEqual((f["gpu_idx"], f["free_gb"], f["params_b"]), (1, 79.2, 120))
+        self.assertIn("G1", self.m.fit_label(f))
+        self.assertIsNone(self.m.fits({"gpus": [dict(gpu, mem_used=None)]}))
+        g = dict(gpu, mem_total=24576, mem_used=0)
+        pooled = self.m.fits({"gpus": [g, dict(g, idx=1)]})
+        mac = self.m.fits({"gpus": [{"vendor": "apple"}], "mem_total": 16384, "mem_used": 13893})
+        for lang in ("zh", "en"):
+            self.m.set_lang(lang)
+            self.assertIn("90%", self.m.fit_label(pooled))
+            self.assertIn("43.2 GiB", self.m.fit_label(pooled))
+            self.assertIn("75%", self.m.fit_label(mac))
+            self.assertIn("1.8 GiB", self.m.fit_label(mac))
+            for sample in (mac, pooled):
+                self.assertIn("fits" if lang == "en" else "可放", self.m.fit_label(sample))
+                self.assertIn("4-bit", self.m.fit_label(sample))
+            self.assertNotIn("4-bit", self.m.fit_label(dict(mac, params_b=None)))
+
     def test_gpu_model_name(self):
         g = self.m.parse_gpu("0, GPU-x, 38, 2729, 16376, 35, 32.38, NVIDIA GeForce RTX 4070 Ti SUPER")
         self.assertEqual((g["model"], g["util"], g["power"]), ("RTX 4070 Ti SUPER", 38.0, 32.38))
@@ -101,6 +121,26 @@ class Sampling(unittest.TestCase):
     def sample_at(self, t, only=None):
         os.environ["COMPUTAI_FAKE_NOW"] = str(t)
         return self.m.sample_machines(self.db, only=only)
+
+    def test_unmeasured_and_measured_zero_are_distinct(self):
+        self.sample_at(1000, ["gpubox"])
+        sample = self.m.machine_report(self.db, 900, 1500)
+        self.assertFalse(sample[0]["energy_measured"])
+        self.assertIn("kWh pending: gpubox. Needs two power readings within 10 minutes.", self.m.render_machines(sample))
+        self.assertIsNone(self.m.local_overview(self.db, [], sample)["power_usd"])
+        self.sample_at(1060, ["gpubox"])
+        self.db.execute("UPDATE samples SET power_w = 0")
+        zero = self.m.machine_report(self.db, 900, 1500)
+        self.assertTrue(zero[0]["energy_measured"])
+        self.assertEqual(self.m.local_overview(self.db, [], zero)["power_usd"], 0)
+        self.db.execute("UPDATE samples SET power_w = NULL")
+        blind = self.m.machine_report(self.db, 900, 1500)
+        self.assertFalse(blind[0]["energy_measured"])
+        self.assertIn("Energy unmeasured: gpubox. No power reading", self.m.render_machines(blind))
+        both = self.m.render_machines(sample + [dict(sample[0], machine="mac"), dict(blind[0], machine="nas")])
+        self.assertEqual((both.count("kWh pending"), both.count("Energy unmeasured")), (1, 1))      # 每種原因只講一次
+        self.assertIn("kWh pending: gpubox, mac.", both)
+        self.assertIn("Energy unmeasured: nas.", both)
 
     def test_vllm_counters_become_usage_and_energy(self):
         self.sample_at(1000, ["gpubox"])
@@ -164,7 +204,7 @@ class Sampling(unittest.TestCase):
         self.assertGreater(rep["kwh"], 0)
         self.assertEqual(rep["ai_share"], 0.0)
         self.assertEqual(rep["loaded"][0]["name"], "qwen3:0.6b")
-        self.assertIn("loaded: qwen3:0.6b (ollama:11434, 981 MB)", self.m.render_machines([rep]))
+        self.assertIn("loaded: qwen3:0.6b (ollama:11434, 981 MiB)", self.m.render_machines([rep]))
 
     def test_estimate_power(self):
         e = self.m.estimate_power

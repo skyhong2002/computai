@@ -60,6 +60,14 @@ class LocalCost(unittest.TestCase):
         self.assertEqual(r["compare"], ["claude-haiku-4"])
         self.assertEqual(r["missing_prices"], ["gpt-5.4-mini"])                # 不會被字首當成 gpt-5.4
 
+    def test_zero_energy_with_and_without_active_samples(self):
+        for active in (0.0, 0.5):
+            self.m.machine_report = lambda *args: [
+                dict(machine="gpubox", kwh=0.0, ai_kwh=0.0, ai_share=active, energy_measured=True,
+                     energy_cost_usd=0.0, output_tokens=4000000)]
+            line = self.m.local_cost_lines(self.report())[0]
+            self.assertIn("Energy 0.00 kWh" if active else "No measurable AI energy", line)
+
     def test_light_requests_month_and_carbon(self):
         r = self.report()
         lt = r["light"]
@@ -70,7 +78,11 @@ class LocalCost(unittest.TestCase):
         self.assertEqual((mo["kwh"], mo["co2_kg"]), (2.0, 1.0))
         self.assertAlmostEqual(mo["saved_usd"], round(5.0 * 3.0 - 0.4, 2))      # 5M token 照 haiku 價格，扣掉電費
         text = self.m.render_local_cost(r, "2026-09")
-        self.assertIn("This month local models saved you $14.60", text)
+        # 5M token 是 1M 輸入、4M 輸出：實際比例的價值和各半的假設分開寫，各自說明是哪一種
+        self.assertEqual((mo["input_tokens"], mo["output_tokens"], mo["actual_api_usd"]), (1000000, 4000000, 21.0))
+        self.assertIn("Actual input/output:   worth $21.00 at claude-haiku-4 API prices (1.0M in, 4.0M out)", text)
+        self.assertIn("What-if, 50/50 split:  saves $14.60 this month", text)
+        self.assertLess(text.index("Actual input"), text.index("What-if"))
         self.assertIn("no exact price for gpt-5.4-mini", text)
 
 

@@ -1,6 +1,10 @@
+import json
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 from tests import helpers
@@ -102,6 +106,82 @@ class SharedFolder(unittest.TestCase):
 
 
 class ExportCommand(unittest.TestCase):
+    def test_piped_data_is_utf8_whatever_the_locale(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        os.makedirs(sb.data)
+        m = helpers.load()
+        db = m.open_ledger(os.path.join(sb.data, "ledger.sqlite"))
+        m.add_usage(db, [dict(source="claude", uid=p, ts=int(time.time()) - 60, model="claude-opus-5-5", project="/p/" + p, output=5)
+                         for p in ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59", "a\u2028b")])
+        db.commit()
+        db.close()
+        for enc in ("ascii", "latin-1", "cp932"):
+            for flags, words in ((("--export-usage",), ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59")), (("--card",), ("\u30a8\u30fc",))):
+                r = subprocess.run([sys.executable, helpers.SCRIPT, *flags, "--no-sync"], stdin=subprocess.DEVNULL, capture_output=True,
+                                   env=sb.env(PYTHONIOENCODING=enc), timeout=30)
+                self.assertEqual(r.returncode, 0, (enc, flags, r.stderr))
+                for word in words:
+                    self.assertIn(word if flags == ("--card",) else json.dumps(word)[1:-1], r.stdout.decode("utf-8"), (enc, flags))
+                if flags != ("--card",):          # 接收端不論用什麼編碼解讀都一樣
+                    names = {row["project"] for row in m.parse_export(r.stdout.decode("ascii"))[1]}
+                    self.assertEqual(names, {"\u5c08\u6848\u7532", "\u5c08\u6848\u4e59", "a\u2028b"})
+
+    def test_json_is_lossless_and_text_never_hides_words_as_question_marks(self):
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        os.makedirs(sb.data)
+        m = helpers.load()
+        db = m.open_ledger(os.path.join(sb.data, "ledger.sqlite"))
+        ts = int(time.time())
+        names = ("\u5c08\u6848\u7532", "\u5c08\u6848\u4e59")
+        m.add_usage(db, [dict(source="claude", uid=p, ts=ts - 60, model="claude-opus-5-5", project="/p/" + p, output=5) for p in names])
+        m.add_limits(db, [dict(source="claude", name="week", ts=ts - 60, used_percent=42.0, window_minutes=10080, resets_at=ts + 86400)])
+        db.commit()
+        db.close()
+        def run(enc, *flags):
+            r = subprocess.run([sys.executable, helpers.SCRIPT, *flags, "--no-sync"], stdin=subprocess.DEVNULL, capture_output=True,
+                               env=sb.env(PYTHONIOENCODING=enc), timeout=30)
+            self.assertEqual(r.returncode, 0, (enc, flags, r.stderr))
+            return r.stdout.decode(enc)
+        for flags in (("--summary", "--by", "project", "--json"), ("--report", "--json"), ("--timeline", "--json")):
+            want = json.loads(run("utf-8", *flags))
+            for enc in ("ascii", "cp1252", "cp950"):
+                got = json.loads(run(enc, *flags))
+                self.assertEqual(got.keys(), want.keys())
+                self.assertFalse("?" in json.dumps(got.get("by_project") or got.get("projects") or ""), (enc, flags))
+        rows = json.loads(run("cp1252", "--summary", "--by", "project", "--json"))["by_project"]
+        self.assertEqual({m.short_path(r["project"]).split("/")[-1] for r in rows}, set(names))
+        for enc, word in (("ascii", "58% left"), ("cp1252", "58% left"), ("cp932", "58% left"), ("cp950", "\u526958%"), ("utf-8", "\u526958%")):
+            line = run(enc, "--line", "--lang", "zh")
+            self.assertIn(word, line, enc)
+            self.assertNotIn("?", line)
+        self.assertNotIn("\\u", run("cp1252", "--weekly", "--json", "--lang", "zh"))       # 週報只有文字，也不能中斷
+        text = run("ascii", "--summary", "--by", "project")
+        for name in names:
+            self.assertIn(name.encode("ascii", "backslashreplace").decode(), text)
+
+    @unittest.skipIf(os.name == "nt", "POSIX pty")
+    def test_setup_asks_in_english_when_the_terminal_cannot_write_chinese(self):
+        import pty
+        import select
+        sb = helpers.Sandbox()
+        self.addCleanup(sb.close)
+        for enc, want in (("cp1252", b"ComputAI setup"), ("utf-8", "ComputAI \u8a2d\u5b9a".encode("utf-8"))):
+            master, slave = pty.openpty()
+            p = subprocess.Popen([sys.executable, helpers.SCRIPT, "--setup", "--lang", "zh"], stdin=slave, stdout=slave,
+                                 stderr=subprocess.DEVNULL, env=sb.env(PYTHONIOENCODING=enc))
+            os.close(slave)
+            out, end = b"", time.time() + 15
+            while want not in out and time.time() < end:
+                if select.select([master], [], [], 0.2)[0]:
+                    out += os.read(master, 4096)
+            p.kill()
+            p.wait()
+            os.close(master)
+            self.assertIn(want, out)
+            self.assertNotIn(b"\\u", out)
+
     def test_export_usage_round_trip(self):
         sb = helpers.Sandbox()
         self.addCleanup(sb.close)
@@ -173,7 +253,7 @@ class Card(unittest.TestCase):
         c = m.card_data(db, "30d", prices={}, plan_table={}, t=t)
         self.assertEqual(c["devices"], 2)
         svg = m.render_card_svg(c, t=t)
-        self.assertIn("2 RIGS", svg)
+        self.assertIn("2 DEVICES", svg)
         self.assertNotIn("secret", svg)
 
 

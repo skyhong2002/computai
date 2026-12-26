@@ -25,6 +25,39 @@ class Card(unittest.TestCase):
     def card(self, period="30d"):
         return self.m.card_data(self.db, period, PRICES, {}, t=self.t)
 
+    def test_token_share_legend_matches_bar_and_groups_small_sources(self):
+        card = self.card()
+        card["ops"]["fleet"] = [dict(source=k, pct=n) for k, n in
+                                zip(("claude", "codex", "local", "anthropic", "openai"), (70, 20, 5, 3, 2))]
+        for lang, label, other in (("en", "TOKEN SHARE", "OTHER"), ("zh", "TOKEN 佔比", "其他")):
+            svg = self.m.render_card_svg(card, lang=lang)
+            self.assertIn(label, svg)
+            self.assertIn(other, svg)
+            rects = [x for x in ET.fromstring(svg).iter() if x.tag.endswith("}rect") and x.get("height") == "7"]
+            bar = [r.get("fill") for r in rects if r.get("y") == "240"]
+            keys = [r.get("fill") for r in rects if r.get("y") in ("255", "269")]
+            self.assertEqual(len(bar), 4)
+            self.assertEqual(bar, keys)
+
+    def test_default_export_keys_follow_sources_and_respect_overrides(self):
+        card = self.card()
+        card["ops"]["fleet"] = [dict(source="codex", pct=60), dict(source="claude", pct=40)]
+        for override, expected in ((None, ["#8a63ff", "#00a3bf"]), (["#123456", "#abcdef"], ["#123456", "#abcdef"])):
+            svg = self.m.render_card_svg(card, colors=override)
+            keys = [r.get("fill") for r in ET.fromstring(svg).iter()
+                    if r.tag.endswith("}rect") and r.get("height") == "7" and r.get("y") == "240"]
+            self.assertEqual(keys, expected)
+
+    def test_counts_use_dashboard_words_and_the_pulse_has_a_title(self):
+        card = dict(self.card(), devices=3)
+        for lang, words in (("en", ("REQUESTS", "3 DEVICES", "TOKENS PER DAY // 30D")),
+                            ("zh", ("請求", "3 台裝置", "每日 TOKEN // 近 30 天"))):
+            svg = self.m.render_card_svg(card, lang=lang)
+            for word in words:
+                self.assertIn(word, svg)
+            for word in ("PROMPTS", "RIGS"):
+                self.assertNotIn(word, svg)
+
     def test_periods(self):
         sept = 4 * 3100000 + 500000 + 4000
         self.assertEqual(self.card("30d")["tokens"], sept + 1000000)      # 8/20 的那筆還在 30 天內
@@ -59,10 +92,23 @@ class Card(unittest.TestCase):
                 self.assertIn(want, svg)
             self.assertNotIn("secret", svg)
             self.assertNotIn(SESSION, svg)
+        self.assertIn("@media(max-width:640px)", dark)
+        compact = ET.fromstring(dark).find("{*}g[@class='summary']")
+        self.assertEqual(compact.get("display"), "none")
+        self.assertIn(c["models"][0]["model"], "".join(compact.itertext()))
+        self.assertIn("%d%%" % c["models"][0]["share_pct"], "".join(compact.itertext()))
         self.assertIn("#0a0a0f", dark)
         self.assertIn("#f7f7fb", light)
         self.assertIn("prefers-reduced-motion", dark)                    # 動畫可以被系統設定關掉
         self.assertNotEqual(dark, light)
+
+    def test_small_positive_share_in_full_and_compact_cards(self):
+        c = self.card()
+        self.assertEqual(c["models"][-1]["share_pct"], 0)
+        self.assertGreater(c["models"][-1]["tokens"], 0)
+        svg = self.m.render_card_svg(c)
+        self.assertGreaterEqual(svg.count("&lt;1%"), 2)
+        self.assertNotIn(">0%</text>", svg)
 
     def test_escapes_model_and_zh(self):
         self.m.add_usage(self.db, [dict(source="claude", uid="evil", ts=self.m.calendar_ts(2026, 9, 11, 3),

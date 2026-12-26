@@ -78,10 +78,14 @@ computai --discover --add             # 把連得上的機器都加進來，附�
 
 ## 使用
 
+打開「花費」（終端按 `5`）可看整月預估實付和未計入的項目。方案比例用本月至今的 API 等值除以整月月費。近 14 天的圖共用刻度，網頁會標示每日日期，寬螢幕預設展開「每日用量的 API 等值」，方便核對金額。週報涵蓋最近 168 小時，頭尾兩天可能只計入部分時段。
+
+「算力」顯示估算 4-bit 模型容量時採用的 GPU 編號。跨卡時採用各卡剩餘 VRAM 合計的 90%，使用統一記憶體的 Mac 則採用剩餘 RAM 的 75%。
+
 ```sh
-computai                          # 終端機 live 畫面：1-5 切分頁（總覽、額度、機器、本地模型、花費），q 離開
+computai                          # 終端機即時畫面，1–6 切換分頁（含時間軸），j/k 捲動，q 離開
 computai --summary --month        # 這個月；--since 2026-09-01、--by project|day|session
-computai --line                   # Claude 42%｜Codex 100% (1d0h)｜today $6.9
+computai --line                   # Claude 5h 58% left｜Codex week 0% left (1d0h)｜API value today $6.90
 computai --analyze                # 預測、方案建議、快取浪費、電費
 computai --web                    # http://127.0.0.1:8765/（手機排版）和 /metrics
 computai --tailscale              # 同一個網頁，用 Tailscale 安全地開到你自己的手機和電腦（HTTPS）
@@ -145,13 +149,13 @@ Claude Code 和 Codex 不用任何設定，只要在這台電腦上用過，卡�
 | 區塊 | 意思 |
 |---|---|
 | **Token** | 近 30 天流過 agent 的所有 token（輸入、快取、輸出）。 |
-| **照 API 價格／方案回本** | 這些 token 照 API 定價（`prices.ini`）值多少，以及訂閱回本了幾倍。 |
+| **照 API 價格／方案費用佔比** | 這些 token 照 API 定價（`prices.ini`）值多少，以及截至目前訂閱用量的 API 等值佔方案費用的百分比。 |
 | **Agent 工時** | agent 真正在工作的時間。同一個 session 裡間隔 5 分鐘以內的算進去，停更久的不算。 |
 | **最多同時** | 同一時間最多有幾個 agent session 在工作。 |
 | **最長連續** | 單一 session 中間沒有停超過 5 分鐘的最長一段。 |
 | **快取命中** | 輸入裡有多少比例由 prompt 快取提供。越高越省錢、越快。 |
 | **活動 // 13 週** | 13 週每天一格，最亮的是你最忙的日子。 |
-| **艦隊** | Claude Code、Codex、本地模型各佔多少。 |
+| **Token 佔比** | 各來源的 token 百分比。超過四個來源時，前三名以外的來源合併為「其他」。 |
 | **等級** | 用累計 token 算的等級（百萬為單位開根號，越後面越難升）。稱號依序是 INITIATE、PROMPT RUNNER、CONTEXT HACKER、CACHE WEAVER、TOKEN ALCHEMIST、NETRUNNER、GHOST IN THE SHELL、AI OVERLORD。 |
 | **請求／子代理** | 送出的請求數，以及有派出子代理的 session 數。 |
 | **裝備** | 最常用的三個模型和佔比。 |
