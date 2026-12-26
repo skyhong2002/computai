@@ -5809,31 +5809,42 @@ def local_overview(db, machines_state, energy, t=None):
         if r["n_today"]:
             logged["today"].add(key)
     for m in machines_state:
-        for svc in m.get("services") or []:
-            names = service_models(m, svc)
-            recent = {}
-            if len(names) > 1:  # 服務的速率不能重複算到每個模型。查最近一分鐘，包含剛跨月的部分。
-                for session, model, tokens in db.execute(
-                        "SELECT session, model, SUM(output) FROM usage WHERE source = 'local' AND project = ? "
-                        "AND ts > ? AND session IN (?, 'proxy') GROUP BY session, model",
-                        (m["machine"], t - 60, svc["kind"])):
-                    key = normalize_model(model)
-                    key = aliases[m["machine"]].get(session, {}).get(key, key)
+        # 同機同名模型共用一列。每種服務與 proxy 的輸出只計一次，跨月也取滿最近一分鐘。
+        services = [(s, service_models(m, s)) for s in m.get("services") or []]
+        kinds, shared = {}, set()
+        for svc, names in services:
+            for name in names:
+                if name in kinds:
+                    shared.add(name)
+                kinds.setdefault(name, set()).add(svc["kind"])
+        recent = {}
+        if shared or any(len(names) > 1 for _, names in services):
+            for session, model, tokens in db.execute(
+                    "SELECT session, model, SUM(output) FROM usage WHERE source = 'local' AND project = ? "
+                    "AND ts > ? GROUP BY session, model", (m["machine"], t - 60)):
+                key = normalize_model(model)
+                key = aliases[m["machine"]].get(session, {}).get(key, key)
+                if session == "proxy" or session in kinds.get(key, ()):
                     recent[key] = recent.get(key, 0) + tokens
+        # 讓活動中的服務優先提供顯示名稱，狀態則合併所有服務的訊號。
+        services.sort(key=lambda p: (bool(p[0].get("busy")), bool(p[0].get("running")), p[0]["kind"], p[0]["port"]))
+        for svc, names in services:
+            unassigned = svc.get("busy") and (svc.get("running") or not any(recent.get(n) for n in names))
             for name in names:
                 row = rows.setdefault((m["machine"], name), {
                     "machine": m["machine"], "model": name, "input": 0, "output": 0, "today_tokens": 0,
                     "service": None, "busy": False, "tok_s": 0.0})
                 row["service"] = "%s:%s" % (svc["kind"], svc["port"])
-                if len(names) > 1:
-                    row["tok_s"] = round(recent.get(name, 0) / 60.0, 1)
-                    row["busy"] = recent.get(name, 0) > 0
-                    # 服務可能正在處理第一個請求，尚無法把活動歸到個別模型。
-                    row["activity_unknown"] = bool(not row["busy"] and svc.get("busy") and
-                                                   (svc.get("running") or not any(recent.get(n) for n in names)))
-                else:
+                if len(names) == 1 and name not in shared:
                     row["busy"] = bool(svc.get("busy"))
                     row["tok_s"] = svc.get("tok_s") or 0.0
+                    continue
+                row["tok_s"] = round(recent.get(name, 0) / 60.0, 1)
+                row["busy"] = row["busy"] or recent.get(name, 0) > 0 or (len(names) == 1 and bool(svc.get("busy")))
+                if row["busy"]:
+                    row.pop("activity_unknown", None)
+                elif unassigned:
+                    row["activity_unknown"] = True
     samples = {m["machine"]: m for m in machines_state}
     counted = counted_models(db, machines_state, aliases)
     for key, row in rows.items():

@@ -511,6 +511,27 @@ class Dashboard(unittest.TestCase):
                 self.assertIn(m.T("l_unknown"), panel)
                 self.assertIn(m.T("l_unassigned"), "\n".join(m.local_gauges(st, 112)))
 
+    def test_shared_models_keep_activity_and_count_each_output_once_in_either_order(self):
+        m, now = self.m, 1790000000
+        db = m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        active = dict(kind="vllm", port=8000, running=1, counters={}, models=[dict(name=x) for x in ("a", "b")])
+        idle = dict(active, kind="sglang", port=30000, running=0)
+        def check(speed):
+            for services in ([active, idle], [idle, active]):
+                m.record_sample(db, {"name": "box"}, dict(services=services), now)
+                local = m.local_overview(db, m.latest_samples(db, now), [], now)
+                rows = {r["model"]: r for r in local["rows"]}
+                self.assertTrue(rows["b"].get("activity_unknown"))
+                self.assertEqual(rows["a"]["busy"], bool(speed))
+                self.assertEqual(rows["a"]["tok_s"], speed)
+                self.assertIn(m.T("h_busy") % 1, "\n".join(m.local_panel(dict(self.st, local=local), 72)))
+        check(0)
+        for session in ("vllm", "sglang", "proxy"):
+            m.add_usage(db, [dict(source="local", uid=session, project="box", session=session,
+                                  model="a", ts=now, output=60)])
+        check(3)
+
     def test_ollama_counters_match_default_tag_for_zero_and_positive_deltas(self):
         m, now = self.m, 1790000000
         db = m.open_ledger(":memory:")
