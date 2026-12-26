@@ -132,7 +132,9 @@ class Forecast(unittest.TestCase):
         f = m.forecast(self.db, t=t, ps=ps)
         self.assertTrue(f["missing_electricity"])
         self.assertEqual(f["variable_by_source"]["electricity"], 0.01)
-        self.assertEqual(m.machine_report(self.db, t - 1800, t + 1, ps)[0]["kwh"], 0.03)
+        row = m.machine_report(self.db, t - 1800, t + 1, ps)[0]
+        self.assertEqual((row["kwh"], row["covered_hours"], row["power_unknown_hours"]), (0.03, 0.03, 0.47))
+        self.assertTrue(row["energy_measured"])
         self.db.execute("UPDATE samples SET ts = ts + 1080 WHERE ts < ?", (t - 60,))
         self.assertFalse(m.forecast(self.db, t=t, ps=ps)["missing_electricity"])
 
