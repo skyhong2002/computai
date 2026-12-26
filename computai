@@ -3585,11 +3585,15 @@ def machine_report(db, start, end, ps=None):
                           "AND ts >= ? AND ts < ? ORDER BY ts", (name, start - MAX_GAP, end)).fetchall()
         energy = ai_energy = covered = ai_secs = 0.0
         unknown_power = cost = ai_peak_j = peak_saving = 0.0
+        sampling_gap = False
         for a, b in zip(rows, rows[1:]):
             if b["ts"] < start:
                 continue
             dt = b["ts"] - max(a["ts"], start)
-            if dt <= 0 or b["ts"] - a["ts"] > MAX_GAP:
+            if dt <= 0:
+                continue
+            if b["ts"] - a["ts"] > MAX_GAP:
+                sampling_gap = True
                 continue
             covered += dt
             ai = a["ai_active"] or b["ai_active"]
@@ -3620,6 +3624,7 @@ def machine_report(db, start, end, ps=None):
             "loaded": [{k: x.get(k) for k in ("service", "port", "name", "vram_mb")}
                        for x in json.loads(last["loaded"] or "[]")] if last else [], "covered_hours": round(covered / 3600, 2),
             "power_unknown_hours": round(unknown_power / 3600, 2) or round(unknown_power / 3600, 4),
+            "sampling_gap": sampling_gap,
             "power_readings": sum(1 for r in rows if r["ts"] >= start and r["power_w"] is not None),
             "energy_measured": covered > unknown_power,
             "kwh": round(kwh, 4), "ai_kwh": round(ai_energy / 3.6e6, 4),
@@ -4552,7 +4557,7 @@ def forecast(db, t=None, ps=None, month_machines=None):
             subs[x["source"]] = round(x["cost_usd"] / elapsed * (elapsed + remaining), 2)
     budget = _float(load_config().get("budget", "monthly_usd", fallback="0"), 0.0)
     out = {"month": label, "days_left": round(remaining, 1), "subscriptions_usd": round(fixed, 2),
-           "missing_electricity": any(not energy_measured(e) or e.get("power_unknown_hours")
+           "missing_electricity": any(not energy_measured(e) or e.get("power_unknown_hours") or e.get("sampling_gap")
                                       or e.get("energy_cost_usd") is None for e in month_machines),
            "variable_so_far_usd": round(mtd, 2), "variable_by_source": {k: round(v, 2) for k, v in variable.items()},
            "daily_rate_usd": round(rate, 2), "projected_usd": round(projected, 2),
@@ -10176,7 +10181,7 @@ function billCard(st) {
   }
   receipt.append(el("dt", {class:"total"}, t.w_bill_total),
     el("dd", {class:"total" + (f.over_budget ? " lv-fail" : "")}, usd(f.projected_usd)));
-  const incomplete = f.missing_electricity ?? st.machines.some(m => !(st.energy || []).some(e =>
+  const incomplete = f.missing_electricity || st.machines.some(m => !(st.energy || []).some(e =>
     e.machine === m.machine && (e.energy_measured ?? !!e.kwh) && e.energy_cost_usd != null));
   const basis = fmt(t.w_bill_ex, usd(f.daily_rate_usd)) + (incomplete ? " · " + t.w_omit : "");
   return el("div", {class:"card"}, hd(t.bill, st.month), receipt, ft(basis));

@@ -123,6 +123,19 @@ class Forecast(unittest.TestCase):
         self.db.execute("UPDATE samples SET power_w = 0 WHERE power_w IS NULL")
         self.assertFalse(m.forecast(self.db, t=t, ps=ps)["missing_electricity"])
 
+    def test_interrupted_sampling_keeps_both_measured_intervals(self):
+        m, t = self.m, self.m.calendar_ts(2026, 9, 11)
+        ps = dict(m.power_settings(), price_per_kwh=0.35)
+        for age in (1800, 1740, 60, 0):
+            self.db.execute("INSERT INTO samples (machine, ts, power_w, ai_active) VALUES ('box', ?, 900, 0)",
+                            (t - age,))
+        f = m.forecast(self.db, t=t, ps=ps)
+        self.assertTrue(f["missing_electricity"])
+        self.assertEqual(f["variable_by_source"]["electricity"], 0.01)
+        self.assertEqual(m.machine_report(self.db, t - 1800, t + 1, ps)[0]["kwh"], 0.03)
+        self.db.execute("UPDATE samples SET ts = ts + 1080 WHERE ts < ?", (t - 60,))
+        self.assertFalse(m.forecast(self.db, t=t, ps=ps)["missing_electricity"])
+
     def test_projection(self):
         t = self.m.calendar_ts(2026, 9, 11)            # 9/11 00:00，過了 10 天、還剩 20 天
         self.m.add_usage(self.db, [
