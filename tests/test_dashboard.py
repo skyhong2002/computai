@@ -464,6 +464,35 @@ class Dashboard(unittest.TestCase):
         midnight = self.m.today_range()[0]                # 剛過午夜：最新一次取樣還是昨天的，今天還不知道
         self.assertEqual(flags([(midnight - 120, both(7)), (midnight - 60, both(7))], t=midnight + 30), {"q": (False, True, 0, 0)})
 
+    def test_ollama_default_tag_matches_proxy_without_borrowing_other_models(self):
+        m, now = self.m, 1790000000
+        db = m.open_ledger(":memory:")
+        self.addCleanup(db.close)
+        svc = lambda kind, model: dict(kind=kind, port=1, running=0, counters={}, models=[dict(name=model)])
+        def check(*services):
+            m.record_sample(db, {"name": "box"}, dict(services=services), now)
+            machines = m.latest_samples(db, now)
+            rows = m.local_overview(db, machines, [], now)["rows"]
+            return [(s["requests"], s["tok_s"]) for s in machines[0]["services"]], {r["model"]: r for r in rows}
+        def use(model, tokens):
+            m.add_usage(db, [dict(source="local", uid=model, project="box", session="proxy",
+                                  ts=now - 5, model=model, output=tokens)])
+        use("tiny", 120)
+        ollama = svc("ollama", "tiny:latest")
+        rates, rows = check(ollama)
+        self.assertEqual(rates, [(1, 2.0)])
+        self.assertEqual(list(rows), ["tiny:latest"])
+        self.assertTrue(rows["tiny:latest"]["today_measured"])
+        use("tiny:latest", 60)
+        use("tiny:7b", 30)
+        rates, rows = check(ollama)
+        self.assertEqual(rates, [(2, 3.0)])
+        self.assertEqual({k: r["month_tokens"] for k, r in rows.items()}, {"tiny:latest": 180, "tiny:7b": 30})
+        rates, rows = check(ollama, svc("vllm", "tiny"))
+        self.assertEqual(rates, [(1, 1.0), (1, 2.0)])
+        self.assertEqual(rows["tiny"]["today_tokens"], 120)
+        self.assertEqual(rows["tiny:latest"]["today_tokens"], 60)
+
     def test_reports_tell_uncounted_tokens_from_zero_without_new_json_fields(self):
         now = 1790000000
         svc = lambda kind, port, model, counters: {"kind": kind, "port": port, "running": 0, "counters": counters,

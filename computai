@@ -5439,6 +5439,27 @@ def fit_label(f):
 SAMPLE_STALE = 300  # 最後取樣超過 5 分鐘，就不能推斷現在仍在推論或閒置
 
 
+def service_models(machine, svc):
+    names = {normalize_model(x["name"]) for x in machine.get("loaded") or []
+             if x.get("service") == svc["kind"] and x.get("port") in (None, svc["port"])}
+    return names | {normalize_model(x if isinstance(x, str) else x.get("name")) for x in svc.get("models") or []}
+
+
+def proxy_aliases(machine):
+    """Ollama 的預設標籤可以省略。若同機有服務列出完全相符的名稱，優先歸給它。"""
+    aliases, exact = {}, set()
+    for svc in machine.get("services") or []:
+        names = service_models(machine, svc)
+        exact.update(names)
+        if svc["kind"] == "ollama":
+            for name in names:
+                if name.endswith(":latest"):
+                    aliases[name[:-7]] = name
+                elif ":" not in name.rsplit("/", 1)[-1]:
+                    aliases[name + ":latest"] = name
+    return {alias: name for alias, name in aliases.items() if alias not in exact}
+
+
 def latest_samples(db, t=None, n=HISTORY):
     """每台機器最新的狀態，加上最近 n 次取樣的走勢（CPU、GPU、功耗、每張卡）和最近 5 分鐘的 token 速率。"""
     t = now() if t is None else t
@@ -5481,11 +5502,11 @@ def latest_samples(db, t=None, n=HISTORY):
                     "recent": {"requests": rec["n"], "output": rec["o"], "tok_s": round(rec["o1"] / 60.0, 1)}})
         out[-1]["fits"] = fits(out[-1])
         # 每個服務自己的速率和忙碌狀態：計數器算出來的列 session 是服務種類，proxy 的列看模型名稱
-        loaded_by = {}
-        for x in out[-1]["loaded"]:
-            loaded_by.setdefault((x["service"], x.get("port")), set()).add(normalize_model(x["name"]))
+        aliases = proxy_aliases(out[-1])
         for svc in out[-1]["services"]:
-            models = loaded_by.get((svc["kind"], svc["port"]), set()) | {normalize_model(n) for n in svc.get("models") or []}
+            models = service_models(out[-1], svc)
+            if svc["kind"] == "ollama":
+                models |= {alias for alias, target in aliases.items() if target in models}
             r1 = db.execute("SELECT COALESCE(SUM(output), 0) AS o, "
                             "COALESCE(SUM(CASE WHEN session = 'proxy' THEN 1 ELSE 0 END), 0) AS n FROM usage "
                             "WHERE source = 'local' AND project = ? AND ts > ? AND (session = ? OR (session = 'proxy' "
@@ -5736,11 +5757,15 @@ def local_overview(db, machines_state, energy, t=None):
     q = ("SELECT project AS machine, model, session, SUM(input + cache_read) AS i, SUM(output) AS o, "
          "SUM(CASE WHEN ts >= ? THEN input + cache_read + output ELSE 0 END) AS today, "
          "SUM(CASE WHEN ts >= ? THEN 1 ELSE 0 END) AS n_today "
-         "FROM usage WHERE source = 'local' AND ts >= ? AND ts < ? GROUP BY project, model")
+         "FROM usage WHERE source = 'local' AND ts >= ? AND ts < ? GROUP BY project, model, session")
     logged = {"today": set(), "month": set()}
+    aliases = {m["machine"]: proxy_aliases(m) for m in machines_state}
     for r in db.execute(q, (ts, ts, ms, me)):
-        key = (r["machine"], normalize_model(r["model"]))   # 計數器記的名字保留大小寫，比對時統一小寫
-        row = rows.setdefault(key, {"machine": r["machine"], "model": r["model"], "input": 0, "output": 0,
+        model = r["model"]
+        if r["session"] == "proxy":
+            model = aliases.get(r["machine"], {}).get(normalize_model(model), model)
+        key = (r["machine"], normalize_model(model))   # 計數器記的名字保留大小寫，比對時統一小寫
+        row = rows.setdefault(key, {"machine": r["machine"], "model": model, "input": 0, "output": 0,
                                     "today_tokens": 0, "service": None, "busy": False, "tok_s": 0.0})
         row["input"] += r["i"] or 0
         row["output"] += r["o"] or 0
@@ -5750,10 +5775,7 @@ def local_overview(db, machines_state, energy, t=None):
             logged["today"].add(key)
     for m in machines_state:
         for svc in m.get("services") or []:
-            names = {normalize_model(x["name"]) for x in m.get("loaded") or []
-                     if x.get("service") == svc["kind"] and x.get("port") in (None, svc["port"])}
-            names |= {normalize_model(x if isinstance(x, str) else x.get("name")) for x in svc.get("models") or []}
-            for name in names:
+            for name in service_models(m, svc):
                 row = rows.setdefault((m["machine"], name), {
                     "machine": m["machine"], "model": name, "input": 0, "output": 0, "today_tokens": 0,
                     "service": None, "busy": False, "tok_s": 0.0})
