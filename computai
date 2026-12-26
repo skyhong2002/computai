@@ -3091,7 +3091,7 @@ def alias_history():
         return None
 
 
-def meter_report(meters, t, start, prices, alias="sky-fast", history=None):
+def meter_report(meters, t, start, prices, alias="sky-fast", history=None, days=30):
     price = prices.get("gpt-6-luna" if alias == "sky-fast" else alias)
     result = dict(fresh=0, since=0, gap=False)
     counts = dict.fromkeys(_METER_FIELDS, 0)
@@ -3126,7 +3126,7 @@ def meter_report(meters, t, start, prices, alias="sky-fast", history=None):
                                   cache_write_5m=counts["write"], cache_write_1h=counts["write_long"],
                                   output=counts["output"]), price)
     result["gap"] |= result["fresh"] != len(meters)
-    result["rolling30"] = counts
+    result["rolling%d" % days] = counts
     return result
 
 
@@ -3136,9 +3136,9 @@ def record_alias(db, machine, meter):
                ("sky_fast_meter:" + machine, json.dumps(meter)))
 
 
-def alias_report(db, ms, t):
-    # Include the in-progress ten-minute bucket and the preceding 4,319.
-    start = (t // 600 - _METER_BUCKETS + 1) * 600
+def alias_report(db, ms, t, days=30):
+    # Include the in-progress ten-minute bucket. Retain 30 days on disk for both reports.
+    start = (t // 600 - days * 24 * 6 + 1) * 600
     snapshots = []
     for m in ms:
         if m.get("gateway_alias") != "sky-fast" or not m.get("gateway_log"):
@@ -3164,7 +3164,7 @@ def alias_report(db, ms, t):
                 if start <= int(stamp) <= t:
                     report["ok"] += pair[0]
                     report["failed"] += pair[1]
-        report["meter"] = meter_report(meters, t, start, prices, alias, (history or {}).get(alias))
+        report["meter"] = meter_report(meters, t, start, prices, alias, (history or {}).get(alias), days)
         report["meter"]["gap"] |= history is None
         aliases[alias] = report
     return aliases
@@ -4749,6 +4749,7 @@ def gateway_report(db, t=None, hours=24):
     return {"state": state, "level": level, "recent": recent, "day": day, "hours": series, "tasks": tasks,
             "fleet": fleet, "native": native, "partial": partial,
             "aliases": alias_report(db, ms, t),
+            "aliases7": alias_report(db, ms, t, days=7),
             "models": top[:6], "sources": sources, "engines": engines, "busy": GATEWAY_BUSY}
 
 

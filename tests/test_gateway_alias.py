@@ -1,4 +1,4 @@
-"""Check the on-engine join and rolling 30-day totals without contacting any engine."""
+"""Check the on-engine join and rolling 7- and 30-day totals without contacting any engine."""
 import json
 import unittest
 from tests import helpers
@@ -39,6 +39,33 @@ class Alias(unittest.TestCase):
         self.assertEqual(report(t+86400)["ok"], 56)
         self.assertEqual(report(t+30*86400-600)["ok"], 2)
         self.assertEqual(report(t+30*86400)["ok"], 0)
+
+    def test_weekly_window_aligns_costs_tokens_attempts_and_gaps_for_both_routes(self):
+        t = self.start + 123
+        start = self.start - 7 * 86400 + 600
+        stamps = [start - 600, start, self.start, self.start + 600]
+        calls = {str(stamp): [n, n * 2] for stamp, n in zip(stamps, (9, 2, 3, 8))}
+        usage = {stamp: dict(input=n * 100, cached=0, output=0, metered=n)
+                 for stamp, (n, _) in calls.items()}
+        meter = dict(calls=calls, usage=usage, sampled=t, updated=t, since=start-600,
+                     calls_since=start-600, reset=start-600, gap=start-600)
+        self.m.alias_history = lambda: {}
+        price = dict(input=1, cache_read=0.1, output=5, cache_write_5m=2, cache_write_1h=3)
+        self.m.load_prices = lambda: {"gpt-6-luna": price, "sky-quality": dict(price, input=8)}
+        for name in ("a", "b"):
+            self.m.record_alias(self.db, name, dict(meter, quality=meter))
+        week = self.m.alias_report(self.db, self.ms, t, days=7)
+        month = self.m.alias_report(self.db, self.ms, t)
+        for alias, rate in (("sky-fast", 1), ("sky-quality", 8)):
+            row = week[alias]
+            self.assertEqual((row["window_start"], row["ok"], row["failed"]), (start, 10, 20))
+            self.assertFalse(row["partial"] or row["meter"]["gap"])
+            amount = row["meter"]["rolling7"]
+            self.assertEqual((amount["metered"], amount["input"]), (10, 1000))
+            self.assertAlmostEqual(amount["usd"], 1000 * rate / 1e6)
+            self.assertNotIn("rolling30", row["meter"])
+            self.assertEqual(month[alias]["meter"]["rolling30"]["metered"], 28)
+            self.assertTrue(month[alias]["partial"])
 
     def test_gap_and_missing_engine(self):
         t = self.start + 6*3600
