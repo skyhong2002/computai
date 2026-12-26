@@ -300,6 +300,7 @@ Set `gateway_alias = sky-fast` on each engine with a gateway log and enable the 
 The timer collects numeric totals every 20 seconds. ComputAI reads only the aggregates from
 `~/.config/ai-gateway/sky-fast-usage.json` via SSH and needs no management credential.
 The `gateway.aliases` API totals attempts (including retries), tokens and estimated cost over the last 30 days. It includes the current ten-minute interval and 4,319 prior intervals across calendar months. Call and token coverage can start at different times.
+The dashboard also returns `gateway.aliases7` for the current and previous 1,007 ten-minute intervals. Its `meter.rolling7` values use the same seven days as its attempt counts.
 It marks missing buckets, observed counter resets and samples over five minutes old as partial.
 The existing timer also reports sky-quality and sky-quality-fallback together, using the requested alias.
 The gpt-6-luna API estimate and the sky-quality subscription equivalent use separate prices.ini sections

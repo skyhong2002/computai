@@ -271,6 +271,7 @@ journal 第一次回讀 25 小時，後續依游標繼續。引擎每小時的�
 在每台有設定 gateway log 的引擎加上 `gateway_alias = sky-fast`，並啟用 ai-gateway 的 sky-fast 定時收集程式。
 引擎每 20 秒就地彙總，ComputAI 透過 SSH 讀取 `~/.config/ai-gateway/sky-fast-usage.json` 的數字，不需要管理金鑰。
 API 的 `gateway.aliases` 統計近 30 天的呼叫次數（含重試）、token 和預估費用。每 10 分鐘一格，含目前這格及前 4,319 格，跨月持續累計。呼叫和 token 的起算時間可能不同。缺少時段、偵測到計數器重設或超過 5 分鐘沒更新，會標示資料不完整。
+儀表板另提供 `gateway.aliases7`，統計目前這格和前 1,007 格。呼叫次數和 `meter.rolling7` 的用量與金額都涵蓋同一個 7 天區間。
 同一個定時程式也會依請求指定的別名，合計 sky-quality 和 sky-quality-fallback。
 prices.ini 的 `[gpt-6-luna]` 設定 API 單價，`[sky-quality]` 設定訂閱用量想換算的模型單價。
 短期、長期快取寫入分別使用 cache_write_5m 和 cache_write_1h。快取讀寫都包含在輸入，只計價一次。
