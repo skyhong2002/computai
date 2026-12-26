@@ -3581,8 +3581,10 @@ def machine_report(db, start, end, ps=None):
     names = [r[0] for r in db.execute("SELECT DISTINCT machine FROM samples WHERE ts >= ? AND ts < ?",
                                       (start, end))]
     for name in sorted(names):
+        # 只多取區間前最後一筆，跨月中斷也能從區間起點計時。
         rows = db.execute("SELECT ts, power_w, ai_active, gpu_util FROM samples WHERE machine = ? "
-                          "AND ts >= ? AND ts < ? ORDER BY ts", (name, start - MAX_GAP, end)).fetchall()
+                          "AND ts >= COALESCE((SELECT MAX(ts) FROM samples WHERE machine = ? AND ts < ?), ?) "
+                          "AND ts < ? ORDER BY ts", (name, name, start, start, end)).fetchall()
         energy = ai_energy = covered = ai_secs = 0.0
         unknown_power = cost = ai_peak_j = peak_saving = 0.0
         interrupted = 0

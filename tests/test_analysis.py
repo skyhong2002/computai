@@ -138,6 +138,17 @@ class Forecast(unittest.TestCase):
         self.db.execute("UPDATE samples SET ts = ts + 1080 WHERE ts < ?", (t - 60,))
         self.assertFalse(m.forecast(self.db, t=t, ps=ps)["missing_electricity"])
 
+    def test_interruption_across_month_only_counts_the_in_month_gap(self):
+        m, start = self.m, self.m.calendar_ts(2026, 9, 1)
+        for offset in (-1680, 60, 120):
+            self.db.execute("INSERT INTO samples (machine, ts, power_w) VALUES ('box', ?, 900)", (start + offset,))
+        ps = dict(m.power_settings(), price_per_kwh=0.35)
+        row = m.machine_report(self.db, start, start + 121, ps)[0]
+        self.assertEqual((row["samples"], row["power_unknown_hours"], row["kwh"]), (2, 0.02, 0.015))
+        self.assertTrue(m.forecast(self.db, t=start + 120, ps=ps)["missing_electricity"])
+        self.db.execute("DELETE FROM samples WHERE ts < ?", (start,))
+        self.assertFalse(m.forecast(self.db, t=start + 120, ps=ps)["missing_electricity"])
+
     def test_projection(self):
         t = self.m.calendar_ts(2026, 9, 11)            # 9/11 00:00，過了 10 天、還剩 20 天
         self.m.add_usage(self.db, [
