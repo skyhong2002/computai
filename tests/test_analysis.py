@@ -109,6 +109,20 @@ class Forecast(unittest.TestCase):
         os.environ.update(self.old)
         self.sb.close()
 
+    def test_partial_power_keeps_known_cost_and_discloses_the_gap(self):
+        m = self.m
+        t = m.calendar_ts(2026, 9, 11)
+        for i, watts in enumerate((None, None, 900, 900)):
+            self.db.execute("INSERT INTO samples (machine, ts, power_w, ai_active) VALUES ('box', ?, ?, 0)",
+                            (t - 180 + 60 * i, watts))
+        ps = dict(m.power_settings(), price_per_kwh=0.35)
+        f = m.forecast(self.db, t=t, ps=ps)
+        self.assertEqual(f["variable_by_source"]["electricity"], 0.01)
+        self.assertTrue(f["missing_electricity"])
+        self.assertIn("missing electricity costs excluded", " ".join(m.forecast_conclusion(f)))
+        self.db.execute("UPDATE samples SET power_w = 0 WHERE power_w IS NULL")
+        self.assertFalse(m.forecast(self.db, t=t, ps=ps)["missing_electricity"])
+
     def test_projection(self):
         t = self.m.calendar_ts(2026, 9, 11)            # 9/11 00:00，過了 10 天、還剩 20 天
         self.m.add_usage(self.db, [
